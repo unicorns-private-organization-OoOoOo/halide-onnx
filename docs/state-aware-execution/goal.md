@@ -20,6 +20,8 @@ A small model is **taught** to steer them jointly. It works from **properties of
 
 Stages don't communicate with each other on their own. Every dependency is an explicit tensor edge.
 
+**"Optimal" covers quality and throughput.** Each stage knows how the others affect the result, so the system can choose where to spend work as well as how strongly to apply each stage: skip or weaken a stage where its effect will be undone or is invisible downstream. Cost (GPU time per frame) is reported next to the quality metrics, and an order or controller that costs more must earn it in quality.
+
 **Stage order is not fixed.** It is a variable we must settle against the metrics below.
 
 ## Formulation
@@ -100,9 +102,24 @@ The existing study's clipped 203-nit SDR previews **cannot** decide ordering.
 
 ## Data
 
-- **Video, not only stills:** the trailer (about 3,500 frames) plus the 73 stills, with the temporal loss on the enhancement residual.
-- **Split by scene/source group before extracting frames;** no overlapping windows across splits.
-- **Pilot minimum:** 30 distinct scene groups (15 train / 5 validation / 10 test). A single trailer is one distribution, so claims stay limited to it until more sources are added.
+Source: `G:\trailers`. All of it is 4K HEVC, 24 or 23.976 fps, about 17 minutes of SDR in total.
+
+| Title | SDR | Notes |
+|---|---|---|
+| VisionQuest (two trailers) | 3840×1608, 8- and 10-bit | Trailer #2 also ships as **PQ BT.2020 HDR**: a studio-graded SDR/HDR pair of the same content |
+| Hexed | 3840×2080, 8-bit | |
+| Spider-Man: Brand New Day | 3840×1608, 8-bit | |
+| Stick S2 | 3840×1920, 8-bit | |
+| The Beekeeper 2 (teaser) | 3840×1608, 8-bit | |
+| The Hunger Games: Sunrise on the Reaping | 3840×1608, 10-bit | |
+| The Odyssey (IMAX) | 3840×2080, 10-bit | |
+
+- **Split by title,** since two trailers of the same title share footage. Both VisionQuest trailers form one group.
+- **Scene groups** come from cut detection inside each title. Frames and windows are extracted only after the split, with no overlap across splits.
+- **The VisionQuest #2 SDR/HDR pair is a held-out reference.** It is the only real graded target we have. It is never used for training or tuning, only as an evaluation check that the metrics move towards a professional grade.
+- The earlier trailer (`maths/samples`) and the 73 stills stay as extra validation material.
+- **Every frame is a 4K source,** processed at a declared working resolution (1080p first). Downscaling is part of the fixed input contract.
+- **Storage:** everything derived from the trailers goes under `G:\state-aware\`, never on the system drive. That covers the inventory, extracted frames, features, renders and checkpoints. The repository holds only code and small summaries.
 
 ## Milestones
 
