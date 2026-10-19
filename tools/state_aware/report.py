@@ -81,7 +81,7 @@ def main():
     lines += ["## Safety", "", "| Order | Frames | Non-finite | Negative | Channel > peak | Over budget |", "|---|---|---|---|---|---|"]
     for order in orders:
         s = safety[order]
-        lines.append(f"| {order} | {s['frames']} | {s['nonfinite']} | {s['negative']} | {s['over_peak']} | {s['over_budget']} |")
+        lines.append(f"| {order.replace('|', ' / ')} | {s['frames']} | {s['nonfinite']} | {s['negative']} | {s['over_peak']} | {s['over_budget']} |")
     lines += ["", "## Metrics (mean over scenes, 95 % CI)", ""]
     for metric, label, direction in METRICS:
         lines += [f"### {label} — better: {direction}", "", f"| Order | Mean [95 % CI] | Δ vs {baseline} [95 % CI] | Scenes |", "|---|---|---|---|"]
@@ -89,13 +89,13 @@ def main():
             pairs = [(scene_value(order, k, metric), scene_value(baseline, k, metric)) for k in shared]
             pairs = [(a, b) for a, b in pairs if a is not None and b is not None]
             if not pairs:
-                lines.append(f"| {order} | n/a | n/a | 0 |")
+                lines.append(f"| {order.replace('|', ' / ')} | n/a | n/a | 0 |")
                 continue
             own = [a for a, _ in pairs]
             delta = [a - b for a, b in pairs]
             lo, hi = bootstrap(own, rng)
             dlo, dhi = bootstrap(delta, rng)
-            lines.append(f"| {order} | {np.mean(own):.4g} [{lo:.4g}, {hi:.4g}] | {np.mean(delta):+.4g} [{dlo:+.4g}, {dhi:+.4g}] | {len(pairs)} |")
+            lines.append(f"| {order.replace('|', ' / ')} | {np.mean(own):.4g} [{lo:.4g}, {hi:.4g}] | {np.mean(delta):+.4g} [{dlo:+.4g}, {dhi:+.4g}] | {len(pairs)} |")
         lines.append("")
     lines += ["## Contour and noise of the baseline itself", ""]
     base_contour = finite([scene_value(baseline, k, "contour_density_base") for k in shared])
@@ -106,11 +106,11 @@ def main():
         for metric in ("halo_overshoot_max", "contour_density", "flicker_mean"):
             ranked = sorted(((scene_value(order, k, metric), k) for k in shared if scene_value(order, k, metric) is not None), reverse=True)[:2]
             for value, (source, index) in ranked:
-                lines.append(f"| {order} | {metric} | {Path(source).name[:40]}, {index} | {value:.3g} |")
+                lines.append(f"| {order.replace('|', ' / ')} | {metric} | {Path(source).name[:40]}, {index} | {value:.3g} |")
     lines += ["", "## CPU time per frame (float64 NumPy reference, seconds)", "", "| Order | " + " | ".join(("D", "E_pre", "F", "E_post")) + " | Total |", "|---|---|---|---|---|---|"]
     for order in orders:
         means = {stage: float(np.mean(v)) for stage, v in timing[order].items()}
-        lines.append(f"| {order} | " + " | ".join(f"{means.get(s, 0):.2f}" for s in ("D", "E_pre", "F", "E_post")) + f" | {sum(means.values()):.2f} |")
+        lines.append(f"| {order.replace('|', ' / ')} | " + " | ".join(f"{means.get(s, 0):.2f}" for s in ("D", "E_pre", "F", "E_post")) + f" | {sum(means.values()):.2f} |")
     text = "\n".join(lines) + "\n"
     (run / "report.md").write_text(text, encoding="utf-8")
     if args.copy_to:

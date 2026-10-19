@@ -1,8 +1,10 @@
-"""Run every stage order on a split with analytic stages and record per-frame metrics.
+"""Run stage orders on a split with analytic stages and record per-frame metrics.
 
-Each scene is one work unit: its mid frame and the following window frames. Every order
-uses the same formation amplitude A0, computed from the original frame (common
-original-frame budget), so orders differ only in what D and E do and where they sit.
+Each scene is one work unit: its mid frame and the following window frames. A variant is
+ORDER|BUDGET. frozen: every order uses A0 from the original frame (amplitude fixed, budget
+not enforced). native: A recomputed from F's actual input. common: A solved so the unclipped
+mean meets the original-frame limit B = (1 + beta) W mean(y0), then the output is projected
+onto mean <= B with per-ray channel ceilings. The plain "F" variant is the frozen baseline.
 """
 import argparse
 import json
@@ -18,9 +20,13 @@ import stages as S
 
 SPLIT_GAIN = math.sqrt(S.DETAIL_GAIN)
 ORDERS = ("F", "D>F", "E>F", "F>E", "D>E>F", "E>D>F", "D>F>E", "D>Es>F>Es")
+BUDGETS = ("frozen", "native", "common")
 
 
-def run_order(order, x0, code, A0, timings):
+def run_order(variant, x0, code, A0, timings):
+    order, _, budget = variant.partition("|")
+    budget = budget or "frozen"
+    limit = S.budget_limit(x0)
     def timed(name, fn):
         start = time.perf_counter()
         value = fn()
@@ -43,7 +49,11 @@ def run_order(order, x0, code, A0, timings):
             else:
                 nits = timed("E_post", lambda: S.detail_post(nits, gain=SPLIT_GAIN)[0])
         elif stage == "F":
-            nits = timed("F", lambda: S.formation(x, A=A0)[0])
+            amplitude = {"frozen": lambda: A0, "native": lambda: None}.get(
+                budget, lambda: S.budget_amplitude(x, limit))()
+            nits = timed("F", lambda: S.formation(x, A=amplitude)[0])
+    if budget.startswith("common"):
+        nits = timed("project", lambda: S.budget_project(nits, limit, uniform=budget == "common-uniform")[0])
     return nits
 
 
@@ -79,6 +89,8 @@ def main():
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--window", type=int, default=3)
     parser.add_argument("--limit-scenes", type=int, default=0)
+    parser.add_argument("--orders", default=",".join(ORDERS))
+    parser.add_argument("--budgets", default="frozen")
     args = parser.parse_args()
     manifest = [e for e in json.loads(Path(args.manifest).read_text()) if e["split"] == args.split]
     scenes = {}
@@ -100,7 +112,8 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     started = time.time()
     with ProcessPoolExecutor(max_workers=args.workers) as pool, open(output / "records.jsonl", "w") as sink:
-        futures = [pool.submit(scene_unit, unit, ORDERS) for unit in units]
+        variants = ["F"] + [f"{o}|{b}" for o in args.orders.split(",") if o != "F" for b in args.budgets.split(",")]
+        futures = [pool.submit(scene_unit, unit, variants) for unit in units]
         for done, future in enumerate(as_completed(futures), 1):
             for record in future.result():
                 sink.write(json.dumps(record) + "\n")

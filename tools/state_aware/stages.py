@@ -145,3 +145,43 @@ def formation_amplitude(x):
 def formation(x, A=None, path_to_white=False):
     result = V.render(x, A=A, path_to_white=path_to_white)
     return result["out_nits"], {"A": result["A"], "T": result["T"]}
+
+
+def budget_limit(x0, W=203.0, beta=0.1):
+    return (1.0 + beta) * W * float((x0 @ WGT).mean())
+
+
+def budget_amplitude(x, limit, W=203.0, N=700.0):
+    """A that keeps the unclipped mean of W*y + A*y^5 at the original-frame limit B."""
+    y = np.maximum(x @ WGT, 0.0)
+    m1, m5 = float(y.mean()), float((y ** 5).mean())
+    if m5 <= 0.0:
+        return 0.0
+    return float(np.clip((limit - W * m1) / m5, 0.0, N - W))
+
+
+def budget_project(nits, limit, peak=1000.0, uniform=False, iterations=60):
+    """Y* = clip(Y - lambda w, 0, L) with L the ray's channel ceiling and lambda >= 0 the
+    smallest value with mean(Y*) <= limit (monotone, so bisection is exact).
+    w = Y (default) is a pure exposure scale; w = 1 (uniform) subtracts equal nits everywhere,
+    which crushes shadows and inflates PQ-domain contrast."""
+    y = nits @ WGT
+    largest = nits.max(axis=-1)
+    ceiling = np.where(largest > 0, peak * y / np.where(largest > 0, largest, 1.0), 0.0)
+    target = np.minimum(y, ceiling)
+    if target.mean() <= limit:
+        return nits, 0.0
+    if not uniform:
+        factor = limit / target.mean()
+        scale = np.where(y > 0, target * factor / np.where(y > 0, y, 1.0), 0.0)
+        return nits * scale[..., None], 1.0 - factor
+    low, high = 0.0, float(target.max())
+    for _ in range(iterations):
+        mid = 0.5 * (low + high)
+        if np.clip(target - mid, 0.0, ceiling).mean() > limit:
+            low = mid
+        else:
+            high = mid
+    y_new = np.clip(target - high, 0.0, ceiling)
+    scale = np.where(y > 0, y_new / np.where(y > 0, y, 1.0), 0.0)
+    return nits * scale[..., None], high

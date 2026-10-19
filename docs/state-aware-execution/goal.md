@@ -133,6 +133,16 @@ Source: `G:\trailers`. All of it is 4K HEVC, 24 or 23.976 fps, about 17 minutes 
 | 5 | Joint training of bounded tile modulation | held-out detail gain within preregistered artifact/temporal limits; beats independently tuned stages **and** a hand-derived joint rule (shared gate + slope-aware gain) | benefit disappears |
 | 6 | Ablation of shared state + HDR sequence review | benefit shrinks without cross-stage features; no motion/highlight failures | learned control is no better than the explicit joint rule |
 
+## Learned model design (agreed with astra after M1)
+
+- **What is learned first:** a bounded controller of about 10k parameters, on a 120×68 control grid. It outputs D and E strength maps, $\alpha_D=\alpha_{\max}U(\sigma(a_D))$ and $g_E=1+(g_{\max}-1)U(\sigma(a_E))$, inside the existing analytic gates. F's colour maths and the hard budget/peak projection stay analytic. Inputs are causal: E sees the actual state at its position.
+- **Second model:** a bounded luminance request inside F, $\tilde T=Wy+Ay^5+\gamma_{\max}U(a_h)\,d$, projected onto the budget before v3 allocation. This is a new formation variant, so colour must be re-checked.
+- **Not learned:** per-tile stage order, and residual CNNs that replace D/E.
+- **Supervision:** distil an offline teacher. Search 4–8 joint-policy coefficients on short windows, reject hard-constraint failures, and keep the Pareto set. Select with preregistered artifact tolerances and a target detail interval. Add synthetic SDR degradation pairs, with explicit grain-retention cases. Penalties are hinge terms over metric tolerances; tails use CVaR and contours a soft surrogate. Flicker uses source-fixed correspondences.
+- **Tooling:** train in PyTorch with cached F and cached bilateral bases. Export the Conv/Relu/Sigmoid controller to ONNX and compile it with this repo's emitters. Features, control-map upsampling (bilinear; the current Resize emitter is nearest-only), temporal EMA, D/E/F and the projection are native Halide.
+- **Budget enforcement used from M2 on:** $A=\mathrm{clip}\big((B-W\bar y)/\overline{y^5},0,N-W\big)$ with $B=(1+\beta)W\bar y_0$, followed by a proportional projection $Y^*=Y\cdot B/\bar Y$ when still over. Uniform subtraction ($Y-\lambda$) crushes shadows and inflated PQ detail gain from 1.16 to 1.47 on a test frame, so it is kept only as an ablation.
+- **Speed:** the float64 reference is slow (F ≈ 17 s per 1080p frame). Use cached F outputs, crops that keep full-frame moments, and the GPU port for iteration.
+
 ## Required compiler work (for milestone 3)
 
 - **Custom-domain ops:** `src/ir.cpp` currently rejects non-default ONNX domains. Add domain/version-aware validation, inference and dispatch, plus one emitter per operator family.
