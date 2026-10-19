@@ -1,0 +1,11 @@
+{
+ "rule": "split by title; every trailer of a title stays in one split; frames are extracted only after this assignment",
+ "train": ["hexed", "spider-man_brand_new_day", "the_hunger_games_sunrise_on_the_reaping", "the_beekeeper_2"],
+ "validation": ["stick_s2"],
+ "test": ["visionquest", "the_odyssey"],
+ "notes": {
+  "visionquest": "test only; trailer #2 has our converter's HDR output for baseline regression checks",
+  "the_odyssey": "test only; IMAX, very dark scenes, long dissolves and title cards, 10-bit source",
+  "the_hunger_games_sunrise_on_the_reaping": "10-bit source in train so training sees both 8- and 10-bit material"
+ }
+}
