@@ -1,83 +1,126 @@
 # State-Aware Execution: goal
 
-This builds on `concept.md`. It records what we measured, what that rules in and out for YuNet, and the concrete first milestone.
+This builds on `concept.md`. It was worked out with the read-only `astra` consult (`aishenji/gpt-6-astra`) over three rounds.
 
 ## What we want
 
-A compiler mechanism in which **facts about values** travel along the graph and select **specialised kernels**, under one rule:
+The SDR→HDR stages should work **together**, not each one blind:
 
-> A fact may only remove work that is provably unnecessary under the numerical contract below, and must keep logical shapes, bias and output stores.
+- deband (D);
+- smooth-chroma v3 formation (F), in `just-testing-something-here/src/generators/SmoothChromaV3Formation.cpp`;
+- detail enhancement (E).
 
-Facts come in three kinds, by when they are known:
+A small model is **taught** to steer them jointly. It works from **properties of the frame** (per-pixel and per-tile values such as luminance, chroma offsets $z = RGB/Y - 1$, local range, deband gate, tone slope, skin/cast/protect maps, and formation amplitude), not from the raw image. It uses custom emitters in this compiler and runs through our AOT path.
 
-| Kind | Example | Where it lives |
-|---|---|---|
-| Compile-time | padding region is zero; weights constant; interior tile never touches a border | graph pass and emitters, specialised Halide schedules |
-| Per-input class | fixed input size, fixed layout | AOT target (already: static shapes) |
-| Runtime | a Relu output tile is all zero | producer side-output (bitmask), consumer branch |
+**Awareness**, concretely:
 
-## Numerical contract (first version)
+- **Shared feature maps:** every stage's controller reads the actual state the other stages produce.
+- **End-to-end training:** an upstream stage is optimised for its downstream consequences.
+- **Spatial contracts:** grid, halo, boundary, colour basis and units are explicit for every stage.
 
-From the astra consult (`aishenji/gpt-6-astra`), adopted as written:
+Stages don't communicate with each other on their own. Every dependency is an explicit tensor edge.
 
-- **Assumptions:** finite FP32 weights, biases and activations; round-to-nearest; no flush-to-zero; FMA contraction unchanged; surviving terms accumulate in the same order as the dense kernel.
-- **Signed zero:** `+0` and `-0` are treated as equal. Skipping can change the sign bit of a zero result and nothing else.
-- **All-skipped reduction:** keeps the `+0` accumulator initialisation and the bias add. Never return the bias directly.
-- **Testing:** the frozen ORT tolerances (rtol 1e-3, atol 1e-4) stay the acceptance gate. Specialised and generic paths should also agree bit-for-bit, modulo signed zero, on the same inputs.
+**Stage order is not fixed.** It is a variable we must settle against the metrics below.
 
-## Evidence for YuNet (120 frames of the trailer, ORT, post-Relu activations)
+## Formulation
 
-| Measure | Range across the 15 Relus |
+Keep the analytic stages. Add a small shared controller that predicts **bounded modulation** of their strengths:
+
+$$S_1 = \text{stage}_1(X;\alpha),\quad S_2=\text{stage}_2(S_1;\beta),\quad H=\text{stage}_3(S_2;\gamma)$$
+
+- **Controller:** per-tile (start at 32×32), 6 normalised tile features → 16 hidden → 2 bounded outputs, as 1×1 convs. Output is bilinearly upsampled inside the consumer stage.
+  - About 0.5 MFLOP per 1080p frame for the network itself. Feature extraction and upsampling dominate the cost.
+- **Learned initially:** deband strength and detail gain/floor only. Formation parameters stay fixed.
+  - Formation's input derivatives are still needed when training upstream stages.
+- **Pixel-level structure stays analytic:** gates, floor ramps and protection maps. The controller only scales their strength.
+- **Hard constraints are built into the parameterisation, not added as penalties:**
+  - finite and non-negative output;
+  - peak-bounded;
+  - luminance-only, ray-scaling D and E;
+  - a common original-frame budget for every order.
+
+## Stage order: candidates and theory
+
+| Order | Status |
 |---|---|
-| Zero elements | 9–71 % |
-| All-zero channels | 0–2 % |
-| All-zero 32×4 tile, per channel | 0–20.5 % (Relu_24 20.5, Relu_17 17.3, Relu_1 14.5; most < 5) |
-| Same, with 1-pixel halo for a 3×3 consumer | 0–17 % |
-| 32×4 tile zero across **all** channels | **0 %** |
-| Pixel zero across **all** channels | **0 %** |
-| Exactly-zero weights / all-zero output channels | 0 of 51,520 / 0 of 1,584 |
+| D → E → F | Candidate. Closest to the existing sharpening study. |
+| D → F → E | Candidate. Enhance the actual HDR result, then re-enforce peak/budget. |
+| D → E_pre → F → E_post | Candidate, with total enhancement and cost matched to the others. |
+| F → D_HDR → E | Only if contours appear mainly after formation. Needs an HDR-domain deband. |
+| E → D → F, E → F → D, F → E → D | Lower priority; none is ruled out by theorem. |
 
-Consequences:
+Why order matters, for the quintic tone $T = Wy + Ay^5$ with moment-budget amplitude $A = \beta W m_1/m_5$, $m_k = \text{mean}(y^k)$:
 
-- **No bias-only shortcut for any 1×1 conv in YuNet.** An output pixel equals its bias only when every input channel at that pixel is zero, and that never happened.
-- **Per-channel tile skipping is near break-even at best.** The consult's break-even formula is $p_{\text{be}} = H/(\rho T)$, where:
-  - $p_{\text{be}}$ is the break-even zero fraction;
-  - $H$ is the added overhead (mask production plus consumer branching);
-  - $\rho \lesssim 0.5$ is the share of a bandwidth-bound 1×1 kernel's time that skipping can save;
-  - $T$ is the kernel's baseline time.
-  
-  With a hypothetical $H = 5$ µs, that gives about 8–9 % for Conv_2 and Conv_15.
-  - Most layers sit below 5 %.
-  - The two sparsest Relus (17 and 24) feed MaxPool, not a convolution.
-  - The best convolution consumer is Conv_2 behind Relu_1, at 14.5 %. Optimistically that saves about 8 µs of 115 µs, before overhead.
-- **Compiler-only facts, not weight facts, are what's available.** Weight-zero facts give nothing on this model.
+$$\Delta T_i = (W+5Ay_i^4)\,\delta_i + y_i^5\,\Delta A,\qquad
+\Delta A = \beta W\frac{m_5\,\text{mean}(\delta) - 5m_1\,\text{mean}(y^4\delta)}{m_5^2}$$
 
-**Decision:** runtime activation skipping is **not** the first milestone for YuNet. It stays in scope for pruned or sparser models, using the same contract.
+- **Enhancing before formation is not equivalent to enhancing after it with any fixed gain.** Even zero-mean detail changes $A$, so pixels the enhancement never touched still move.
+- **Exact commutation only in special cases:** with $A = 0$; and under uniform gain $y\mapsto sy$ in the budget branch ($A\mapsto A/s^4$), but only for the scalar tone, not the full colour pipeline.
+- **Lean results are not automatic:** the `maths` package proves its quadratic allocation law, not this quintic kernel, so its theorems don't carry over without a bridge.
 
-## Milestone 1: compile-time spatial facts (concrete)
+## Quality metrics (to adopt)
 
-**Fact:** for a stride-1 3×3 depthwise conv with pad 1, an output tile whose 34×6 input footprint lies entirely inside the image never reads padding. Its clamp/select predicates are therefore provably redundant.
+Notation:
 
-**Mechanism:** a graph-and-emitter fact, *interior*, attached at compile time. The scheduler emits two paths:
+- **$q(Y) = 1023\,PQ(Y)$** from calibrated nits; contour, noise and halo are measured in these codes, not 8-bit SDR codes.
+- **$b$** is the approved analytic baseline output that the metrics compare against.
+- **Masks** are fixed from the source frame, so no stage can redefine "flat" or "edge" to hide errors.
 
-- an interior path without border handling;
-- the existing generic path for tiles that touch a border.
+| Metric | Domain | Guards against |
+|---|---|---|
+| Detail gain/fidelity | multiscale PQ luminance; correlation gain against $b$ on texture masks; error against synthetic known texture | no detail benefit; fake detail |
+| Contour/banding | PQ codes; step/plateau score in smooth masks; error on synthetic ramps | banding |
+| Flat noise | PQ codes; robust MAD of high-pass residual | amplified grain |
+| Halo | PQ codes; P95 and max in edge rings | overshoot |
+| Brightness drift | nits; signed frame-mean change and low-pass MAD | exposure shift |
+| Highlights/peak | nits; max excursion, clipped fraction, highlight detail, budget violation | blown highlights; budget breach |
+| Chroma/hue | $u'v'$ chroma-radius ratio, hue deviation (near-neutral excluded) | colour shifts |
+| Temporal stability | PQ codes; motion-compensated difference of the enhancement residual, cut resets | flicker |
 
-Arithmetic order is identical in both, so the contract above holds bit-for-bit.
+**Every metric can be gamed:** sharpening raises detail, smoothing lowers noise, clipping hides excursions, freezing hides flicker. The protocol counters this:
 
-**Work:**
+- every metric is reported together, never one weighted score;
+- synthetic ground truth where possible;
+- results stratified by brightness, plus worst-scene results;
+- blinded HDR viewing.
 
-1. Inspect the current depthwise kernel (Halide stmt/PTX) to confirm the clamps and selects actually survive in the interior. If Halide already eliminates them, stop: the milestone is moot.
-2. Implement the interior/boundary split for depthwise convs inside `refine_gpu_convolutions`, using Halide `specialize` or a boundary-aware loop split. Leave existing models unchanged unless the fact applies.
-3. Correctness: the full CTest suite, plus the ragged-tile emitter chain test. The two paths must match bit-for-bit, modulo signed zero.
-4. Measure with nsys, per depthwise kernel and whole-model GPU time, over three runs.
+The existing study's clipped 203-nit SDR previews **cannot** decide ordering.
 
-**Confirm if:** the generated code loses the predicates or address work in the interior, and whole-model GPU time improves by more than the run-to-run spread.
+## What "prove" means here
 
-**Kill if:** Halide already removes the work, register pressure or dispatch offsets the savings, or end-to-end time does not move.
+1. **Exact-real safety (theorems):** domains, ray scaling, peak and budget feasibility. Numerical implementation tolerances are established separately.
+2. **Order screening with analytic stages,** each order tuned fairly on train/validation scenes under the same budget.
+3. **Learned controller trained per surviving order,** same capacity for each. The orders are an outer discrete search, not a differentiable mixture.
+4. **Held-out evaluation,** grouped by scene. Pass requires all of:
+   - simultaneous confidence intervals showing detail improvement;
+   - non-inferiority on every other metric;
+   - HDR inspection.
+   
+   If candidates trade advantages, the result is a **Pareto set**, not a single winner.
 
-## Later milestones (only after Milestone 1 is settled)
+## Data
 
-2. Generalise *interior* facts to dense 3×3 (Conv_0, heads) and to MaxPool.
-3. A fact representation shared across emitters (per-tensor regions: zero / interior / constant), with conservative propagation rules for each supported operator.
-4. Runtime facts (zero-tile bitmasks from Relu producers) for models where the measured sparsity exceeds break-even.
+- **Video, not only stills:** the trailer (about 3,500 frames) plus the 73 stills, with the temporal loss on the enhancement residual.
+- **Split by scene/source group before extracting frames;** no overlapping windows across splits.
+- **Pilot minimum:** 30 distinct scene groups (15 train / 5 validation / 10 test). A single trailer is one distribution, so claims stay limited to it until more sources are added.
+
+## Milestones
+
+| # | Milestone | Pass | Kill |
+|---|---|---|---|
+| 1 | Freeze domains, metric implementations, scene inventory and splits; build an analytic harness that can run any stage order | leakage-free inventory; reproducible baselines for every shortlisted order | — |
+| 2 | Order screening with analytic stages, tuned fairly | metric vectors with confidence intervals per order; shortlist of at most 2 | all orders tie: stop and pick the cheapest |
+| 3 | Deployment compatibility: custom-domain emitters in this compiler (smoothstep/`primFrom`, 2-D LUT bilinear, box/separable blur, local range, bilateral grid, frame moments, bounded ray reconstruction); PyTorch reference → ONNX → Halide AOT | control maps within atol 1e-5 / rtol 1e-4; outputs within 1e-3 nits / rtol 1e-4; PQ discrepancy < 0.25 ten-bit code | parity not reachable |
+| 4 | Controller overhead | ≤ 5 % of baseline pipeline GPU time, including features and upsampling | over budget after simplification |
+| 5 | Joint training of bounded tile modulation | held-out detail gain within preregistered artifact/temporal limits; beats independently tuned stages **and** a hand-derived joint rule (shared gate + slope-aware gain) | benefit disappears |
+| 6 | Ablation of shared state + HDR sequence review | benefit shrinks without cross-stage features; no motion/highlight failures | learned control is no better than the explicit joint rule |
+
+## Required compiler work (for milestone 3)
+
+- **Custom-domain ops:** `src/ir.cpp` currently rejects non-default ONNX domains. Add domain/version-aware validation, inference and dispatch, plus one emitter per operator family.
+- **Backward rules for training:** the path-to-white solve needs a justified backward rule (implicit derivative at a regular root, branch handling), and its error against the finite-step bisection must be checked.
+- **GPU residency for chained stages:** today `Session` copies every output to the host. Chained stages need to keep tensors on the GPU.
+
+## Prior check, not applicable
+
+YuNet's post-Relu activations have no tile or pixel that is zero across all channels (120 trailer frames), and the model has no zero weights. Runtime zero-skipping was therefore ruled out there. That analysis concerned YuNet only and does not constrain this goal.
