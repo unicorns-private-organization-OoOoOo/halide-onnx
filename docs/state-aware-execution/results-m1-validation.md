@@ -10,7 +10,7 @@
 - **The split Es is a middle point:** detail 1.30, the lowest orthogonal energy (0.028), the lowest halo maximum (43.9), and budget use +0.12.
 - **Coverage gaps:** flat noise has no scene with ≥256 eroded flat pixels, and contour is measured on only 12 of 32 scenes. These metrics are uninformative on this title.
 - **Shortlist for M2:** E>F (artefact-lean), D>Es>F>Es (balanced), F>E (detail-max). D placement is deferred to a title where D is active.
-- The CPU time table is per-stage cost (the same stage code runs for every order). The F reference is float64 NumPy at about 139 s per 1080p frame and is not representative of throughput.
+- CPU time per 1080p frame (float64 NumPy reference, not representative of throughput): F 17.3 s, D 2.1 s, E_pre 3.7 s, E_post 3.9 s. The split order costs 27.0 s against 17.3 s for F alone.
 
 ## Safety
 
@@ -359,13 +359,15 @@ Baseline contour density 8.63 per 1000 flat px; baseline flat noise nan PQ codes
 
 ## CPU time per frame (float64 NumPy reference, seconds)
 
+This run's records summed every order's stage calls into one dict. The numbers below divide by the call count per frame (F 8, D 5, E_pre 4, E_post 3). `run_orders.py` now times each order separately.
+
 | Order | D | E_pre | F | E_post | Total |
 |---|---|---|---|---|---|
-| F | 10.32 | 14.79 | 138.52 | 11.70 | 175.33 |
-| D>F | 10.32 | 14.79 | 138.52 | 11.70 | 175.33 |
-| E>F | 10.32 | 14.79 | 138.52 | 11.70 | 175.33 |
-| F>E | 10.32 | 14.79 | 138.52 | 11.70 | 175.33 |
-| D>E>F | 10.32 | 14.79 | 138.52 | 11.70 | 175.33 |
-| E>D>F | 10.32 | 14.79 | 138.52 | 11.70 | 175.33 |
-| D>F>E | 10.32 | 14.79 | 138.52 | 11.70 | 175.33 |
-| D>Es>F>Es | 10.32 | 14.79 | 138.52 | 11.70 | 175.33 |
+| F | – | – | 17.32 | – | 17.32 |
+| D>F | 2.06 | – | 17.32 | – | 19.38 |
+| E>F | – | 3.70 | 17.32 | – | 21.01 |
+| F>E | – | – | 17.32 | 3.90 | 21.22 |
+| D>E>F | 2.06 | 3.70 | 17.32 | – | 23.08 |
+| E>D>F | 2.06 | 3.70 | 17.32 | – | 23.08 |
+| D>F>E | 2.06 | – | 17.32 | 3.90 | 23.28 |
+| D>Es>F>Es | 2.06 | 3.70 | 17.32 | 3.90 | 26.98 |

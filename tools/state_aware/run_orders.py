@@ -54,8 +54,8 @@ def scene_unit(entries, orders):
         x0 = S.load_frame(entry["path"])
         code = S.code_step(entry["bit_depth"])
         A0 = S.formation_amplitude(x0)
-        timings = {}
-        per_order = {order: run_order(order, x0, code, A0, timings) for order in orders}
+        timings = {order: {} for order in orders}
+        per_order = {order: run_order(order, x0, code, A0, timings[order]) for order in orders}
         base = per_order["F"]
         sources.append(x0)
         for order in orders:
@@ -64,7 +64,7 @@ def scene_unit(entries, orders):
                             "source": entry["source"], "order": order, "A0": float(A0),
                             **M.frame_metrics(x0, per_order[order], base, code)})
         for record in records[-len(orders):]:
-            record["stage_seconds"] = timings
+            record["stage_seconds"] = timings[record["order"]]
     flicker = {order: M.temporal_flicker(sources, outputs[order], outputs["F"]) for order in orders}
     for record in records:
         record.update(flicker[record["order"]])
