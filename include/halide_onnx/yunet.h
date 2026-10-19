@@ -4,6 +4,7 @@
 #include "halide_onnx/session.h"
 
 #include <array>
+#include <filesystem>
 #include <cstddef>
 #include <span>
 #include <vector>
@@ -26,5 +27,24 @@ OwnedTensor preprocess_yunet(BgrView image, const TensorSpec& input);
 std::vector<Detection> decode_yunet(std::span<const TensorView> outputs, int image_width,
                                     int image_height, const DetectorOptions& options);
 void draw_boxes(BgrImage& image, std::span<const Detection> detections);
+
+struct Annotated {
+    BgrImage image;
+    std::vector<Detection> detections;
+};
+
+class YunetDetector {
+public:
+    YunetDetector(const CompiledModel& model, const std::filesystem::path& weights, DetectorOptions options = {});
+    std::vector<Detection> detect(BgrView image);
+    Annotated annotate(const AVFrame& frame);
+    void close();
+
+private:
+    const CompiledModel& model_;
+    DetectorOptions options_;
+    Session session_;
+    BgrConverter converter_;
+};
 
 }

@@ -166,31 +166,17 @@ int run(const Options& options) {
     reject_input_alias(image_path, output_path);
 
     const CompiledModel& model = select_model(options.backend);
-    if (model.inputs.size() != 1) {
-        throw std::runtime_error("YuNet descriptor must declare exactly one input");
-    }
+    DetectorOptions detector_options;
+    detector_options.confidence = options.confidence;
+    YunetDetector detector(model, exe_dir / fs::path(model.weights_filename), detector_options);
 
     BgrImage original = read_image(image_path);
-    const OwnedTensor input = preprocess_yunet(original.view(), model.inputs[0]);
-    const TensorView input_view = input.view();
-
-    Session session(model, exe_dir / fs::path(model.weights_filename));
-    const std::vector<OwnedTensor> outputs = session.run({&input_view, 1});
-
-    std::vector<TensorView> output_views;
-    output_views.reserve(outputs.size());
-    for (const OwnedTensor& output : outputs) {
-        output_views.push_back(output.view());
-    }
-    DetectorOptions detector;
-    detector.confidence = options.confidence;
-    const std::vector<Detection> detections =
-        decode_yunet(output_views, original.width(), original.height(), detector);
-
+    const std::vector<Detection> detections = detector.detect(original.view());
+    original.make_writable();
     draw_boxes(original, detections);
     reject_input_alias(image_path, output_path);
     write_image(output_path, original);
-    session.close();
+    detector.close();
 
     std::cout << "backend: " << backend_name(options.backend) << '\n'
               << "detections: " << detections.size() << '\n'

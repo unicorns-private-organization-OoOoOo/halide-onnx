@@ -1,5 +1,6 @@
 #include "halide_onnx/detail/sha256.h"
 #include "halide_onnx/session.h"
+#include "halide_onnx/yunet.h"
 #include "reference_data.h"
 #include "test_support.h"
 #include "branching_cpu.model.h"
@@ -10,6 +11,10 @@
 #include "yunet_cuda.model.h"
 #include "zero_weights_cpu.model.h"
 #include "zero_weights_cuda.model.h"
+
+extern "C" {
+#include <libavutil/frame.h>
+}
 
 #include <HalideRuntime.h>
 
@@ -417,6 +422,50 @@ Options parse(int argc, char** argv) {
     return options;
 }
 
+void check_detector(const CompiledModel& model, const fs::path& weights) {
+    using halide_onnx::YunetDetector;
+    const halide_onnx::BgrImage image = halide_onnx::read_image(fs::path(HALIDE_ONNX_SAMPLE_0006));
+    YunetDetector detector(model, weights);
+    const auto detections = detector.detect(image.view());
+    require(detections.size() == ref::native_bgr_detections.size(), "detector found the wrong number of faces");
+    for (std::size_t i = 0; i < detections.size(); ++i) {
+        for (std::size_t k = 0; k < 4; ++k) {
+            require(std::abs(detections[i].xyxy[k] - ref::native_bgr_detections[i].xyxy[k]) < 1e-2,
+                    "detector box differs from the ORT reference");
+        }
+        require(std::abs(detections[i].score - ref::native_bgr_detections[i].score) < 1e-4,
+                "detector score differs from the ORT reference");
+    }
+
+    AVFrame* raw = av_frame_alloc();
+    require(raw != nullptr, "av_frame_alloc failed");
+    std::unique_ptr<AVFrame, void (*)(AVFrame*)> frame(raw, [](AVFrame* f) { av_frame_free(&f); });
+    frame->format = AV_PIX_FMT_BGR24;
+    frame->width = image.width();
+    frame->height = image.height();
+    require(av_frame_get_buffer(frame.get(), 0) >= 0, "av_frame_get_buffer failed");
+    for (int y = 0; y < image.height(); ++y) {
+        const auto row = image.row(y);
+        std::memcpy(frame->data[0] + static_cast<std::ptrdiff_t>(y) * frame->linesize[0], row.data(), row.size());
+    }
+    const auto annotated = detector.annotate(*frame);
+    require(annotated.detections.size() == detections.size(), "annotate and detect disagree");
+    for (std::size_t i = 0; i < detections.size(); ++i) {
+        require(annotated.detections[i].xyxy == detections[i].xyxy && annotated.detections[i].score == detections[i].score,
+                "annotate and detect disagree on identical pixels");
+    }
+    if (!detections.empty()) {
+        const int x = static_cast<int>(std::floor(detections[0].xyxy[0]));
+        const int y = static_cast<int>(std::floor(detections[0].xyxy[1]));
+        const auto drawn = annotated.image.row(y).subspan(static_cast<std::size_t>(x) * 3, 3);
+        require(drawn[0] == 0 && drawn[1] == 0 && drawn[2] == 255, "annotated frame has no box border");
+        const auto source = image.row(y).subspan(static_cast<std::size_t>(x) * 3, 3);
+        const std::uint8_t* caller = frame->data[0] + static_cast<std::ptrdiff_t>(y) * frame->linesize[0] + x * 3;
+        require(std::equal(source.begin(), source.end(), caller), "annotate modified the caller's frame");
+    }
+    detector.close();
+}
+
 void run_yunet(const Options& options, bool cuda) {
     const auto& model = cuda ? halide_onnx::models::yunet_cuda() : halide_onnx::models::yunet_cpu();
     const auto& other = cuda ? halide_onnx::models::yunet_cpu() : halide_onnx::models::yunet_cuda();
@@ -432,6 +481,7 @@ void run_yunet(const Options& options, bool cuda) {
     }
     check_ownership(model, weights, fixtures[0], fixtures[1], yunet_tolerance, false);
     if (cuda) check_cuda_device(model, weights, fixtures[0], fixtures[2], yunet_tolerance, false);
+    check_detector(model, weights);
 }
 
 void run_small(const Options& options, bool cuda) {

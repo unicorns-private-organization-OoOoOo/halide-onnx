@@ -232,4 +232,39 @@ void draw_boxes(BgrImage& image, std::span<const Detection> detections) {
     }
 }
 
+YunetDetector::YunetDetector(const CompiledModel& model, const std::filesystem::path& weights, DetectorOptions options)
+    : model_(model), options_(options), session_(model, weights)
+{
+    if (model.inputs.size() != 1) {
+        throw std::invalid_argument(std::string(model.name) + ": YuNet descriptor must declare exactly one input");
+    }
+}
+
+std::vector<Detection> YunetDetector::detect(BgrView image)
+{
+    const OwnedTensor input = preprocess_yunet(image, model_.inputs[0]);
+    const TensorView view = input.view();
+    const std::vector<OwnedTensor> outputs = session_.run({&view, 1});
+    std::vector<TensorView> views;
+    views.reserve(outputs.size());
+    for (const OwnedTensor& output : outputs) {
+        views.push_back(output.view());
+    }
+    return decode_yunet(views, image.width, image.height, options_);
+}
+
+Annotated YunetDetector::annotate(const AVFrame& frame)
+{
+    Annotated result{converter_.convert(frame), {}};
+    result.detections = detect(result.image.view());
+    result.image.make_writable();
+    draw_boxes(result.image, result.detections);
+    return result;
+}
+
+void YunetDetector::close()
+{
+    session_.close();
+}
+
 }

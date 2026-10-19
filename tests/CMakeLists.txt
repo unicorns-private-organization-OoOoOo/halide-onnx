@@ -15,9 +15,12 @@ halide_onnx_stage_halide(halide_onnx_test_emitters)
 
 add_executable(halide_onnx_test_session test_session.cpp)
 target_link_libraries(halide_onnx_test_session PRIVATE
-    halide_onnx_test_support halide_onnx_runtime
+    halide_onnx_test_support halide_onnx_runtime halide_onnx_yunet FFmpeg::avutil
     yunet_cpu_model yunet_cuda_model branching_cpu_model branching_cuda_model
     zero_weights_cpu_model zero_weights_cuda_model scalar_add_cpu_model scalar_add_cuda_model)
+target_compile_definitions(halide_onnx_test_session PRIVATE
+    "HALIDE_ONNX_SAMPLE_0006=L\"${PROJECT_SOURCE_DIR}/ext/samples/mpv-shot0006.jpg\"")
+halide_onnx_stage_ffmpeg(halide_onnx_test_session)
 
 add_executable(halide_onnx_test_media test_media.cpp)
 target_link_libraries(halide_onnx_test_media PRIVATE

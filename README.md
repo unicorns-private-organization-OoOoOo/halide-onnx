@@ -76,6 +76,16 @@ session.close();
 - **`preprocess_yunet(BgrView, TensorSpec)`**: BGR stretch-resize to 640×640, half-pixel bilinear, FP32 planar output. Rows are computed in parallel with `std::execution::par`; output is bit-exact.
 - **`decode_yunet(outputs, width, height, DetectorOptions)`**: decodes the score, box and landmark heads, runs NMS and maps results back to image coordinates. Returns `Detection { xyxy, score, landmarks[5] }`.
 - **`draw_boxes(BgrImage&, detections)`**: draws a 3-pixel red border around each detection.
+- **`YunetDetector`**: the pass-through entry point. It owns a `Session` and a `BgrConverter`. No encoding or decoding happens in this layer.
+  - **`detect(BgrView)`**: preprocess → inference → decode + NMS. Returns detections in image coordinates.
+  - **`annotate(const AVFrame&)`**: converts any FFmpeg frame to BGR (BGR24 frames are referenced, not copied), detects, and draws the boxes on a private copy. Returns `Annotated { BgrImage image; std::vector<Detection> detections; }`. The caller's frame is never modified.
+  - **`close()`**: closes the underlying session.
+
+```cpp
+YunetDetector detector(models::yunet_cuda(), exe_dir / "yunet_cuda.weights.bin");
+Annotated out = detector.annotate(*frame);   // frame: your decoded AVFrame
+// out.image.view() / out.detections
+```
 
 The demo `halide_onnx_demo [--image P] [--output P] [--backend cpu|cuda] [--score-threshold V]` wires all of this together.
 
