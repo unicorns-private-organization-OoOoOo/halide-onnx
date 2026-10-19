@@ -106,7 +106,7 @@ Source: `G:\trailers`. All of it is 4K HEVC, 24 or 23.976 fps, about 17 minutes 
 
 | Title | SDR | Notes |
 |---|---|---|
-| VisionQuest (two trailers) | 3840×1608, 8- and 10-bit | Trailer #2 also ships as **PQ BT.2020 HDR**: a studio-graded SDR/HDR pair of the same content |
+| VisionQuest (two trailers) | 3840×1608, 8- and 10-bit | Trailer #2 also has a PQ BT.2020 version made by our own converter, not a studio grade |
 | Hexed | 3840×2080, 8-bit | |
 | Spider-Man: Brand New Day | 3840×1608, 8-bit | |
 | Stick S2 | 3840×1920, 8-bit | |
@@ -116,9 +116,10 @@ Source: `G:\trailers`. All of it is 4K HEVC, 24 or 23.976 fps, about 17 minutes 
 
 - **Split by title,** since two trailers of the same title share footage. Both VisionQuest trailers form one group.
 - **Scene groups** come from cut detection inside each title. Frames and windows are extracted only after the split, with no overlap across splits.
-- **The VisionQuest #2 SDR/HDR pair is a held-out reference.** It is the only real graded target we have. It is never used for training or tuning, only as an evaluation check that the metrics move towards a professional grade.
+- **There is no graded HDR ground truth.** The VisionQuest #2 HDR file is our own converter's output (v3 plus path-to-white). It serves only as a regression check that the analytic baseline reproduces the converter, never as a quality target.
 - The earlier trailer (`maths/samples`) and the 73 stills stay as extra validation material.
 - **Every frame is a 4K source,** processed at a declared working resolution (1080p first). Downscaling is part of the fixed input contract.
+- **Inventory (cut detection, `scdet` threshold 10, scenes ≥ 1 s):** 343 scenes over 8 SDR trailers. Median scene length is 1.4–2.7 s for most titles. The Odyssey has only 14 scenes (median 5.3 s, longest 26 s), so its cut detection needs a visual check before splitting.
 - **Storage:** everything derived from the trailers goes under `G:\state-aware\`, never on the system drive. That covers the inventory, extracted frames, features, renders and checkpoints. The repository holds only code and small summaries.
 
 ## Milestones

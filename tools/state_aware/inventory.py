@@ -72,7 +72,7 @@ def main():
                 continue
             info = probe(ffprobe, video)
             entry = {"title": title_of(folder.name), "folder": folder.name, "path": str(video), **info,
-                     "role": "hdr_reference" if info["transfer"] == "smpte2084" else "sdr"}
+                     "role": "converter_hdr" if info["transfer"] == "smpte2084" else "sdr"}
             if entry["role"] == "sdr":
                 cuts = detect_cuts(ffmpeg, video, args.threshold)
                 entry["cuts"] = cuts
