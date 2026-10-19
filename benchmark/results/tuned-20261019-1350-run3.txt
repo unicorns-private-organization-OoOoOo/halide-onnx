@@ -1,0 +1,376 @@
+# tuned run 3
+# gpu NVIDIA GeForce GTX 1650 SUPER, 591.44, 4096 MiB, 2130 MHz, 6001 MHz
+# exit 0
+media: C:/converter-project/maths/samples/Doomsday_Trailer5.mov
+BENCHMARK_DEPTH: 5, warmup 5, frames 300, decode threads 1
+
+[cpu] yunet: 1920x1080 source 23.976 fps, 300 measured frames, 4 detections
+  end-to-end   18.77 fps (53.269 ms/frame)
+  inference    29.72 fps
+  first frame  66.205 ms (cold, excluded)
+  decode       mean     7.167  p50     6.834  p95    12.043  p99    15.790  max    31.747 ms
+  to-bgr       mean     5.142  p50     4.995  p95     5.890  p99     7.551  max     9.705 ms
+  preprocess   mean     6.187  p50     6.024  p95     6.981  p99     9.688  max    11.129 ms
+  inference    mean    33.642  p50    32.172  p95    41.463  p99    44.952  max    53.047 ms
+  decode+nms   mean     0.390  p50     0.367  p95     0.578  p99     0.691  max     0.759 ms
+  frame        mean    52.529  p50    51.075  p95    63.588  p99    71.870  max    78.326 ms
+  compute      mean    33.623  p50    32.155  p95    41.441  p99    44.896  max    53.025 ms
+  memory       private peak 79.5 MiB, working set peak 77.6 MiB
+  gpu memory   before 0.0 MiB, peak 0.0 MiB, after close 0.0 MiB (process-local, DXGI)
+  cpu          3.41 cores average over the pass
+
+[cpu] Halide sampling profiler: 305 runs, 31.217 ms/run inside the pipeline
+  Conv          14.238 ms/run   45.6%
+  MaxPool        1.375 ms/run    4.4%
+  Relu           0.306 ms/run    1.0%
+  Resize         0.127 ms/run    0.4%
+  Reshape        0.076 ms/run    0.2%
+  node  15 Conv           1.833 ms/run  Conv_15
+  node   0 Conv           1.602 ms/run  Conv_0
+  node   3 Conv           1.541 ms/run  Conv_3
+  node  12 Conv           1.363 ms/run  Conv_12
+  node   9 Conv           1.307 ms/run  Conv_9
+  node  16 Conv           1.167 ms/run  Conv_16
+  node   2 Conv           1.154 ms/run  Conv_2
+  node  10 Conv           0.796 ms/run  Conv_10
+  node  13 Conv           0.733 ms/run  Conv_13
+  node  18 MaxPool        0.705 ms/run  MaxPool_18
+  node   5 MaxPool        0.470 ms/run  MaxPool_5
+  node   7 Conv           0.398 ms/run  Conv_7
+  node   6 Conv           0.364 ms/run  Conv_6
+  node  19 Conv           0.283 ms/run  Conv_19
+  node  49 Conv           0.264 ms/run  Conv_51
+  node  22 Conv           0.232 ms/run  Conv_22
+  node  25 MaxPool        0.174 ms/run  MaxPool_25
+  node  51 Relu           0.172 ms/run  Relu_53
+  node  50 Conv           0.165 ms/run  Conv_52
+  node  24 Relu           0.134 ms/run  Relu_24
+  node  47 Resize         0.127 ms/run  Resize_49
+  node  52 Conv           0.125 ms/run  Conv_54
+  node  71 Conv           0.117 ms/run  Conv_73
+  node  44 Conv           0.108 ms/run  Conv_45
+  node  20 Conv           0.098 ms/run  Conv_20
+  node  23 Conv           0.072 ms/run  Conv_23
+  node  34 Conv           0.069 ms/run  Conv_34
+  node  37 Conv           0.067 ms/run  Conv_37
+  node  27 Conv           0.067 ms/run  Conv_27
+  node  30 Conv           0.066 ms/run  Conv_30
+  node  54 Conv           0.064 ms/run  Conv_56
+  node  40 Conv           0.035 ms/run  Conv_40
+  node  70 Conv           0.033 ms/run  Conv_72
+  node  58 Conv           0.033 ms/run  Conv_60
+  node  45 Conv           0.032 ms/run  Conv_46
+  node  95 Reshape        0.026 ms/run  Reshape_132
+  node  32 MaxPool        0.026 ms/run  MaxPool_32
+  node  97 Reshape        0.025 ms/run  Reshape_139
+  node  63 Conv           0.025 ms/run  Conv_65
+  node 101 Reshape        0.025 ms/run  Reshape_153
+  node  59 Conv           0.025 ms/run  Conv_61
+  func overhead                     0.035 ms/run  (no ONNX node)
+  func waiting for parallel tasks to finish     7.438 ms/run  (no ONNX node)
+  func halide_malloc                0.454 ms/run  (no ONNX node)
+  func halide_free                  7.168 ms/run  (no ONNX node)
+
+[cpu] isolated per-node JIT timing (median of 50, synthetic inputs, device-resident on CUDA)
+  node   0 Conv           7.132 ms  Conv_0
+  node   1 Relu           1.346 ms  Relu_1
+  node   2 Conv           4.222 ms  Conv_2
+  node   3 Conv           1.413 ms  Conv_3
+  node   4 Relu           1.301 ms  Relu_4
+  node   5 MaxPool        0.508 ms  MaxPool_5
+  node   6 Conv           1.046 ms  Conv_6
+  node   7 Conv           0.159 ms  Conv_7
+  node   8 Relu           0.045 ms  Relu_8
+  node   9 Conv           2.087 ms  Conv_9
+  node  10 Conv           0.554 ms  Conv_10
+  node  11 Relu           0.416 ms  Relu_11
+  node  12 Conv           4.110 ms  Conv_12
+  node  13 Conv           0.498 ms  Conv_13
+  node  14 Relu           0.305 ms  Relu_14
+  node  15 Conv           8.206 ms  Conv_15
+  node  16 Conv           1.470 ms  Conv_16
+  node  17 Relu           1.394 ms  Relu_17
+  node  18 MaxPool        0.536 ms  MaxPool_18
+  node  19 Conv           4.098 ms  Conv_19
+  node  20 Conv           0.239 ms  Conv_20
+  node  21 Relu           0.056 ms  Relu_21
+  node  22 Conv           4.035 ms  Conv_22
+  node  23 Conv           0.237 ms  Conv_23
+  node  24 Relu           0.049 ms  Relu_24
+  node  25 MaxPool        0.056 ms  MaxPool_25
+  node  26 Conv           1.123 ms  Conv_26
+  node  27 Conv           0.242 ms  Conv_27
+  node  28 Relu           0.020 ms  Relu_28
+  node  29 Conv           1.063 ms  Conv_29
+  node  30 Conv           0.246 ms  Conv_30
+  node  31 Relu           0.015 ms  Relu_31
+  node  32 MaxPool        0.019 ms  MaxPool_32
+  node  33 Conv           0.316 ms  Conv_33
+  node  34 Conv           0.119 ms  Conv_34
+  node  35 Relu           0.006 ms  Relu_35
+  node  36 Conv           0.314 ms  Conv_36
+  node  37 Conv           0.117 ms  Conv_37
+  node  38 Relu           0.006 ms  Relu_38
+  node  39 Conv           0.329 ms  Conv_39
+  node  40 Conv           0.117 ms  Conv_40
+  node  41 Relu           0.006 ms  Relu_41
+  node  42 Resize         0.011 ms  Resize_43
+  node  43 Add            0.019 ms  Add_44
+  node  44 Conv           1.090 ms  Conv_45
+  node  45 Conv           0.265 ms  Conv_46
+  node  46 Relu           0.015 ms  Relu_47
+  node  47 Resize         0.045 ms  Resize_49
+  node  48 Add            0.135 ms  Add_50
+  node  49 Conv           4.094 ms  Conv_51
+  node  50 Conv           0.269 ms  Conv_52
+  node  51 Relu           0.048 ms  Relu_53
+  node  52 Conv           0.046 ms  Conv_54
+  node  53 Conv           0.010 ms  Conv_55
+  node  54 Conv           0.011 ms  Conv_56
+  node  55 Conv           0.004 ms  Conv_57
+  node  56 Conv           0.008 ms  Conv_58
+  node  57 Conv           0.002 ms  Conv_59
+  node  58 Conv           0.038 ms  Conv_60
+  node  59 Conv           0.035 ms  Conv_61
+  node  60 Conv           0.029 ms  Conv_62
+  node  61 Conv           0.016 ms  Conv_63
+  node  62 Conv           0.029 ms  Conv_64
+  node  63 Conv           0.008 ms  Conv_65
+  node  64 Conv           0.041 ms  Conv_66
+  node  65 Conv           0.009 ms  Conv_67
+  node  66 Conv           0.012 ms  Conv_68
+  node  67 Conv           0.004 ms  Conv_69
+  node  68 Conv           0.008 ms  Conv_70
+  node  69 Conv           0.003 ms  Conv_71
+  node  70 Conv           0.096 ms  Conv_72
+  node  71 Conv           0.090 ms  Conv_73
+  node  72 Conv           0.020 ms  Conv_74
+  node  73 Conv           0.039 ms  Conv_75
+  node  74 Conv           0.072 ms  Conv_76
+  node  75 Conv           0.019 ms  Conv_77
+  node  76 Transpose      0.021 ms  Transpose_78
+  node  77 Reshape        0.035 ms  Reshape_84
+  node  78 Sigmoid        0.036 ms  Sigmoid_85
+  node  79 Transpose      0.010 ms  Transpose_86
+  node  80 Reshape        0.010 ms  Reshape_92
+  node  81 Sigmoid        0.011 ms  Sigmoid_93
+  node  82 Transpose      0.005 ms  Transpose_94
+  node  83 Reshape        0.004 ms  Reshape_100
+  node  84 Sigmoid        0.005 ms  Sigmoid_101
+  node  85 Transpose      0.021 ms  Transpose_102
+  node  86 Reshape        0.035 ms  Reshape_108
+  node  87 Sigmoid        0.036 ms  Sigmoid_109
+  node  88 Transpose      0.011 ms  Transpose_110
+  node  89 Reshape        0.010 ms  Reshape_116
+  node  90 Sigmoid        0.011 ms  Sigmoid_117
+  node  91 Transpose      0.006 ms  Transpose_118
+  node  92 Reshape        0.004 ms  Reshape_124
+  node  93 Sigmoid        0.004 ms  Sigmoid_125
+  node  94 Transpose      0.019 ms  Transpose_126
+  node  95 Reshape        0.032 ms  Reshape_132
+  node  96 Transpose      0.010 ms  Transpose_133
+  node  97 Reshape        0.010 ms  Reshape_139
+  node  98 Transpose      0.007 ms  Transpose_140
+  node  99 Reshape        0.004 ms  Reshape_146
+  node 100 Transpose      0.019 ms  Transpose_147
+  node 101 Reshape        0.061 ms  Reshape_153
+  node 102 Transpose      0.009 ms  Transpose_154
+  node 103 Reshape        0.017 ms  Reshape_160
+  node 104 Transpose      0.006 ms  Transpose_161
+  node 105 Reshape        0.006 ms  Reshape_167
+  sum of isolated nodes 56.695 ms
+  Conv          49.859 ms   87.9%
+  Relu           5.029 ms    8.9%
+  MaxPool        1.119 ms    2.0%
+  Reshape        0.229 ms    0.4%
+  Add            0.154 ms    0.3%
+  Transpose      0.144 ms    0.3%
+  Sigmoid        0.104 ms    0.2%
+  Resize         0.057 ms    0.1%
+
+[cuda] yunet: 1920x1080 source 23.976 fps, 300 measured frames, 4 detections
+  end-to-end   44.00 fps (22.726 ms/frame)
+  inference    248.42 fps
+  first frame  39.121 ms (cold, excluded)
+  decode       mean     6.871  p50     6.722  p95    11.118  p99    15.617  max    30.763 ms
+  to-bgr       mean     4.951  p50     4.930  p95     5.184  p99     5.344  max     5.853 ms
+  preprocess   mean     5.972  p50     5.942  p95     6.202  p99     6.426  max     7.894 ms
+  inference    mean     4.026  p50     3.843  p95     4.913  p99     5.450  max     5.981 ms
+  decode+nms   mean     0.329  p50     0.320  p95     0.372  p99     0.461  max     0.525 ms
+  frame        mean    22.149  p50    21.810  p95    27.139  p99    30.587  max    45.755 ms
+  upload       mean     1.061  p50     0.990  p95     1.331  p99     1.496  max     1.748 ms
+  compute      mean     2.650  p50     2.504  p95     3.350  p99     3.940  max     4.555 ms
+  download     mean     0.302  p50     0.278  p95     0.438  p99     0.650  max     0.890 ms
+  memory       private peak 292.0 MiB, working set peak 206.0 MiB
+  gpu memory   before 0.0 MiB, peak 100.0 MiB, after close 0.0 MiB (process-local, DXGI)
+  cpu          1.02 cores average over the pass
+
+[cuda] Halide sampling profiler: 305 runs, 3.837 ms/run inside the pipeline
+  note: GPU kernels are asynchronous; samples land on the Func that waits, see depth 5 for isolated kernels
+  Conv           0.735 ms/run   19.2%
+  Reshape        0.083 ms/run    2.2%
+  MaxPool        0.038 ms/run    1.0%
+  Sigmoid        0.025 ms/run    0.6%
+  Relu           0.013 ms/run    0.3%
+  node  49 Conv           0.062 ms/run  Conv_51
+  node   0 Conv           0.061 ms/run  Conv_0
+  node   2 Conv           0.060 ms/run  Conv_2
+  node  10 Conv           0.049 ms/run  Conv_10
+  node  23 Conv           0.044 ms/run  Conv_23
+  node  99 Reshape        0.038 ms/run  Reshape_146
+  node   7 Conv           0.033 ms/run  Conv_7
+  node  66 Conv           0.028 ms/run  Conv_68
+  node  18 MaxPool        0.026 ms/run  MaxPool_18
+  node  26 Conv           0.026 ms/run  Conv_26
+  node  12 Conv           0.026 ms/run  Conv_12
+  node  95 Reshape        0.025 ms/run  Reshape_132
+  node  52 Conv           0.025 ms/run  Conv_54
+  node  90 Sigmoid        0.025 ms/run  Sigmoid_117
+  node  16 Conv           0.023 ms/run  Conv_16
+  node   6 Conv           0.023 ms/run  Conv_6
+  node  13 Conv           0.023 ms/run  Conv_13
+  node   9 Conv           0.023 ms/run  Conv_9
+  node  19 Conv           0.022 ms/run  Conv_19
+  node 105 Reshape        0.020 ms/run  Reshape_167
+  node  59 Conv           0.018 ms/run  Conv_61
+  node  15 Conv           0.014 ms/run  Conv_15
+  node  64 Conv           0.014 ms/run  Conv_66
+  node  39 Conv           0.014 ms/run  Conv_39
+  node  27 Conv           0.013 ms/run  Conv_27
+  node  34 Conv           0.013 ms/run  Conv_34
+  node  41 Relu           0.013 ms/run  Relu_41
+  node  44 Conv           0.013 ms/run  Conv_45
+  node  45 Conv           0.013 ms/run  Conv_46
+  node  74 Conv           0.013 ms/run  Conv_76
+  node  22 Conv           0.012 ms/run  Conv_22
+  node   5 MaxPool        0.012 ms/run  MaxPool_5
+  node  55 Conv           0.012 ms/run  Conv_57
+  node  70 Conv           0.011 ms/run  Conv_72
+  node  67 Conv           0.011 ms/run  Conv_69
+  node  37 Conv           0.011 ms/run  Conv_37
+  node  62 Conv           0.011 ms/run  Conv_64
+  node   3 Conv           0.011 ms/run  Conv_3
+  func overhead                     0.024 ms/run  (no ONNX node)
+  func i0 (copy to device)          0.034 ms/run  (no ONNX node)
+  func w6r (copy to device)         0.011 ms/run  (no ONNX node)
+  func w12r (copy to device)        0.034 ms/run  (no ONNX node)
+  func w23r (copy to device)        0.011 ms/run  (no ONNX node)
+  func w67r (copy to device)        0.014 ms/run  (no ONNX node)
+  func w72r (copy to device)        0.011 ms/run  (no ONNX node)
+
+[cuda] isolated per-node JIT timing (median of 50, synthetic inputs, device-resident on CUDA)
+  node   0 Conv           5.581 ms  Conv_0
+  node   1 Relu           0.095 ms  Relu_1
+  node   2 Conv           2.228 ms  Conv_2
+  node   3 Conv           2.588 ms  Conv_3
+  node   4 Relu           0.094 ms  Relu_4
+  node   5 MaxPool        0.105 ms  MaxPool_5
+  node   6 Conv           0.246 ms  Conv_6
+  node   7 Conv           0.139 ms  Conv_7
+  node   8 Relu           0.048 ms  Relu_8
+  node   9 Conv           0.899 ms  Conv_9
+  node  10 Conv           0.248 ms  Conv_10
+  node  11 Relu           0.053 ms  Relu_11
+  node  12 Conv           1.767 ms  Conv_12
+  node  13 Conv           0.200 ms  Conv_13
+  node  14 Relu           0.054 ms  Relu_14
+  node  15 Conv           3.889 ms  Conv_15
+  node  16 Conv           1.539 ms  Conv_16
+  node  17 Relu           0.093 ms  Relu_17
+  node  18 MaxPool        0.215 ms  MaxPool_18
+  node  19 Conv           0.697 ms  Conv_19
+  node  20 Conv           0.224 ms  Conv_20
+  node  21 Relu           0.033 ms  Relu_21
+  node  22 Conv           0.693 ms  Conv_22
+  node  23 Conv           0.190 ms  Conv_23
+  node  24 Relu           0.032 ms  Relu_24
+  node  25 MaxPool        0.050 ms  MaxPool_25
+  node  26 Conv           0.315 ms  Conv_26
+  node  27 Conv           0.160 ms  Conv_27
+  node  28 Relu           0.014 ms  Relu_28
+  node  29 Conv           0.321 ms  Conv_29
+  node  30 Conv           0.155 ms  Conv_30
+  node  31 Relu           0.024 ms  Relu_31
+  node  32 MaxPool        0.021 ms  MaxPool_32
+  node  33 Conv           0.077 ms  Conv_33
+  node  34 Conv           0.050 ms  Conv_34
+  node  35 Relu           0.048 ms  Relu_35
+  node  36 Conv           0.077 ms  Conv_36
+  node  37 Conv           0.049 ms  Conv_37
+  node  38 Relu           0.013 ms  Relu_38
+  node  39 Conv           0.077 ms  Conv_39
+  node  40 Conv           0.054 ms  Conv_40
+  node  41 Relu           0.024 ms  Relu_41
+  node  42 Resize         0.014 ms  Resize_43
+  node  43 Add            0.019 ms  Add_44
+  node  44 Conv           0.315 ms  Conv_45
+  node  45 Conv           0.155 ms  Conv_46
+  node  46 Relu           0.014 ms  Relu_47
+  node  47 Resize         0.024 ms  Resize_49
+  node  48 Add            0.048 ms  Add_50
+  node  49 Conv           0.706 ms  Conv_51
+  node  50 Conv           0.191 ms  Conv_52
+  node  51 Relu           0.031 ms  Relu_53
+  node  52 Conv           0.040 ms  Conv_54
+  node  53 Conv           0.021 ms  Conv_55
+  node  54 Conv           0.030 ms  Conv_56
+  node  55 Conv           0.014 ms  Conv_57
+  node  56 Conv           0.036 ms  Conv_58
+  node  57 Conv           0.038 ms  Conv_59
+  node  58 Conv           0.112 ms  Conv_60
+  node  59 Conv           0.055 ms  Conv_61
+  node  60 Conv           0.033 ms  Conv_62
+  node  61 Conv           0.043 ms  Conv_63
+  node  62 Conv           0.035 ms  Conv_64
+  node  63 Conv           0.043 ms  Conv_65
+  node  64 Conv           0.027 ms  Conv_66
+  node  65 Conv           0.027 ms  Conv_67
+  node  66 Conv           0.030 ms  Conv_68
+  node  67 Conv           0.026 ms  Conv_69
+  node  68 Conv           0.041 ms  Conv_70
+  node  69 Conv           0.047 ms  Conv_71
+  node  70 Conv           0.356 ms  Conv_72
+  node  71 Conv           0.109 ms  Conv_73
+  node  72 Conv           0.047 ms  Conv_74
+  node  73 Conv           0.016 ms  Conv_75
+  node  74 Conv           0.145 ms  Conv_76
+  node  75 Conv           0.028 ms  Conv_77
+  node  76 Transpose      0.013 ms  Transpose_78
+  node  77 Reshape        0.013 ms  Reshape_84
+  node  78 Sigmoid        0.013 ms  Sigmoid_85
+  node  79 Transpose      0.013 ms  Transpose_86
+  node  80 Reshape        0.020 ms  Reshape_92
+  node  81 Sigmoid        0.013 ms  Sigmoid_93
+  node  82 Transpose      0.013 ms  Transpose_94
+  node  83 Reshape        0.013 ms  Reshape_100
+  node  84 Sigmoid        0.047 ms  Sigmoid_101
+  node  85 Transpose      0.013 ms  Transpose_102
+  node  86 Reshape        0.013 ms  Reshape_108
+  node  87 Sigmoid        0.025 ms  Sigmoid_109
+  node  88 Transpose      0.019 ms  Transpose_110
+  node  89 Reshape        0.019 ms  Reshape_116
+  node  90 Sigmoid        0.013 ms  Sigmoid_117
+  node  91 Transpose      0.013 ms  Transpose_118
+  node  92 Reshape        0.013 ms  Reshape_124
+  node  93 Sigmoid        0.022 ms  Sigmoid_125
+  node  94 Transpose      0.015 ms  Transpose_126
+  node  95 Reshape        0.022 ms  Reshape_132
+  node  96 Transpose      0.013 ms  Transpose_133
+  node  97 Reshape        0.014 ms  Reshape_139
+  node  98 Transpose      0.048 ms  Transpose_140
+  node  99 Reshape        0.013 ms  Reshape_146
+  node 100 Transpose      0.025 ms  Transpose_147
+  node 101 Reshape        0.030 ms  Reshape_153
+  node 102 Transpose      0.023 ms  Transpose_154
+  node 103 Reshape        0.020 ms  Reshape_160
+  node 104 Transpose      0.023 ms  Transpose_161
+  node 105 Reshape        0.013 ms  Reshape_167
+  sum of isolated nodes 26.957 ms
+  Conv          25.228 ms   93.6%
+  Relu           0.671 ms    2.5%
+  MaxPool        0.390 ms    1.4%
+  Transpose      0.228 ms    0.8%
+  Reshape        0.202 ms    0.7%
+  Sigmoid        0.133 ms    0.5%
+  Add            0.067 ms    0.2%
+  Resize         0.038 ms    0.1%

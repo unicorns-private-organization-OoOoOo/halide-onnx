@@ -1,0 +1,308 @@
+# Baseline summary 20261019-0919
+# gpu NVIDIA GeForce GTX 1650 SUPER, 591.44, 4096 MiB, 2130 MHz, 6001 MHz
+# three runs of --frames 300 --node-iterations 50; median and (max-min)/median spread
+
+## Pipeline (median of 3, spread)
+cpu   fps   end-to-end      17.360  spread   8.9%
+cpu   fps   inference       26.980  spread  11.8%
+cpu   mean  compute         37.037  spread  12.0%
+cpu   mean  decode           7.666  spread   3.4%
+cpu   mean  decode+nms       0.402  spread   7.7%
+cpu   mean  frame           56.844  spread   9.3%
+cpu   mean  inference       37.063  spread  12.0%
+cpu   mean  preprocess       6.366  spread   5.2%
+cpu   mean  to-bgr           5.373  spread   4.8%
+cuda  fps   end-to-end      34.980  spread  12.9%
+cuda  fps   inference      121.640  spread  15.0%
+cuda  mean  compute          6.614  spread  10.3%
+cuda  mean  decode           7.564  spread  16.7%
+cuda  mean  decode+nms       0.361  spread  17.5%
+cuda  mean  download         0.370  spread  33.8%
+cuda  mean  frame           27.930  spread  13.6%
+cuda  mean  inference        8.221  spread  14.8%
+cuda  mean  preprocess       6.394  spread   9.4%
+cuda  mean  to-bgr           5.440  spread  12.8%
+cuda  mean  upload           1.235  spread  33.9%
+
+## Isolated per-node JIT medians (ms; median of 3 runs, spread)
+cpu   Add_44            0.019  spread   0.0%
+cpu   Add_50            0.167  spread  75.4%
+cpu   Conv_0            7.542  spread   5.1%
+cpu   Conv_10           0.621  spread  28.5%
+cpu   Conv_12           4.540  spread   6.6%
+cpu   Conv_13           0.759  spread  21.3%
+cpu   Conv_15           8.801  spread   6.2%
+cpu   Conv_16           1.667  spread  15.2%
+cpu   Conv_19           4.378  spread   2.9%
+cpu   Conv_2            4.529  spread   7.1%
+cpu   Conv_20           0.258  spread  10.9%
+cpu   Conv_22           4.361  spread   3.8%
+cpu   Conv_23           0.247  spread  30.4%
+cpu   Conv_26           1.104  spread   0.3%
+cpu   Conv_27           0.254  spread   0.4%
+cpu   Conv_29           1.125  spread   3.6%
+cpu   Conv_3            1.842  spread  12.5%
+cpu   Conv_30           0.254  spread   4.7%
+cpu   Conv_33           0.357  spread   7.3%
+cpu   Conv_34           0.120  spread   2.5%
+cpu   Conv_36           0.355  spread   7.9%
+cpu   Conv_37           0.121  spread   4.1%
+cpu   Conv_39           0.327  spread   9.8%
+cpu   Conv_40           0.123  spread  17.9%
+cpu   Conv_45           1.113  spread   4.3%
+cpu   Conv_46           0.257  spread  11.3%
+cpu   Conv_51           4.541  spread  24.2%
+cpu   Conv_52           0.227  spread   7.5%
+cpu   Conv_54           0.047  spread  10.6%
+cpu   Conv_55           0.010  spread   0.0%
+cpu   Conv_56           0.012  spread   8.3%
+cpu   Conv_57           0.005  spread   0.0%
+cpu   Conv_58           0.008  spread   0.0%
+cpu   Conv_59           0.003  spread  33.3%
+cpu   Conv_6            1.181  spread   9.7%
+cpu   Conv_60           0.042  spread  33.3%
+cpu   Conv_61           0.036  spread   5.6%
+cpu   Conv_62           0.029  spread  69.0%
+cpu   Conv_63           0.016  spread   6.3%
+cpu   Conv_64           0.033  spread  24.2%
+cpu   Conv_65           0.008  spread  75.0%
+cpu   Conv_66           0.046  spread   2.2%
+cpu   Conv_67           0.010  spread  10.0%
+cpu   Conv_68           0.012  spread   8.3%
+cpu   Conv_69           0.005  spread   0.0%
+cpu   Conv_7            0.156  spread  20.5%
+cpu   Conv_70           0.008  spread  62.5%
+cpu   Conv_71           0.003  spread  33.3%
+cpu   Conv_72           0.098  spread  19.4%
+cpu   Conv_73           0.092  spread  56.5%
+cpu   Conv_74           0.031  spread  45.2%
+cpu   Conv_75           0.040  spread  35.0%
+cpu   Conv_76           0.074  spread   0.0%
+cpu   Conv_77           0.019  spread   0.0%
+cpu   Conv_9            2.296  spread  10.5%
+cpu   MaxPool_18        0.698  spread  21.5%
+cpu   MaxPool_25        0.059  spread 111.9%
+cpu   MaxPool_32        0.019  spread  10.5%
+cpu   MaxPool_5         0.889  spread  50.4%
+cpu   Relu_1            1.641  spread  18.6%
+cpu   Relu_11           0.646  spread  21.2%
+cpu   Relu_14           0.573  spread  78.4%
+cpu   Relu_17           1.578  spread   1.8%
+cpu   Relu_21           0.062  spread  53.2%
+cpu   Relu_24           0.048  spread  91.7%
+cpu   Relu_28           0.018  spread  38.9%
+cpu   Relu_31           0.015  spread  20.0%
+cpu   Relu_35           0.007  spread  71.4%
+cpu   Relu_38           0.006  spread  16.7%
+cpu   Relu_4            1.697  spread  19.0%
+cpu   Relu_41           0.011  spread  45.5%
+cpu   Relu_47           0.015  spread  33.3%
+cpu   Relu_53           0.065  spread  35.4%
+cpu   Relu_8            0.054  spread  25.9%
+cpu   Reshape_100       0.005  spread  20.0%
+cpu   Reshape_108       0.035  spread  11.4%
+cpu   Reshape_116       0.011  spread  18.2%
+cpu   Reshape_124       0.004  spread  25.0%
+cpu   Reshape_132       0.035  spread  37.1%
+cpu   Reshape_139       0.014  spread 100.0%
+cpu   Reshape_146       0.004  spread  25.0%
+cpu   Reshape_153       0.076  spread  21.1%
+cpu   Reshape_160       0.017  spread  35.3%
+cpu   Reshape_167       0.012  spread  83.3%
+cpu   Reshape_84        0.035  spread  14.3%
+cpu   Reshape_92        0.012  spread  16.7%
+cpu   Resize_43         0.012  spread   0.0%
+cpu   Resize_49         0.046  spread  10.9%
+cpu   Sigmoid_101       0.005  spread  60.0%
+cpu   Sigmoid_109       0.036  spread   5.6%
+cpu   Sigmoid_117       0.011  spread   0.0%
+cpu   Sigmoid_125       0.004  spread  75.0%
+cpu   Sigmoid_85        0.036  spread  19.4%
+cpu   Sigmoid_93        0.012  spread  25.0%
+cpu   Transpose_102     0.024  spread  33.3%
+cpu   Transpose_110     0.011  spread   0.0%
+cpu   Transpose_118     0.006  spread  16.7%
+cpu   Transpose_126     0.022  spread  22.7%
+cpu   Transpose_133     0.012  spread  25.0%
+cpu   Transpose_140     0.007  spread  42.9%
+cpu   Transpose_147     0.023  spread  69.6%
+cpu   Transpose_154     0.010  spread   0.0%
+cpu   Transpose_161     0.006  spread  16.7%
+cpu   Transpose_78      0.027  spread  22.2%
+cpu   Transpose_86      0.011  spread  18.2%
+cpu   Transpose_94      0.006  spread  33.3%
+cuda  Add_44            0.026  spread  50.0%
+cuda  Add_50            0.042  spread   2.4%
+cuda  Conv_0            7.220  spread  25.1%
+cuda  Conv_10           0.269  spread  12.6%
+cuda  Conv_12           1.813  spread   5.8%
+cuda  Conv_13           0.258  spread  19.4%
+cuda  Conv_15           4.344  spread  24.9%
+cuda  Conv_16           1.703  spread  24.2%
+cuda  Conv_19           0.706  spread   2.5%
+cuda  Conv_2            2.409  spread  16.5%
+cuda  Conv_20           0.210  spread  12.9%
+cuda  Conv_22           0.701  spread  17.8%
+cuda  Conv_23           0.199  spread   6.0%
+cuda  Conv_26           0.316  spread   3.5%
+cuda  Conv_27           0.175  spread  10.3%
+cuda  Conv_29           0.318  spread  25.5%
+cuda  Conv_3            2.764  spread   8.1%
+cuda  Conv_30           0.175  spread  33.1%
+cuda  Conv_33           0.074  spread   4.1%
+cuda  Conv_34           0.047  spread  14.9%
+cuda  Conv_36           0.074  spread  35.1%
+cuda  Conv_37           0.052  spread   3.8%
+cuda  Conv_39           0.074  spread   1.4%
+cuda  Conv_40           0.053  spread  22.6%
+cuda  Conv_45           0.315  spread   1.6%
+cuda  Conv_46           0.153  spread   3.9%
+cuda  Conv_51           0.713  spread   2.4%
+cuda  Conv_52           0.199  spread   5.0%
+cuda  Conv_54           0.027  spread  33.3%
+cuda  Conv_55           0.013  spread 107.7%
+cuda  Conv_56           0.030  spread  26.7%
+cuda  Conv_57           0.013  spread   7.7%
+cuda  Conv_58           0.029  spread  10.3%
+cuda  Conv_59           0.033  spread  27.3%
+cuda  Conv_6            0.204  spread  36.3%
+cuda  Conv_60           0.110  spread   7.3%
+cuda  Conv_61           0.025  spread  56.0%
+cuda  Conv_62           0.034  spread   8.8%
+cuda  Conv_63           0.027  spread  18.5%
+cuda  Conv_64           0.024  spread  58.3%
+cuda  Conv_65           0.034  spread   2.9%
+cuda  Conv_66           0.025  spread  32.0%
+cuda  Conv_67           0.013  spread  84.6%
+cuda  Conv_68           0.029  spread  31.0%
+cuda  Conv_69           0.021  spread  42.9%
+cuda  Conv_7            0.141  spread   9.2%
+cuda  Conv_70           0.035  spread 171.4%
+cuda  Conv_71           0.034  spread  67.6%
+cuda  Conv_72           0.356  spread   0.8%
+cuda  Conv_73           0.104  spread  23.1%
+cuda  Conv_74           0.046  spread  26.1%
+cuda  Conv_75           0.014  spread 100.0%
+cuda  Conv_76           0.169  spread   5.3%
+cuda  Conv_77           0.026  spread 107.7%
+cuda  Conv_9            0.927  spread   5.6%
+cuda  MaxPool_18        0.217  spread  12.0%
+cuda  MaxPool_25        0.048  spread   2.1%
+cuda  MaxPool_32        0.021  spread  61.9%
+cuda  MaxPool_5         0.111  spread   4.5%
+cuda  Relu_1            0.103  spread   3.9%
+cuda  Relu_11           0.054  spread  16.7%
+cuda  Relu_14           0.054  spread  75.9%
+cuda  Relu_17           0.103  spread  30.1%
+cuda  Relu_21           0.031  spread  48.4%
+cuda  Relu_24           0.042  spread  97.6%
+cuda  Relu_28           0.025  spread  88.0%
+cuda  Relu_31           0.021  spread  66.7%
+cuda  Relu_35           0.019  spread  47.4%
+cuda  Relu_38           0.012  spread   8.3%
+cuda  Relu_4            0.103  spread   9.7%
+cuda  Relu_41           0.012  spread  16.7%
+cuda  Relu_47           0.013  spread  15.4%
+cuda  Relu_53           0.031  spread   9.7%
+cuda  Relu_8            0.034  spread  50.0%
+cuda  Reshape_100       0.011  spread   0.0%
+cuda  Reshape_108       0.011  spread 100.0%
+cuda  Reshape_116       0.011  spread  90.9%
+cuda  Reshape_124       0.011  spread  63.6%
+cuda  Reshape_132       0.012  spread  75.0%
+cuda  Reshape_139       0.012  spread 125.0%
+cuda  Reshape_146       0.012  spread  91.7%
+cuda  Reshape_153       0.026  spread  30.8%
+cuda  Reshape_160       0.012  spread  83.3%
+cuda  Reshape_167       0.011  spread  90.9%
+cuda  Reshape_84        0.012  spread   8.3%
+cuda  Reshape_92        0.011  spread   0.0%
+cuda  Resize_43         0.014  spread  85.7%
+cuda  Resize_49         0.024  spread   4.2%
+cuda  Sigmoid_101       0.022  spread 163.6%
+cuda  Sigmoid_109       0.011  spread  90.9%
+cuda  Sigmoid_117       0.011  spread 363.6%
+cuda  Sigmoid_125       0.011  spread  90.9%
+cuda  Sigmoid_85        0.012  spread  75.0%
+cuda  Sigmoid_93        0.011  spread 118.2%
+cuda  Transpose_102     0.011  spread  81.8%
+cuda  Transpose_110     0.011  spread 100.0%
+cuda  Transpose_118     0.011  spread   0.0%
+cuda  Transpose_126     0.024  spread  54.2%
+cuda  Transpose_133     0.012  spread   0.0%
+cuda  Transpose_140     0.011  spread  90.9%
+cuda  Transpose_147     0.014  spread 257.1%
+cuda  Transpose_154     0.012  spread  75.0%
+cuda  Transpose_161     0.011  spread   9.1%
+cuda  Transpose_78      0.011  spread 354.5%
+cuda  Transpose_86      0.011  spread  81.8%
+cuda  Transpose_94      0.020  spread 180.0%
+
+## Shipped CUDA pipeline kernels per frame (Nsight Systems, 340 frames, 14 s capture)
+total GPU kernel time per frame 5300 us
+Conv_0       Conv        990.7 us   18.7%
+Conv_15      Conv        574.8 us   10.8%
+Conv_2       Conv        384.9 us    7.3%
+Conv_12      Conv        306.9 us    5.8%
+Conv_46      Conv        272.6 us    5.1%
+MaxPool_5    MaxPool     242.1 us    4.6%
+Conv_9       Conv        240.4 us    4.5%
+Conv_61      Conv        237.1 us    4.5%
+Conv_73      Conv        222.4 us    4.2%
+MaxPool_18   MaxPool     188.9 us    3.6%
+Conv_22      Conv        177.8 us    3.4%
+Conv_23      Conv        173.9 us    3.3%
+Add_50       Add         158.1 us    3.0%
+Conv_51      Conv        151.8 us    2.9%
+Conv_19      Conv        125.0 us    2.4%
+Conv_30      Conv        124.2 us    2.3%
+Conv_7       Conv         73.4 us    1.4%
+MaxPool_25   MaxPool      71.3 us    1.3%
+Conv_20      Conv         67.9 us    1.3%
+Relu_53      Relu         57.9 us    1.1%
+Conv_6       Conv         52.9 us    1.0%
+Conv_26      Conv         40.9 us    0.8%
+Conv_54      Conv         35.0 us    0.7%
+Conv_66      Conv         34.4 us    0.6%
+Conv_74      Conv         21.7 us    0.4%
+Conv_62      Conv         21.5 us    0.4%
+MaxPool_32   MaxPool      17.9 us    0.3%
+Conv_56      Conv         15.7 us    0.3%
+Conv_39      Conv         14.4 us    0.3%
+Conv_34      Conv         13.3 us    0.3%
+Conv_64      Conv         13.2 us    0.2%
+Conv_27      Conv         13.1 us    0.2%
+Conv_68      Conv         12.3 us    0.2%
+Conv_33      Conv         11.7 us    0.2%
+Conv_37      Conv         11.6 us    0.2%
+Reshape_153  Reshape      10.0 us    0.2%
+Conv_36      Conv          9.7 us    0.2%
+Conv_76      Conv          9.5 us    0.2%
+n43o0__1     ?             8.5 us    0.2%
+Conv_70      Conv          8.4 us    0.2%
+Conv_58      Conv          8.3 us    0.2%
+Relu_47      Relu          5.5 us    0.1%
+Conv_67      Conv          4.4 us    0.1%
+Conv_55      Conv          4.3 us    0.1%
+Conv_40      Conv          4.3 us    0.1%
+Conv_75      Conv          4.0 us    0.1%
+Relu_41      Relu          4.0 us    0.1%
+Reshape_132  Reshape       4.0 us    0.1%
+Sigmoid_85   Sigmoid       3.6 us    0.1%
+Reshape_160  Reshape       3.2 us    0.1%
+Conv_77      Conv          3.0 us    0.1%
+Conv_63      Conv          2.9 us    0.1%
+Conv_65      Conv          2.7 us    0.1%
+Conv_71      Conv          2.6 us    0.0%
+Sigmoid_109  Sigmoid       2.6 us    0.0%
+Conv_69      Conv          2.6 us    0.0%
+Conv_59      Conv          2.6 us    0.0%
+Conv_57      Conv          2.6 us    0.0%
+Reshape_139  Reshape       2.2 us    0.0%
+Reshape_167  Reshape       2.0 us    0.0%
+Sigmoid_125  Sigmoid       1.9 us    0.0%
+Reshape_146  Reshape       1.8 us    0.0%
+Sigmoid_117  Sigmoid       1.7 us    0.0%
+Sigmoid_93   Sigmoid       1.7 us    0.0%
+Sigmoid_101  Sigmoid       1.6 us    0.0%
+Reshape_100  Reshape       1.4 us    0.0%

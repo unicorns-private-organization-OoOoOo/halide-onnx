@@ -1,0 +1,8 @@
+*.f32 binary
+*.onnx binary
+*.bin binary
+*.jpg binary
+*.png binary
+*.bmp binary
+*.gif binary
+*.tiff binary

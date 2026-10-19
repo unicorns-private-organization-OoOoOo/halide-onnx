@@ -1,0 +1,13 @@
+cmake-build-*/
+build/
+.idea/
+.vs/
+.omp/
+__pycache__/
+/ext/*
+!/ext/samples/
+!/ext/pycode/
+/ext/pycode/*
+!/ext/pycode/models/
+/ext/pycode/models/*
+!/ext/pycode/models/face_detection_yunet_2023mar.onnx

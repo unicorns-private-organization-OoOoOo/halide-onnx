@@ -1,0 +1,68 @@
+#pragma once
+
+#include "halide_onnx/compiled_model.h"
+
+#include <cstddef>
+#include <string>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <span>
+#include <vector>
+
+struct halide_dimension_t;
+
+namespace halide_onnx {
+
+struct TensorView {
+    TensorSpec spec;
+    std::span<const float> values;
+};
+
+struct OwnedTensor {
+    TensorSpec spec;
+    std::unique_ptr<float[]> storage;
+    std::size_t element_count = 0;
+    TensorView view() const noexcept;
+};
+
+struct RunTimings {
+    double upload_ms = 0;
+    double compute_ms = 0;
+    double download_ms = 0;
+};
+
+class Session {
+public:
+    Session(const CompiledModel& model, const std::filesystem::path& weights_path);
+    ~Session() noexcept;
+    Session(const Session&) = delete;
+    Session& operator=(const Session&) = delete;
+    Session(Session&&) = delete;
+    Session& operator=(Session&&) = delete;
+    std::vector<OwnedTensor> run(std::span<const TensorView> inputs, RunTimings* timings = nullptr);
+    void close();
+
+private:
+    struct CloseStatus {
+        int code;
+        const char* stage;
+    };
+
+    CloseStatus close_locked() noexcept;
+    [[noreturn]] void fail_locked(const std::string& message);
+    void clear_host_pointers() noexcept;
+
+    const CompiledModel& model_;
+    std::mutex mutex_;
+    std::unique_ptr<float[]> weights_;
+    std::vector<halide_dimension_t> dimensions_;
+    std::vector<halide_buffer_t> buffers_;
+    std::vector<halide_buffer_t*> arguments_;
+    std::vector<std::size_t> element_counts_;
+    std::vector<const float*> bound_inputs_;
+    bool open_ = false;
+    bool gpu_leased_ = false;
+};
+
+}

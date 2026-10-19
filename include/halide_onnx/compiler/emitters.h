@@ -1,0 +1,56 @@
+#pragma once
+
+#include "halide_onnx/compiler/builder.h"
+#include "halide_onnx/compiler/ir.h"
+
+#include <string_view>
+#include <vector>
+
+namespace halide_onnx::compiler {
+
+struct Operator {
+    std::string_view op_type;
+    void (*infer)(Graph&, Node&);
+    Halide::Func (*emit)(Builder&, const Node&);
+};
+
+std::span<const Operator> operator_registry() noexcept;
+const Operator* find_operator(std::string_view op_type) noexcept;
+
+void infer_relu(Graph& graph, Node& node);
+void infer_sigmoid(Graph& graph, Node& node);
+void infer_add(Graph& graph, Node& node);
+void infer_conv(Graph& graph, Node& node);
+void infer_maxpool(Graph& graph, Node& node);
+void infer_reshape(Graph& graph, Node& node);
+void infer_resize(Graph& graph, Node& node);
+void infer_transpose(Graph& graph, Node& node);
+
+Halide::Func emit_relu(Builder& builder, const Node& node);
+Halide::Func emit_sigmoid(Builder& builder, const Node& node);
+Halide::Func emit_add(Builder& builder, const Node& node);
+Halide::Func emit_conv(Builder& builder, const Node& node);
+Halide::Func emit_maxpool(Builder& builder, const Node& node);
+Halide::Func emit_reshape(Builder& builder, const Node& node);
+Halide::Func emit_resize(Builder& builder, const Node& node);
+Halide::Func emit_transpose(Builder& builder, const Node& node);
+
+struct BuiltPipeline;
+
+struct PristineSchedule {
+    const ReductionRecord* record = nullptr;
+    int channel_block = 0;
+    Halide::Internal::FuncSchedule output;
+    Halide::Internal::FuncSchedule helper;
+    Halide::Internal::StageSchedule output_stage;
+    Halide::Internal::StageSchedule helper_stage;
+    Halide::Internal::StageSchedule helper_update;
+};
+
+void refine_gpu_depthwise_schedule(BuiltPipeline& built);
+std::vector<PristineSchedule> capture_gpu_convolutions(BuiltPipeline& built);
+void refine_gpu_convolutions(BuiltPipeline& built, const std::vector<PristineSchedule>& captured);
+void refine_gpu_storage(BuiltPipeline& built);
+void refine_gpu_weight_layout(BuiltPipeline& built);
+
+}
