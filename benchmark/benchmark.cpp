@@ -37,6 +37,10 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 
 namespace {
 
@@ -49,6 +53,8 @@ constexpr int depth = HALIDE_ONNX_BENCHMARK_DEPTH;
 constexpr const char* usage =
     "Usage: halide_onnx_benchmark [--media PATH] [--backend cpu|cuda|both] [--frames N] [--warmup N]\n"
     "                             [--decode-threads N] [--score-threshold VALUE] [--node-iterations N]\n"
+    "                             [--pipelined 0|1] [--hw-decode 0|1]\n"
+    "--decode-threads 0 lets FFmpeg pick (default). --hw-decode 1 decodes on NVDEC and downloads NV12 frames.\n"
     "Runs YuNet over every decoded video frame (or the first N after warmup) on each backend.\n"
     "Detail is fixed at build time by BENCHMARK_DEPTH (0..5):\n"
     "  0 end-to-end FPS            1 per-stage latency statistics\n"
@@ -60,9 +66,11 @@ struct Options {
     std::vector<Backend> backends{Backend::Cpu, Backend::Cuda};
     std::size_t frames = 0;
     std::size_t warmup = 5;
-    int decode_threads = 1;
+    int decode_threads = 0;
+    bool hw_decode = false;
     double confidence = DetectorOptions{}.confidence;
     std::size_t node_iterations = 20;
+    bool pipelined = false;
 };
 
 std::size_t parse_count(std::wstring_view text, const char* option)
@@ -101,6 +109,10 @@ Options parse_options(int argc, wchar_t** argv)
             options.warmup = parse_count(value, "--warmup");
         } else if (arg == L"--decode-threads") {
             options.decode_threads = static_cast<int>(std::min<std::size_t>(parse_count(value, "--decode-threads"), 64));
+        } else if (arg == L"--pipelined") {
+            options.pipelined = parse_count(value, "--pipelined") != 0;
+        } else if (arg == L"--hw-decode") {
+            options.hw_decode = parse_count(value, "--hw-decode") != 0;
         } else if (arg == L"--node-iterations") {
             options.node_iterations = std::max<std::size_t>(parse_count(value, "--node-iterations"), 1);
         } else if (arg == L"--score-threshold") {
@@ -237,7 +249,7 @@ PassResult run_pass(const CompiledModel& model, const fs::path& weights, const O
 #else
     const void* gpu_handle = nullptr;
 #endif
-    benchmark::VideoReader reader(options.media, options.decode_threads);
+    benchmark::VideoReader reader(options.media, options.decode_threads, options.hw_decode);
     result.width = reader.width();
     result.height = reader.height();
     result.source_fps = reader.frame_rate();
@@ -542,6 +554,99 @@ void report_nodes(Backend backend, const Options& options)
 }
 #endif
 
+struct Prepared {
+    OwnedTensor input;
+    int width = 0;
+    int height = 0;
+};
+
+void run_pipelined(const CompiledModel& model, const fs::path& weights, const Options& options)
+{
+    Session session(model, weights);
+    DetectorOptions detector;
+    detector.confidence = options.confidence;
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::deque<Prepared> queue;
+    bool finished = false;
+    bool stop = false;
+    std::exception_ptr failure;
+    const std::size_t limit = options.frames == 0 ? 0 : options.warmup + options.frames;
+    std::thread producer([&] {
+        try {
+            benchmark::VideoReader reader(options.media, options.decode_threads, options.hw_decode);
+            BgrConverter converter;
+            for (std::size_t index = 0; limit == 0 || index < limit; ++index) {
+                const AVFrame* frame = reader.next();
+                if (!frame)
+                    break;
+                const BgrImage image = converter.convert(*frame);
+                Prepared prepared{preprocess_yunet(image.view(), model.inputs[0]), image.width(), image.height()};
+                std::unique_lock lock(mutex);
+                changed.wait(lock, [&] { return queue.size() < 2 || stop; });
+                if (stop)
+                    break;
+                queue.push_back(std::move(prepared));
+                changed.notify_all();
+            }
+        } catch (...) {
+            std::lock_guard lock(mutex);
+            failure = std::current_exception();
+        }
+        std::lock_guard lock(mutex);
+        finished = true;
+        changed.notify_all();
+    });
+    std::size_t frames = 0;
+    std::size_t detections = 0;
+    Clock::time_point measured_start;
+    std::vector<TensorView> views;
+    try {
+        for (std::size_t index = 0;; ++index) {
+            Prepared prepared;
+            {
+                std::unique_lock lock(mutex);
+                changed.wait(lock, [&] { return !queue.empty() || finished; });
+                if (queue.empty())
+                    break;
+                prepared = std::move(queue.front());
+                queue.pop_front();
+                changed.notify_all();
+            }
+            if (index == options.warmup)
+                measured_start = Clock::now();
+            const TensorView input_view = prepared.input.view();
+            const auto outputs = session.run({&input_view, 1});
+            views.clear();
+            for (const auto& output : outputs)
+                views.push_back(output.view());
+            const auto found = decode_yunet(views, prepared.width, prepared.height, detector);
+            if (index >= options.warmup) {
+                ++frames;
+                detections += found.size();
+            }
+        }
+    } catch (...) {
+        {
+            std::lock_guard lock(mutex);
+            stop = true;
+            changed.notify_all();
+        }
+        producer.join();
+        throw;
+    }
+    const double wall_ms = frames == 0 ? 0 : since_ms(measured_start);
+    producer.join();
+    session.close();
+    if (failure)
+        std::rethrow_exception(failure);
+    std::printf("\n[%s] pipelined (decode+convert+preprocess on a producer thread, queue depth 2): %zu frames, "
+                "%zu detections\n  throughput   %.2f fps (%.3f ms/frame)\n",
+                backend_name(model.backend), frames, detections,
+                frames == 0 ? 0.0 : 1000.0 * static_cast<double>(frames) / wall_ms,
+                frames == 0 ? 0.0 : wall_ms / static_cast<double>(frames));
+}
+
 const CompiledModel& model_for(Backend backend)
 {
     return backend == Backend::Cuda ? models::yunet_cuda() : models::yunet_cpu();
@@ -556,6 +661,8 @@ int run(const Options& options)
     for (const Backend backend : options.backends) {
         const CompiledModel& model = model_for(backend);
         report_pass(model, run_pass(model, directory / fs::path(model.weights_filename), options));
+        if (options.pipelined)
+            run_pipelined(model, directory / fs::path(model.weights_filename), options);
 #if HALIDE_ONNX_BENCHMARK_DEPTH >= 4
         const CompiledModel& profiled = backend == Backend::Cuda ? models::yunet_profile_cuda() : models::yunet_profile_cpu();
         halide_profiler_reset();

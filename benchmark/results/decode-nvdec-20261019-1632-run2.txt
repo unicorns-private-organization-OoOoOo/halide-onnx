@@ -1,0 +1,36 @@
+# --frames 300 --pipelined 1 --hw-decode 1 (decode threads auto), BENCHMARK_DEPTH=2
+# gpu NVIDIA GeForce GTX 1650 SUPER, 591.44, 4096 MiB, 2130 MHz, 6001 MHz
+media: C:/converter-project/maths/samples/Doomsday_Trailer5.mov
+BENCHMARK_DEPTH: 2, warmup 5, frames 300, decode threads 0
+
+[cpu] yunet: 1920x1080 source 23.976 fps, 300 measured frames, 4 detections
+  end-to-end   16.83 fps (59.404 ms/frame)
+  inference    20.41 fps
+  first frame  114.497 ms (cold, excluded)
+  decode       mean     3.230  p50     2.814  p95     6.233  p99    11.075  max    13.861 ms
+  to-bgr       mean     2.779  p50     2.484  p95     4.633  p99     6.728  max    14.378 ms
+  preprocess   mean     2.700  p50     2.338  p95     5.053  p99     6.654  max    11.118 ms
+  inference    mean    48.996  p50    47.286  p95    63.189  p99    70.208  max    80.377 ms
+  decode+nms   mean     0.585  p50     0.451  p95     1.308  p99     2.350  max    10.207 ms
+  frame        mean    58.289  p50    56.550  p95    74.609  p99    79.367  max    95.057 ms
+  compute      mean    48.975  p50    47.268  p95    63.165  p99    70.194  max    80.354 ms
+
+[cpu] pipelined (decode+convert+preprocess on a producer thread, queue depth 2): 300 frames, 4 detections
+  throughput   15.48 fps (64.610 ms/frame)
+
+[cuda] yunet: 1920x1080 source 23.976 fps, 300 measured frames, 4 detections
+  end-to-end   31.69 fps (31.551 ms/frame)
+  inference    113.03 fps
+  first frame  154.032 ms (cold, excluded)
+  decode       mean     7.035  p50     4.978  p95    17.587  p99    30.593  max    64.985 ms
+  to-bgr       mean     6.148  p50     3.828  p95    17.164  p99    29.273  max    49.592 ms
+  preprocess   mean     6.437  p50     4.486  p95    17.376  p99    30.505  max    65.068 ms
+  inference    mean     8.847  p50     7.107  p95    17.589  p99    30.816  max    54.920 ms
+  decode+nms   mean     1.102  p50     0.686  p95     3.494  p99     6.855  max    19.377 ms
+  frame        mean    29.570  p50    23.512  p95    63.530  p99    90.692  max   145.731 ms
+  upload       mean     3.386  p50     2.642  p95     8.124  p99    15.368  max    27.479 ms
+  compute      mean     4.103  p50     3.489  p95     7.089  p99    12.556  max    37.230 ms
+  download     mean     1.333  p50     0.672  p95     5.386  p99     9.370  max    31.419 ms
+
+[cuda] pipelined (decode+convert+preprocess on a producer thread, queue depth 2): 300 frames, 4 detections
+  throughput   49.72 fps (20.114 ms/frame)

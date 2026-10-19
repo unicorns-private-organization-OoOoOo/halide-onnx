@@ -9,7 +9,7 @@ namespace halide_onnx::benchmark {
 
 class VideoReader {
 public:
-    VideoReader(const std::filesystem::path& path, int decode_threads);
+    VideoReader(const std::filesystem::path& path, int decode_threads, bool hardware);
     ~VideoReader() noexcept;
     VideoReader(const VideoReader&) = delete;
     VideoReader& operator=(const VideoReader&) = delete;

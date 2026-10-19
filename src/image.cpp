@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <execution>
 #include <memory>
+#include <numeric>
 #include <stdexcept>
 #include <cstdlib>
 #include <limits>
@@ -55,7 +57,9 @@ OwnedTensor preprocess_yunet(BgrView image, const TensorSpec& input) {
     OwnedTensor tensor{input, std::make_unique_for_overwrite<float[]>(plane * 3), plane * 3};
     float* const planes[3] = {tensor.storage.get(), tensor.storage.get() + plane,
                               tensor.storage.get() + 2 * plane};
-    for (std::int32_t y = 0; y < yunet_size; ++y) {
+    std::array<std::int32_t, yunet_size> rows;
+    std::iota(rows.begin(), rows.end(), 0);
+    std::for_each(std::execution::par, rows.begin(), rows.end(), [&](std::int32_t y) {
         const AxisSample& sy = ys[y];
         const std::uint8_t* top = image.data + sy.low * image.row_stride;
         const std::uint8_t* bottom = image.data + sy.high * image.row_stride;
@@ -72,7 +76,7 @@ OwnedTensor preprocess_yunet(BgrView image, const TensorSpec& input) {
                 planes[c][offset + x] = static_cast<float>(std::clamp(value, 0.0, 255.0));
             }
         }
-    }
+    });
     return tensor;
 }
 

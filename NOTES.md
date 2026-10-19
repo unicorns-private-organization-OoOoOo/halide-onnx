@@ -56,7 +56,8 @@ Done (details and numbers in `benchmark/results/conv-investigation-notes.md`):
 Open:
 
 - Conv_0 (3→16, 3×3, stride 2) is now the largest kernel at about 350 µs. Its input reads are stride-2, so only half of each fetched cache line is used.
-- CUDA end-to-end is bounded by host stages: decode about 7 ms, BGR conversion about 5 ms, preprocessing about 6 ms per 1080p frame.
+- Host stages after threading (CUDA pipelined about 109 fps, serial about 76 fps): BGR conversion about 2.5 ms, preprocessing about 2.4 ms and frame-threaded decode run concurrently and compete for cores, which pushes CUDA inference from 4.0 to about 6 ms. NVDEC with an NV12 download was slower (69 fps pipelined). A zero-copy path is the next step for that; see the next item.
+- Zero-copy GPU input: NVDEC frame (CUDA NV12) → Halide CUDA kernel → 640×640 FP32 directly. This removes the download, the swscale conversion, the CPU preprocessing and the 1 ms input upload. It changes preprocessing maths (resize from YUV instead of swscale BGR), so it needs new reference data and an accuracy check against ORT.
 - The schedule replacement depends on Halide internals (`FuncSchedule::deep_copy`, `StageSchedule::get_copy`, `Function::schedule()` assignment). Re-verify it on any Halide SDK upgrade.
 - `cmake-build-release` (BENCHMARK_DEPTH=5) is the place to run benchmarks; baseline and tuned runs are in `benchmark/results/`.
 - Weight pruning:

@@ -69,11 +69,11 @@ session.close();
 - **`BgrImage`**: an owning 8-bit BGR frame backed by an FFmpeg `AVFrame`. `view()` returns a `BgrView` (data, width, height, row stride); `row(y)` gives a span of one row.
 - **`read_image(path)`**: decodes the first frame of any format FFmpeg can decode.
 - **`write_image(path, image)`**: writes `.png` or `.jpg`/`.jpeg`.
-- **`BgrConverter::convert(const AVFrame&)`**: the entry point for callers that run their own FFmpeg decoding. It keeps one reusable converter, references BGR24 frames without copying, and converts every other format at its original size.
+- **`BgrConverter::convert(const AVFrame&)`**: the entry point for callers that run their own FFmpeg decoding. It keeps one reusable converter, references BGR24 frames without copying, and converts every other format at its original size. swscale picks its own slice-thread count; output stays bit-exact.
 
 ### YuNet (`yunet.h`)
 
-- **`preprocess_yunet(BgrView, TensorSpec)`**: BGR stretch-resize to 640×640, half-pixel bilinear, FP32 planar output.
+- **`preprocess_yunet(BgrView, TensorSpec)`**: BGR stretch-resize to 640×640, half-pixel bilinear, FP32 planar output. Rows are computed in parallel with `std::execution::par`; output is bit-exact.
 - **`decode_yunet(outputs, width, height, DetectorOptions)`**: decodes the score, box and landmark heads, runs NMS and maps results back to image coordinates. Returns `Detection { xyxy, score, landmarks[5] }`.
 - **`draw_boxes(BgrImage&, detections)`**: draws a 3-pixel red border around each detection.
 
@@ -126,7 +126,24 @@ Setup:
 | GPU kernel time per frame (Nsight Systems) | 5.30 ms | **1.99 ms** | — |
 | Upload / compute / download | 1.24 / 6.61 / 0.37 ms | 1.06 / 2.65 / 0.32 ms | — |
 
-Host stages per 1080p frame are about 7 ms decode, 5 ms BGR conversion and 6 ms preprocess. Run-to-run spread is 1–6%.
+These numbers used single-threaded decode, colour conversion and preprocessing: about 7 ms, 5 ms and 6 ms per 1080p frame. Run-to-run spread was 1–6%.
+
+#### Host-side changes (end-to-end FPS, median of 3 runs)
+
+| Change | CUDA serial | CUDA pipelined | CPU serial |
+|---|---|---|---|
+| Before host changes | 41.8 | 50.4 | 17.4 |
+| + threaded swscale, parallel preprocessing | 49–63 | 72 | 16–19 |
+| + frame-threaded software decode (`--decode-threads 0`) | **75.9** | **109.0** | 23.3 |
+| NVDEC (`--hw-decode 1`) instead of software decode | 42.2 | 68.7 | 16.8 |
+
+- **Pipelined:** `--pipelined 1` decodes, converts and preprocesses on a producer thread, with a queue two frames deep.
+- **Per-frame host cost now:**
+  - decode about 0.2 ms per call, because FFmpeg's frame threads decode ahead;
+  - BGR conversion about 2.5 ms (swscale slice threads, still bit-exact);
+  - preprocessing about 2.4 ms (rows run through `std::execution::par`, still bit-exact).
+- **Noise:** spread was much larger in this session (up to ±25%), because decode, swscale and preprocessing threads compete with everything else on the host. With all those threads busy, CUDA inference rose from 4.0 to about 6.0 ms. The CPU backend gains nothing from pipelining, because its inference already uses every core.
+- **NVDEC was slower:** each frame is downloaded as NV12 and converted on the CPU, and the decoder gets no frame-threading lookahead. Hardware decode only pays off if frames stay on the GPU through preprocessing.
 
 "Before" is the Anderson2021 schedule alone. "Now" adds `refine_gpu_convolutions` (`src/emitters/conv.cpp`): every internal dense and depthwise Conv gets a hand schedule with a register-blocked 32×4 tile in place of Anderson's.
 

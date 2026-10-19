@@ -83,7 +83,7 @@ ScalerPtr make_scaler(const std::filesystem::path& path)
     ScalerPtr scaler(sws_alloc_context());
     if (!scaler)
         fail(path, "scaler allocation failed", AVERROR(ENOMEM));
-    check(path, "cannot set scaler threads", av_opt_set_int(scaler.get(), "threads", 1, 0));
+    check(path, "cannot set scaler threads", av_opt_set_int(scaler.get(), "threads", 0, 0));
     check(path, "cannot set scaler flags",
           av_opt_set_int(scaler.get(), "sws_flags", SWS_BILINEAR | SWS_ACCURATE_RND | SWS_BITEXACT, 0));
     return scaler;
