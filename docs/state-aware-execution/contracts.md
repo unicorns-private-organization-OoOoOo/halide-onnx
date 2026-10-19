@@ -12,7 +12,7 @@ The reference implementations live in `tools/state_aware/stages.py` (float64 Num
 | Normalisation | values ÷ **65280**, not 65535. swscale's rgb48 full-range output puts white at 255 ≪ 8 for both 8- and 10-bit sources. |
 | Linearisation | zero-black BT.1886, V^2.4: the converter's production `SDRInputMode::DisplayBt1886`. Then BT.709 → BT.2020 and clip to [0, 1]. |
 | Agreement with the converter | Compared with `fpl_internal_harness` source previews at 4K (VisionQuest #2 at 30 s, The Odyssey at 30 s): median luminance ratio 1.0001, mean absolute difference 0.05–0.06 nits, p99 0.6–0.9 nits. The residual comes from chroma upsampling (the converter uses its own chroma siting). Before the 65280 fix the ratio was 0.9908. |
-| Code step | 1/255 for 8-bit sources, 1/1023 for 10-bit sources |
+| Floor unit | 1/255 (one 8-bit-equivalent code of encoded luminance) for every source. This is a tuning unit, not the literal quantisation step; with 1/1023, 10-bit frames never opened the D gate or the flat masks. |
 
 ## Stages
 
