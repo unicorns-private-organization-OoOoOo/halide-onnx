@@ -41,7 +41,7 @@ def source_masks(x_source, code):
     flat = (local_range < 3.0 * code) & visible
     return {
         "flat": flat,
-        "flat_core": nd.binary_erosion(flat, iterations=8),
+        "flat_core": nd.binary_erosion(flat, iterations=4),
         "texture": (texture_energy > 1.5 * code) & (texture_energy < 12.0 * code) & ~nd.binary_dilation(edge, iterations=2),
         "edge": edge,
         "ring": nd.binary_dilation(edge, iterations=3) & ~nd.binary_dilation(edge, iterations=1),

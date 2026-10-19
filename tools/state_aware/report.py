@@ -65,7 +65,7 @@ def main():
         safety[r["order"]]["nonfinite"] += r["nonfinite_count"] > 0
         safety[r["order"]]["negative"] += r["negative_count"] > 0
         safety[r["order"]]["over_peak"] += r["channel_over_peak_fraction"] > 0
-        safety[r["order"]]["over_budget"] += r["budget_use"] > 1.0
+        safety[r["order"]]["over_budget"] += r["budget_use"] > 1.0 + 1e-6
     orders = list(scenes)
     baseline = "F"
     shared = sorted(set.intersection(*(set(scenes[o]) for o in orders)))

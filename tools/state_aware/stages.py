@@ -64,7 +64,10 @@ def load_frame(path):
 
 
 def code_step(bit_depth):
-    return 1.0 / ((1 << bit_depth) - 1)
+    """One 8-bit code in encoded luminance, for every source depth. The study's floors were
+    tuned in 8-bit units, and 10-bit trailers carry grain far above one 10-bit code: with
+    1/1023 the deband gate and the flat masks never fired on any 10-bit validation frame."""
+    return 1.0 / 255.0
 
 
 def luminance(x):
