@@ -137,13 +137,16 @@ def main():
     pick = [entries[i] for i in np.linspace(0, len(entries) - 1, args.frames).astype(int)]
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
-    rows = []
-    with ProcessPoolExecutor(args.workers) as pool, open(out / "records.jsonl", "w") as sink:
-        for done, frame_rows in enumerate(pool.map(frame, pick), 1):
+    records = out / "records.jsonl"
+    rows = [json.loads(line) for line in records.read_text().splitlines() if line.strip()] if records.exists() else []
+    done_keys = {(r["title"], r["scene"], r["frame"]) for r in rows}
+    todo = [e for e in pick if (e["title"], e["scene"], e["frame"]) not in done_keys]
+    with ProcessPoolExecutor(args.workers) as pool, open(records, "a") as sink:
+        for done, frame_rows in enumerate(pool.map(frame, todo), 1):
             rows += frame_rows
             sink.write("".join(json.dumps(r) + "\n" for r in frame_rows))
             sink.flush()
-            print(f"{done}/{len(pick)}", flush=True)
+            print(f"{done}/{len(todo)}", flush=True)
     print(report(rows, out / "report.md"))
 
 
