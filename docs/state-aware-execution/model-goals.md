@@ -37,6 +37,7 @@ Export the controller to ONNX (Conv/Relu/Sigmoid) and compile it with this repo'
 - Source grain retention is **not** a goal. A synthetic film-grain stage is planned for the converter. It will sit **after F and before the final budget projection** (`D > E > F > grain > project`), so F never amplifies it and the budget and peak guarantees hold on delivered pixels.
 - No grain generator exists yet. Until one does, evaluation runs **without grain**, and banding is judged on the ungrained output, which is conservative because grain would mask some banding.
 - Consequence: Gaussian D's grain removal is acceptable. D vs Dg is chosen on banding, halo and cost alone.
+- **Scoring once grain exists:** score halo, detail, orthogonal energy and flicker on the **pre-grain** output. Grain would otherwise register as halo excursions, orthogonal energy and inter-frame residual. Score contour and the budget/peak checks on the grained final output. Alternatively, give the F baseline the identical grain realisation per frame so that grain cancels in every baseline-relative metric.
 
 ## Data
 - Trailers: dense coverage of many titles at low cost.
