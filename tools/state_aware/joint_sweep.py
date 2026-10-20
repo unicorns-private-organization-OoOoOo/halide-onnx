@@ -56,13 +56,14 @@ def frame(entry):
     rows = []
     joints = {"J": None, "JD": "gauss", "JDg": "grain"}
     for family, values in FAMILIES.items():
-        rule = J.Joint(x0, code, joints[family]) if family in joints else None
+        name, _, suffix = family.partition("@")
+        rule = J.Joint(x0, code, joints[name]) if name in joints else None
         for value in values:
             extra = {}
             if rule is None:
                 result = native(source, h, w, family, value, out)
             else:
-                xe, extra = rule.run(value)
+                xe, extra = rule.run(value, g_max=float(suffix) if suffix else 2.0)
                 write(xe, scratch)
                 result = native(scratch, h, w, "F", 1.0, out, budget_from=source)
             m = M.frame_metrics(x0, result, base, code)
