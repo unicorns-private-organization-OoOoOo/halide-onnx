@@ -46,16 +46,15 @@ Export the controller to ONNX (Conv/Relu/Sigmoid) and compile it with this repo'
   - The contour metric was replaced by a fixed-reference version; Gaussian D reduces step severity.
 - **M3 (in progress):**
   - Native CUDA chain at 8–13 ms per 1080p-width frame, with parity met.
-  - Matched-detail sweep running.
+  - Matched-detail sweep done: **E>F wins at equal detail** (`results-m3-sweep.md`); F>E is dropped to an ablation.
 
 ## Next steps
-1. Matched-detail E>F vs F>E sweep on the native chain; pick one order, or keep both if they tie.
-2. Add D and a grain-preserving D variant to the native chain; screen them with the fixed-reference contour metric and a grain-retention check.
-3. Write the hand-derived joint rule (shared gate, slope- and headroom-aware E gain): the baseline the model must beat.
-4. Extract longer consecutive windows and check exposure pumping from per-frame budget scaling.
-5. **M4:** feature extraction plus a fixed-weight controller in the native chain; measure overhead against the 5 % target.
-6. **M5:** teacher search on the native chain, distil the controller in PyTorch, compile via ONNX→Halide, evaluate on validation.
-7. **M6:**
+1. Add D and a grain-preserving D variant to the native chain; screen them with the fixed-reference contour metric and a grain-retention check.
+2. Write the hand-derived joint rule (shared gate, slope- and headroom-aware E gain): the baseline the model must beat.
+3. Extract longer consecutive windows and check exposure pumping from per-frame budget scaling.
+4. **M4:** feature extraction plus a fixed-weight controller in the native chain; measure overhead against the 5 % target.
+5. **M5:** teacher search on the native chain, distil the controller in PyTorch, compile via ONNX→Halide, evaluate on validation.
+6. **M6:**
    - Ablations (no cross-stage features, no temporal state).
    - Locked-title and feature-film evaluation.
    - Blinded HDR review.
