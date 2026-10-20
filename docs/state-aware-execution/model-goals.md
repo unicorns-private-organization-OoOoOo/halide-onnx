@@ -44,13 +44,18 @@ Export the controller to ONNX (Conv/Relu/Sigmoid) and compile it with this repo'
   - Common budget rule fixed.
   - E>F is the primary order and F>E the challenger.
   - The contour metric was replaced by a fixed-reference version; Gaussian D reduces step severity.
-- **M3 (in progress):**
+- **Ingest v2 (done):** 31 titles, 13,900 frames, letterbox crops; NVDEC is bit-exact (`results-ingest-v2.md`).
+- **M4 analytic baselines (done):**
+  - Native D and grain-preserving Dg are built.
+  - The joint rule failed its gates.
+  - **`Dg>E>F` is the frozen comparator** (`results-m4-joint.md`).
+- **M3 (done):**
   - Native CUDA chain at 8–13 ms per 1080p-width frame, with parity met.
   - Matched-detail sweep done: **E>F wins at equal detail** (`results-m3-sweep.md`); F>E is dropped to an ablation.
 
 ## Next steps
-1. Add D and a grain-preserving D variant to the native chain; screen them with the fixed-reference contour metric and a grain-retention check.
-2. Write the hand-derived joint rule (shared gate, slope- and headroom-aware E gain): the baseline the model must beat.
+1. Fair-reach sweep with common cohorts and title-clustered CIs; JDg causal ablation.
+2. Acceptance gates and tolerances, synthetic grain/texture cases, visual crops.
 3. Extract longer consecutive windows and check exposure pumping from per-frame budget scaling.
 4. **M4:** feature extraction plus a fixed-weight controller in the native chain; measure overhead against the 5 % target.
 5. **M5:** teacher search on the native chain, distil the controller in PyTorch, compile via ONNX→Halide, evaluate on validation.
