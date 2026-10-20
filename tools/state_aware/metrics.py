@@ -80,31 +80,38 @@ def flat_steps(q, mask):
     return float(np.percentile(steps, 99)) if steps.size else float("nan")
 
 
-def coherent_steps(q, mask, minimum_jump=1.0, t_threshold=5.0, side=6):
-    """Localised jumps between two flat runs: |mean(right) - mean(left)| is large and
-    significant against the variation inside each run (Welch t-statistic)."""
-    count, jumps, tested = 0, [], 0
+def coherent_steps(q, mask, minimum_jump=1.0, t_threshold=5.0, side=6, reference=None, sigma_min=0.25):
+    """Localised jumps between two flat runs: |mean(right) - mean(left)| against the variation
+    inside each run. With reference, that variation is taken from the reference image (the F
+    baseline) instead of q, so an order cannot raise its count by removing its own noise.
+    Returns density and severities S1 = sum|jump|, S2 = sum jump^2, all per 1000 tested
+    directional positions, and the mean detected jump."""
+    count, s1, s2, jumps, tested = 0, 0.0, 0.0, [], 0
     kernel = np.ones(side) / side
+    spread = q if reference is None else reference
     for axis in (0, 1):
         a = np.moveaxis(q, axis, 1)
+        r = np.moveaxis(spread, axis, 1)
         m = np.moveaxis(mask, axis, 1).astype(float)
         mean = nd.convolve1d(a, kernel, axis=1, mode="nearest")
-        square = nd.convolve1d(a * a, kernel, axis=1, mode="nearest")
-        variance = np.maximum(square - mean * mean, 0.0) * side / (side - 1)
+        r_mean = nd.convolve1d(r, kernel, axis=1, mode="nearest")
+        square = nd.convolve1d(r * r, kernel, axis=1, mode="nearest")
+        variance = np.maximum(square - r_mean * r_mean, 0.0) * side / (side - 1)
         valid = nd.convolve1d(m, np.ones(2 * side), axis=1, mode="constant") >= 2 * side - 1e-9
         centre = side // 2
-        left_mean, right_mean = mean[:, :-side], mean[:, side:]
-        left_var, right_var = variance[:, :-side], variance[:, side:]
-        jump = right_mean - left_mean
-        t = np.abs(jump) / np.sqrt((left_var + right_var) / side + 1e-12)
+        jump = mean[:, side:] - mean[:, :-side]
+        floor = 0.0 if reference is None else sigma_min ** 2
+        t = np.abs(jump) / np.sqrt((variance[:, :-side] + variance[:, side:]) / side + floor + 1e-12)
         inside = valid[:, centre:centre + jump.shape[1]]
         hit = inside & (np.abs(jump) >= minimum_jump) & (t >= t_threshold)
         tested += int(inside.sum())
         count += int(hit.sum())
         jumps.append(np.abs(jump[hit]))
+        s1 += float(np.abs(jump[hit]).sum())
+        s2 += float((jump[hit] ** 2).sum())
     jumps = np.concatenate(jumps)
-    density = 1000.0 * count / tested if tested else float("nan")
-    return density, float(jumps.mean()) if jumps.size else 0.0
+    scale = 1000.0 / tested if tested else float("nan")
+    return count * scale, s1 * scale, s2 * scale, float(jumps.mean()) if jumps.size else 0.0
 
 
 def flat_noise(q, core):
@@ -175,8 +182,10 @@ def frame_metrics(source, out, base, code, peak=1000.0):
         result[f"detail_gain_s2_{band}"] = detail_gain(q_out, q_base, masks["texture"] & masks[band])["detail_gain_s2"]
     result["flat_step_p99"] = flat_steps(q_out, masks["flat"])
     result["flat_step_p99_base"] = flat_steps(q_base, masks["flat"])
-    result["contour_density"], result["contour_jump"] = coherent_steps(q_out, masks["flat"])
-    result["contour_density_base"], result["contour_jump_base"] = coherent_steps(q_base, masks["flat"])
+    result["contour_density"], _, _, result["contour_jump"] = coherent_steps(q_out, masks["flat"])
+    result["contour_density_base"], _, _, result["contour_jump_base"] = coherent_steps(q_base, masks["flat"])
+    (result["contour_ref_density"], result["contour_ref_s1"], result["contour_ref_s2"],
+     result["contour_ref_jump"]) = coherent_steps(q_out, masks["flat"], reference=q_base)
     result["flat_noise"] = flat_noise(q_out, masks["flat_core"])
     result["flat_noise_base"] = flat_noise(q_base, masks["flat_core"])
     result.update(halo(q_out, q_base, masks["halo_zone"], masks["ring"]))
