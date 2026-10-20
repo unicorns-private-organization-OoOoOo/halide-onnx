@@ -50,7 +50,19 @@ def scenes_from_cuts(cuts, duration, fps, minimum_seconds):
 
 
 def title_of(folder):
-    return re.sub(r"\s*-\s*trailer.*$|[-_]4k.*$|\s*\(\d{4}\).*$", "", folder, flags=re.IGNORECASE).strip().lower()
+    title = re.sub(r"\s*-\s*trailer.*$|[-_]4k.*$|\s*\(\d{4}\).*$", "", folder, flags=re.IGNORECASE).strip().lower()
+    return re.sub(r"\s+", "_", title)
+
+
+def detect_crop(ffmpeg, path, width, height):
+    """Largest active picture over the whole video (reset=0 keeps the running union), so dark
+    scenes and fades cannot shrink it. Returns [w, h, x, y]."""
+    result = subprocess.run(
+        [ffmpeg, "-hide_banner", "-nostdin", "-threads", "0", "-i", str(path), "-an", "-sn",
+         "-vf", "fps=2,cropdetect=limit=0.094:round=2:reset=0", "-f", "null", "-"],
+        capture_output=True, text=True, errors="replace")
+    found = re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", result.stderr)
+    return [int(v) for v in found[-1]] if found else [width, height, 0, 0]
 
 
 def main():
@@ -77,6 +89,7 @@ def main():
                 cuts = detect_cuts(ffmpeg, video, args.threshold)
                 entry["cuts"] = cuts
                 entry["scenes"] = scenes_from_cuts(cuts, info["duration"], info["fps"], args.min_scene_seconds)
+                entry["crop"] = detect_crop(ffmpeg, video, info["width"], info["height"])
             sources.append(entry)
             print(f"{entry['title']:40} {entry['role']:13} {len(entry.get('scenes', [])):4} scenes", flush=True)
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)

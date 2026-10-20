@@ -22,8 +22,10 @@ def scene_frames(scene, window):
 
 
 def extract_source(ffmpeg, source, picks, width, destination_for):
-    height = int(round(source["height"] * width / source["width"] / 2)) * 2
-    scale = (f"scale={width}:{height}:flags=lanczos+accurate_rnd+full_chroma_int+bitexact"
+    crop_w, crop_h, crop_x, crop_y = source.get("crop", [source["width"], source["height"], 0, 0])
+    height = int(round(crop_h * width / crop_w / 2)) * 2
+    scale = (f"crop={crop_w}:{crop_h}:{crop_x}:{crop_y},"
+             f"scale={width}:{height}:flags=lanczos+accurate_rnd+full_chroma_int+bitexact"
              f":in_color_matrix=bt709:in_range=tv:out_range=pc")
     command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "0",
                "-i", source["path"], "-an", "-sn", "-map", "0:v:0",
@@ -65,7 +67,7 @@ def main():
     output = Path(args.output)
     manifest = []
     for source in inventory["sources"]:
-        if source["role"] != "sdr":
+        if source["role"] != "sdr" or source["title"] in split.get("exclude", {}):
             continue
         group = assignment.get(source["title"])
         if group is None:
