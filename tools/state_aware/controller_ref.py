@@ -34,7 +34,7 @@ def features(cur, src, gx=120, gy=68):
     out = np.zeros((16, gy, gx), np.float32)
     for j in range(gy):
         for i in range(gx):
-            sl = (slice(ys[j], ys[j + 1]), slice(xs[i], xs[i + 1]))
+            sl = (slice(ys[j] + ys[j] % 2, ys[j + 1], 2), slice(xs[i] + xs[i] % 2, xs[i + 1], 2))
             blk, sblk = v[sl], s[sl]
             out[0, j, i] = blk.mean()
             out[1, j, i] = sblk.mean()
@@ -46,8 +46,8 @@ def features(cur, src, gx=120, gy=68):
             out[6, j, i] = blk.max() - blk.min()
             out[7, j, i] = sat[sl].mean()
             out[8, j, i] = y5[sl].mean()
-    out[9] = v.mean()
-    out[10] = y5.mean()
+    out[9] = v[::2, ::2].mean()
+    out[10] = y5[::2, ::2].mean()
     return out
 
 def forward(weights_path, feat):
