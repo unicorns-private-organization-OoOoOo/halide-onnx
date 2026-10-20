@@ -4,6 +4,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import numpy as np
+
 VIDEO_SUFFIXES = {".mkv", ".mp4", ".mov"}
 
 
@@ -54,15 +56,31 @@ def title_of(folder):
     return re.sub(r"\s+", "_", title)
 
 
-def detect_crop(ffmpeg, path, width, height):
-    """Largest active picture over the whole video (reset=0 keeps the running union), so dark
-    scenes and fades cannot shrink it. Returns [w, h, x, y]."""
-    result = subprocess.run(
-        [ffmpeg, "-hide_banner", "-nostdin", "-threads", "0", "-i", str(path), "-an", "-sn",
-         "-vf", "fps=2,cropdetect=limit=0.094:round=2:reset=0", "-f", "null", "-"],
-        capture_output=True, text=True, errors="replace")
-    found = re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", result.stderr)
-    return [int(v) for v in found[-1]] if found else [width, height, 0, 0]
+def detect_crop(ffmpeg, path, width, height, threshold=28.0 / 255.0):
+    """Largest active picture over the whole video: a row or column is active when any keyframe
+    has a luma code above the threshold there, so dark scenes and fades cannot shrink it.
+    Only keyframes are decoded (-skip_frame nokey). cropdetect is a GPL filter and is absent from
+    the pinned LGPL FFmpeg build. Returns [w, h, x, y]."""
+    command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "0", "-skip_frame", "nokey",
+               "-i", str(path), "-an", "-sn", "-map", "0:v:0", "-vf", "format=gray16le",
+               "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"]
+    rows, columns = np.zeros(height, bool), np.zeros(width, bool)
+    level = threshold * 65535.0
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
+        while True:
+            raw = process.stdout.read(width * height * 2)
+            if len(raw) != width * height * 2:
+                break
+            luma = np.frombuffer(raw, "<u2").reshape(height, width) > level
+            rows |= luma.any(axis=1)
+            columns |= luma.any(axis=0)
+    if not rows.any():
+        raise RuntimeError(f"{path}: no active picture found")
+    top, bottom = int(np.argmax(rows)), height - int(np.argmax(rows[::-1]))
+    left, right = int(np.argmax(columns)), width - int(np.argmax(columns[::-1]))
+    top, left = top + top % 2, left + left % 2
+    bottom, right = bottom - (bottom - top) % 2, right - (right - left) % 2
+    return [right - left, bottom - top, left, top]
 
 
 def main():
