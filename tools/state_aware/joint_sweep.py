@@ -134,7 +134,12 @@ def main():
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     entries = [e for e in json.loads(Path(args.manifest).read_text()) if e["split"] == args.split and e["kind"] == "still"]
-    pick = [entries[i] for i in np.linspace(0, len(entries) - 1, args.frames).astype(int)]
+    titles = sorted({e["title"] for e in entries})
+    per = max(1, args.frames // len(titles))
+    pick = []
+    for title in titles:
+        own = [e for e in entries if e["title"] == title]
+        pick += [own[i] for i in np.linspace(0, len(own) - 1, min(per, len(own))).astype(int)]
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
     records = out / "records.jsonl"
