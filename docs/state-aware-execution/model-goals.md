@@ -54,7 +54,8 @@ Export the controller to ONNX (Conv/Relu/Sigmoid) and compile it with this repo'
 - **M4 analytic baselines (done):**
   - Native D and grain-preserving Dg are built.
   - The joint rule failed its gates.
-  - **`Dg>E>F` is the frozen comparator** (`results-m4-joint.md`).
+  - The frozen comparator was first `Dg>E>F`. After the deband-strength sweep it is **`D@4>E>F`** (`results-m4-deband-floor.md`).
+  - The uncapped joint E rule improves drift and peaks at full reach.
 - **M3 (done):**
   - Native CUDA chain at 8–13 ms per 1080p-width frame, with parity met.
   - Matched-detail sweep done: **E>F wins at equal detail** (`results-m3-sweep.md`); F>E is dropped to an ablation.
