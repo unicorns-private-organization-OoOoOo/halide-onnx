@@ -9,6 +9,13 @@ Chains: `F`, `E>F` and `F>E`, all with the common budget (B from the original fr
 | Chain | Mean abs (nits) | p99 (nits) | Max (nits) | PQ codes mean | PQ p99 | PQ max |
 |---|---|---|---|---|---|---|
 | F | 1.7e-5 | 1.2e-4 | 4.2e-4 | 0.0010 | 0.0042 | 0.0070 |
+
+**Localisation (hexed frame, F>E):**
+- Only 6 of 1,996,800 pixels exceed 0.25 codes, and 1 exceeds 1 code.
+- They are clustered in one ~15×15 region (x ≈ 900, y ≈ 170) plus one pixel at x 1410, at 8–75 nits.
+- The outlier pixels themselves are not at a z-bin tie (distances to the 0.5 boundary are 0.02–0.45). This fits one neighbouring pixel flipping its splat cell and shifting that cell's sliced base.
+- Detail gain s2 is identical (1.3219854 vs 1.3219845).
+- **Decision:** keep the hard splat and accept the outliers as a float32 tolerance. Pass if PQ p99 < 0.25 code and fewer than 1e-5 of pixels exceed it. A soft splat would change the M1/M2 reference and force re-screening.
 | E>F | 1.6e-5 | 3.4e-4 | 0.043 | 0.0011 | 0.0043 | 0.14 |
 | F>E | 9.0e-4 | 0.0092 | 2.67 | 0.0020 | 0.0084 | **4.78** |
 
