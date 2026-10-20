@@ -7,6 +7,7 @@ Metrics are against native F alone; each artifact metric is interpolated to matc
 detail_gain_s2 per frame and compared paired against fixed-gain E>F."""
 import argparse
 import json
+import os
 import subprocess
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -21,6 +22,8 @@ EXE = "C:/converter-project/halide-onnx-lib/cmake-build-release/bin/state_aware_
 WORK = Path("G:/state-aware/native/joint")
 FAMILIES = {"E>F": (1.3, 1.6, 2.0, 2.5), "D>E>F": (1.3, 1.6, 2.0, 2.5), "Dg>E>F": (1.3, 1.6, 2.0, 2.5),
             "J": (1.2, 1.4, 1.6, 1.9), "JD": (1.2, 1.4, 1.6, 1.9), "JDg": (1.2, 1.4, 1.6, 1.9)}
+if os.environ.get("SA_FAMILIES"):
+    FAMILIES = json.loads(os.environ["SA_FAMILIES"])
 METRICS = ("halo_overshoot_p99", "flat_step_p99", "contour_ref_s1", "contour_ref_s2", "flat_noise",
            "drift_lowpass_mad_nits", "detail_orthogonal_s2", "max_channel_nits", "budget_use")
 TARGETS = (1.2, 1.3, 1.4)
@@ -132,6 +135,8 @@ def main():
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--output", default="G:/state-aware/runs/m4-joint")
     args = ap.parse_args()
+    if os.environ.get("SA_FAMILIES"):
+        print("families:", FAMILIES, flush=True)
     WORK.mkdir(parents=True, exist_ok=True)
     entries = [e for e in json.loads(Path(args.manifest).read_text()) if e["split"] == args.split and e["kind"] == "still"]
     titles = sorted({e["title"] for e in entries})
