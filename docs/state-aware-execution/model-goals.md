@@ -1,0 +1,62 @@
+# State-aware model: goals and roadmap
+
+The living plan for the learned part of the project. `goal.md` holds the theory and milestone table; this file holds what the model is for, what it must and must not do, and the order of work.
+
+## What we want
+A small learned **controller** that steers deband (D), detail (E) and, later, formation (F) jointly and spatially. Every stage acts with knowledge of what the others did and will do, under one shared brightness budget. It must improve quality, measured as a Pareto vector of metrics, and stay cheap enough for real-time GPU playback.
+
+## What the model is (and is not)
+- **Model 1:** a bounded controller of about 10k parameters on a 120×68 grid.
+  - Inputs are about 20 features: source properties, the actual stage state, global moments and temporal history.
+  - Outputs are D-strength and E-gain maps, bounded by a sigmoid and applied inside the existing analytic gates.
+  - The budget and per-channel peak are enforced analytically, outside the network.
+- **Model 2 (only if model 1 shows value):** a bounded luminance request inside F, $\tilde T = Wy + Ay^5 + h$, projected onto the budget before chroma allocation. It must be re-checked for colour.
+- **Not planned:**
+  - Networks that replace D/E and output pixels directly.
+  - Per-tile stage-order switching.
+  - Anything trained against our own converter's HDR output as "ground truth".
+
+## How it learns (no HDR ground truth)
+1. **Teacher search:** on short train windows, search 4–8 joint policy coefficients on the native GPU chain. Reject constraint failures, keep the Pareto set, and pick using artifact tolerances fixed in advance plus a target detail interval.
+2. **Distillation:** train the controller in PyTorch to reproduce the teacher's maps, with Huber loss on the controls.
+3. **Synthetic SDR pairs:** known quantisation, blur and noise, with explicit grain-retention cases, so that grain is not treated as noise.
+4. **Penalty terms:** hinge penalties over metric tolerances; CVaR for tails; a soft fixed-reference contour surrogate; flicker on source-fixed correspondences.
+5. **Preference last:** blinded HDR sequence A/B tests choose between surviving candidates.
+
+## Deployment
+Export the controller to ONNX (Conv/Relu/Sigmoid) and compile it with this repo's ONNX→Halide emitters into the same CUDA pipeline as the native D/E/F chain (`state_aware/`). Features, bilinear control upsampling, temporal EMA (reset at cuts) and the budget projection are native Halide. Overhead target: ≤ 5 % of the chain, including features.
+
+## Anti-gaming rules
+- Locked test titles (VisionQuest, The Odyssey) are never used for tuning or teacher search.
+- Every metric is reported as part of a vector. There is no single weighted score.
+- Every metric must be validated synthetically before use; the M2 contour loophole is the example.
+- The controller must beat both independently tuned stages and a hand-written joint rule, at matched budget and detail.
+- **Long-form check:** run whole feature films end to end and look for drift, pumping, flicker, and failures on rare content (night, fog, credits, fades, VFX, skin). Report worst-scene lists, not just means.
+
+## Data
+- Trailers: dense coverage of many titles at low cost.
+- More titles beat more frames from the same titles. Split by title.
+- Feature films are a held-out long-form stress test. They may later contribute a few sampled scenes to training, but never whole films.
+
+## Status
+- **M1 (done):** metrics, data, harness.
+- **M2 (done):**
+  - Common budget rule fixed.
+  - E>F is the primary order and F>E the challenger.
+  - The contour metric was replaced by a fixed-reference version; Gaussian D reduces step severity.
+- **M3 (in progress):**
+  - Native CUDA chain at 8–13 ms per 1080p-width frame, with parity met.
+  - Matched-detail sweep running.
+
+## Next steps
+1. Matched-detail E>F vs F>E sweep on the native chain; pick one order, or keep both if they tie.
+2. Add D and a grain-preserving D variant to the native chain; screen them with the fixed-reference contour metric and a grain-retention check.
+3. Write the hand-derived joint rule (shared gate, slope- and headroom-aware E gain): the baseline the model must beat.
+4. Extract longer consecutive windows and check exposure pumping from per-frame budget scaling.
+5. **M4:** feature extraction plus a fixed-weight controller in the native chain; measure overhead against the 5 % target.
+6. **M5:** teacher search on the native chain, distil the controller in PyTorch, compile via ONNX→Halide, evaluate on validation.
+7. **M6:**
+   - Ablations (no cross-stage features, no temporal state).
+   - Locked-title and feature-film evaluation.
+   - Blinded HDR review.
+   - Only then consider model 2 (luminance request inside F).
