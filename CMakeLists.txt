@@ -124,6 +124,8 @@ target_compile_definitions(halide_onnx_demo PRIVATE
 halide_onnx_stage_ffmpeg(halide_onnx_demo)
 
 add_subdirectory(benchmark)
+add_subdirectory(state_aware)
+
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

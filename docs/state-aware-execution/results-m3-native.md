@@ -1,0 +1,25 @@
+# Native GPU chain (M3 first slice)
+
+Code: `state_aware/` (generators `sa_budget`, `sa_detail` (pre/post), `sa_formation`, `sa_project`; driver `state_aware_chain`). Parity script: `tools/state_aware/native_parity.py`. Halide 21 AOT for CUDA capability 7.5 with one shared runtime; float32; buffers stay on the device between stages.
+
+Chains: `F`, `E>F` and `F>E`, all with the common budget (B from the original frame, A solved against B, proportional projection).
+
+## Parity vs the float64 Python reference (6 frames, 1080p-width, 5 titles)
+
+| Chain | Mean abs (nits) | p99 (nits) | Max (nits) | PQ codes mean | PQ p99 | PQ max |
+|---|---|---|---|---|---|---|
+| F | 1.7e-5 | 1.2e-4 | 4.2e-4 | 0.0010 | 0.0042 | 0.0070 |
+| E>F | 1.6e-5 | 3.4e-4 | 0.043 | 0.0011 | 0.0043 | 0.14 |
+| F>E | 9.0e-4 | 0.0092 | 2.67 | 0.0020 | 0.0084 | **4.78** |
+
+F and E>F meet the milestone-3 target (PQ discrepancy < 0.25 ten-bit code everywhere). F>E meets it at p99 but not at the maximum. Isolated pixels differ by up to 4.8 codes. The likely cause is the hard-rounded bilateral-grid splat in the PQ domain: float32 versus float64 flips a pixel's z-bin at a rounding tie, changing its local base. This is an artefact of the reference operator (round-to-bin splat), not a scheduling error. Options: a soft (trilinear) splat in both implementations, or accepting it as float32 tolerance.
+
+## Throughput (GTX 1650 SUPER, 1920-wide frames, device-resident, mean of 19 iterations after warm-up)
+
+| Chain | ms per frame | Python float64 reference |
+|---|---|---|
+| F | 8–12 | ≈ 17 s |
+| E>F | 8–13 | ≈ 21 s |
+| F>E | 8–12 | ≈ 21 s |
+
+That is roughly 1,500–2,500× faster. Per-stage attribution: the first heavy kernel in each chain absorbs about 7–10 ms; the bilateral grid dominates when E is present. The driver's per-stage timer synchronises only on the stage output, so the split between stages is indicative, not exact. Host↔device transfers and PNG decode are excluded.
