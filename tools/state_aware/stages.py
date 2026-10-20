@@ -95,11 +95,11 @@ def bilateral_grid(image, space, value_range):
     return nd.map_coordinates(values, coords, order=1) / np.maximum(nd.map_coordinates(weights, coords, order=1), 1e-12)
 
 
-def deband(x, code, strength=1.0):
+def deband(x, code, strength=1.0, floor=2.0):
     y = luminance(x)
     v = np.maximum(y, 0.0) ** (1.0 / GAMMA)
     local_range = nd.maximum_filter(v, 19) - nd.minimum_filter(v, 19)
-    gate = (1.0 - smoothstep(2.0 * code, 4.0 * code, local_range)) * strength
+    gate = (1.0 - smoothstep(floor * code, 2.0 * floor * code, local_range)) * strength
     v_new = v + gate * (nd.gaussian_filter(v, 3.0) - v)
     return ray_scale(x, y, np.maximum(v_new, 0.0) ** GAMMA, 1.0), {"deband_gate": gate}
 

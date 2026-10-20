@@ -7,15 +7,120 @@
 
 #include "HalideBuffer.h"
 #include "HalideRuntimeCuda.h"
+#include "halide_onnx/compiled_model.h"
+#include "sa_apply_control.h"
 #include "sa_budget.h"
+#include "sa_controller_cuda.model.h"
 #include "sa_deband.h"
 #include "sa_deband_grain.h"
 #include "sa_detail_post.h"
 #include "sa_detail_pre.h"
+#include "sa_detail_pre_mapped.h"
+#include "sa_features.h"
 #include "sa_formation.h"
 #include "sa_project.h"
 
 namespace {
+
+struct Controller {
+    const halide_onnx::CompiledModel *model = nullptr;
+    std::vector<uint8_t> bytes;
+    std::vector<halide_dimension_t> dims;
+    std::vector<halide_buffer_t> bufs;
+    std::vector<halide_buffer_t *> args;
+    halide_buffer_t inBuf{};
+    halide_dimension_t inDims[4]{};
+    halide_buffer_t outBuf{};
+    halide_dimension_t outDims[4]{};
+    Halide::Runtime::Buffer<float, 3> feat3;
+    Halide::Runtime::Buffer<float, 3> ctrl3;
+    Halide::Runtime::Buffer<float, 2> gain;
+    bool ready = false;
+    std::string error;
+    bool init(const std::string &path, halide_device_interface_t *cuda, int W, int H) {
+        model = &halide_onnx::models::sa_controller_cuda();
+        std::string wp = path.empty() ? std::string(model->weights_filename) : path;
+        std::ifstream f(wp, std::ios::binary | std::ios::ate);
+        if (!f) {
+            error = "cannot open " + wp;
+            return false;
+        }
+        std::streamsize n = f.tellg();
+        f.seekg(0);
+        if (n != (std::streamsize)model->weight_bytes) {
+            error = "weights size mismatch";
+            return false;
+        }
+        bytes.resize(model->weight_bytes);
+        if (!f.read((char *)bytes.data(), n)) {
+            error = "weights read failed";
+            return false;
+        }
+        size_t ni = model->inputs.size(), nw = model->weights.size(), no = model->outputs.size();
+        dims.resize((ni + nw + no) * 4);
+        bufs.resize(ni + nw + no);
+        args.resize(ni + nw + no);
+        halide_dimension_t *dp = dims.data();
+        auto bind = [&](size_t k, std::span<const int32_t> shape, uint8_t *host) {
+            halide_buffer_t &b = bufs[k];
+            b = halide_buffer_t{};
+            b.type = {halide_type_float, 32, 1};
+            b.dimensions = (int32_t)shape.size();
+            b.dim = dp;
+            int32_t st = 1;
+            for (auto it = shape.rbegin(); it != shape.rend(); ++it) {
+                dp->min = 0;
+                dp->extent = *it;
+                dp->stride = st;
+                dp->flags = 0;
+                st *= *it;
+                ++dp;
+            }
+            b.host = host;
+            args[k] = &b;
+        };
+        for (size_t i = 0; i < ni; ++i) bind(i, model->inputs[i].shape, nullptr);
+        for (size_t i = 0; i < nw; ++i) {
+            const auto &s = model->weights[i];
+            bind(ni + i, s.shape, bytes.data() + s.offset_bytes);
+            bufs[ni + i].set_host_dirty(true);
+            if (int e = halide_copy_to_device(nullptr, &bufs[ni + i], cuda)) {
+                error = "weight upload " + std::to_string(e);
+                return false;
+            }
+        }
+        feat3 = Halide::Runtime::Buffer<float, 3>(120, 68, 16);
+        ctrl3 = Halide::Runtime::Buffer<float, 3>(120, 68, 2);
+        gain = Halide::Runtime::Buffer<float, 2>(W, H);
+        feat3.device_malloc(cuda);
+        ctrl3.device_malloc(cuda);
+        gain.device_malloc(cuda);
+        inDims[0] = {0, 120, 1, 0};
+        inDims[1] = {0, 68, 120, 0};
+        inDims[2] = {0, 16, 120 * 68, 0};
+        inDims[3] = {0, 1, 120 * 68 * 16, 0};
+        inBuf = halide_buffer_t{};
+        inBuf.type = {halide_type_float, 32, 1};
+        inBuf.dimensions = 4;
+        inBuf.dim = inDims;
+        inBuf.device = feat3.raw_buffer()->device;
+        inBuf.device_interface = feat3.raw_buffer()->device_interface;
+        outDims[0] = {0, 120, 1, 0};
+        outDims[1] = {0, 68, 120, 0};
+        outDims[2] = {0, 2, 120 * 68, 0};
+        outDims[3] = {0, 1, 120 * 68 * 2, 0};
+        outBuf = halide_buffer_t{};
+        outBuf.type = {halide_type_float, 32, 1};
+        outBuf.dimensions = 4;
+        outBuf.dim = outDims;
+        outBuf.device = ctrl3.raw_buffer()->device;
+        outBuf.device_interface = ctrl3.raw_buffer()->device_interface;
+        args[0] = &inBuf;
+        args[ni + nw] = &outBuf;
+        ready = true;
+        return true;
+    }
+};
 
 struct Args {
     std::string input;
@@ -23,9 +128,13 @@ struct Args {
     int height = 0;
     std::string order = "F";
     float gain = 1.6f;
+    float deband_floor = 2.0f;
     std::string output;
     std::string budget_from;
     int iterations = 1;
+    bool controller = false;
+    std::string controller_weights;
+    std::string dump_control;
 };
 
 bool Need(int &i, int argc, char **argv, std::string &v) {
@@ -51,6 +160,9 @@ bool Parse(int argc, char **argv, Args &a) {
         } else if (k == "--gain") {
             if (!Need(i, argc, argv, v)) return false;
             a.gain = std::stof(v);
+        } else if (k == "--deband-floor") {
+            if (!Need(i, argc, argv, v)) return false;
+            a.deband_floor = std::stof(v);
         } else if (k == "--budget-from") {
             if (!Need(i, argc, argv, a.budget_from)) return false;
         } else if (k == "--output") {
@@ -58,6 +170,13 @@ bool Parse(int argc, char **argv, Args &a) {
         } else if (k == "--iterations") {
             if (!Need(i, argc, argv, v)) return false;
             a.iterations = std::stoi(v);
+        } else if (k == "--controller") {
+            a.controller = true;
+        } else if (k == "--controller-weights") {
+            if (!Need(i, argc, argv, v)) return false;
+            a.controller_weights = v;
+        } else if (k == "--dump-control") {
+            if (!Need(i, argc, argv, a.dump_control)) return false;
         } else {
             return false;
         }
@@ -65,8 +184,8 @@ bool Parse(int argc, char **argv, Args &a) {
     return !a.input.empty() && a.width > 0 && a.height > 0 && a.iterations > 0;
 }
 
-template <typename F>
-double Timed(F &&fn, Halide::Runtime::Buffer<float, 3> &probe) {
+template <typename B, typename F>
+double Timed(F &&fn, B &probe) {
     auto t0 = std::chrono::steady_clock::now();
     int err = fn();
     probe.device_sync();
@@ -137,23 +256,52 @@ int main(int argc, char **argv) {
     Halide::Runtime::Buffer<float, 3> ping(W, H, 3), pong(W, H, 3);
     ping.device_malloc(const_cast<halide_device_interface_t *>(cuda));
     pong.device_malloc(const_cast<halide_device_interface_t *>(cuda));
-    double tB = 0, tD = 0, tE = 0, tF = 0, tP = 0;
+    Halide::Runtime::Buffer<float, 2> noGain(1, 1);
+    noGain.device_malloc(const_cast<halide_device_interface_t *>(cuda));
+    Controller ctl;
+    if (a.controller && !ctl.init(a.controller_weights, const_cast<halide_device_interface_t *>(cuda), W, H)) {
+        std::cerr << "controller: " << ctl.error << "\n";
+        return 1;
+    }
+    double tB = 0, tD = 0, tE = 0, tF = 0, tP = 0, tCtl = 0, tFeat = 0, tApply = 0;
     int counted = 0;
     for (int it = 0; it < a.iterations; ++it) {
         bool time = a.iterations == 1 || it > 0;
-        double b = 0, d = 0, e = 0, f = 0, p = 0;
+        double b = 0, d = 0, e = 0, f = 0, p = 0, f0 = 0, c0 = 0, a0 = 0;
         b = Timed([&] { return sa_budget(budgetSource, budget); }, budgetSource);
         Halide::Runtime::Buffer<float, 3> *current = &x0;
         bool formed = false;
         for (const auto &s : stages) {
             Halide::Runtime::Buffer<float, 3> *next = current == &ping ? &pong : &ping;
             if (s == "D") {
-                d += Timed([&] { return sa_deband(*current, 1.0f, *next); }, *next);
+                d += Timed([&] { return sa_deband(*current, 1.0f, a.deband_floor, *next); }, *next);
             } else if (s == "Dg") {
-                d += Timed([&] { return sa_deband_grain(*current, 1.0f, *next); }, *next);
+                d += Timed([&] { return sa_deband_grain(*current, 1.0f, a.deband_floor, *next); }, *next);
             } else if (s == "E") {
-                e += formed ? Timed([&] { return sa_detail_post(*current, a.gain, *next); }, *next)
-                            : Timed([&] { return sa_detail_pre(*current, a.gain, *next); }, *next);
+                if (formed || !a.controller) {
+                    e += formed ? Timed([&] { return sa_detail_post(*current, a.gain, noGain, *next); }, *next)
+                                : Timed([&] { return sa_detail_pre(*current, a.gain, noGain, *next); }, *next);
+                } else {
+                    Halide::Runtime::Buffer<float, 3> *src = &budgetSource;
+                    f0 = Timed([&] { return sa_features(*current, *src, ctl.feat3); }, ctl.feat3);
+                    ctl.inBuf.flags = 0;
+                    ctl.inBuf.set_device_dirty(true);
+                    ctl.outBuf.flags = 0;
+                    size_t ni = ctl.model->inputs.size(), nw = ctl.model->weights.size();
+                    c0 = Timed(
+                        [&] {
+                            int st = ctl.model->invoke(ctl.args.data(), ctl.args.data() + ni,
+                                                       ctl.args.data() + ni + nw);
+                            if (st == 0) ctl.ctrl3.raw_buffer()->set_device_dirty(true);
+                            return st;
+                        },
+                        ctl.ctrl3);
+                    a0 = Timed([&] { return sa_apply_control(*current, ctl.ctrl3, ctl.gain); }, ctl.gain);
+                    e += Timed([&] { return sa_detail_pre_mapped(*current, a.gain, ctl.gain, *next); }, *next);
+                    tFeat += f0;
+                    tCtl += c0;
+                    tApply += a0;
+                }
             } else {
                 f += Timed([&] { return sa_formation(*current, budget, *next); }, *next);
                 formed = true;
@@ -170,6 +318,14 @@ int main(int argc, char **argv) {
             ++counted;
         }
     }
+    if (a.controller && !a.dump_control.empty()) {
+        ctl.feat3.copy_to_host();
+        ctl.gain.copy_to_host();
+        std::ofstream df(a.dump_control + ".features", std::ios::binary);
+        df.write(reinterpret_cast<const char *>(ctl.feat3.data()), ctl.feat3.size_in_bytes());
+        std::ofstream dg(a.dump_control + ".gain", std::ios::binary);
+        dg.write(reinterpret_cast<const char *>(ctl.gain.data()), ctl.gain.size_in_bytes());
+    }
     out.copy_to_host();
     if (!a.output.empty()) {
         std::vector<float> flat(3ull * H * W);
@@ -180,7 +336,8 @@ int main(int argc, char **argv) {
         o.write(reinterpret_cast<const char *>(flat.data()), static_cast<std::streamsize>(flat.size() * 4));
     }
     auto mean = [&](double v) { return counted ? v / counted : 0.0; };
-    std::printf("total_ms=%.3f budget_ms=%.3f deband_ms=%.3f detail_ms=%.3f formation_ms=%.3f project_ms=%.3f iters=%d\n",
-                mean(tB + tD + tE + tF + tP), mean(tB), mean(tD), mean(tE), mean(tF), mean(tP), counted);
+    std::printf("total_ms=%.3f budget_ms=%.3f deband_ms=%.3f detail_ms=%.3f formation_ms=%.3f project_ms=%.3f iters=%d control_ms=%.3f features_ms=%.3f controller_ms=%.3f apply_ms=%.3f\n",
+                mean(tB + tD + tE + tF + tP), mean(tB), mean(tD), mean(tE), mean(tF), mean(tP), counted,
+                mean(tFeat + tCtl + tApply), mean(tFeat), mean(tCtl), mean(tApply));
     return 0;
 }

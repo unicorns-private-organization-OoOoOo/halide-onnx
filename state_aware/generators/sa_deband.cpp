@@ -23,6 +23,7 @@ public:
     GeneratorParam<bool> grain{"grain", false};
     Input<Buffer<float, 3>> input{"input"};
     Input<float> strength{"strength", 1.0f};
+    Input<float> floor{"floor", 2.0f};
     Output<Buffer<float, 3>> output{"output"};
 
     void generate() {
@@ -46,7 +47,7 @@ public:
             threshold(x_, y_) = sqrt(4.0f * code * code + 9.0f * sigma * sigma * baseGain * baseGain);
         } else {
             base = v_;
-            threshold(x_, y_) = 2.0f * code;
+            threshold(x_, y_) = floor * code;
         }
         base_(x_, y_) = base(x_, y_);
         RDom window(-9, 19, "window");

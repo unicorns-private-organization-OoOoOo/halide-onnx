@@ -41,8 +41,10 @@ Expr pq_dec(Expr q) {
 class SaDetail : public Generator<SaDetail> {
 public:
     GeneratorParam<bool> pq{"pq", false};
+    GeneratorParam<bool> mapped{"mapped", false};
     Input<Buffer<float, 3>> input{"input"};
     Input<float> gain{"gain", 1.6f};
+    Input<Buffer<float, 2>> gain_map{"gain_map"};
     Output<Buffer<float, 3>> output{"output"};
 
     void generate() {
@@ -143,7 +145,10 @@ public:
         Func ramp("ramp");
         ramp(x, y) = u * u * (3.0f - 2.0f * u);
         Func snew("snew");
-        snew(x, y) = base(x, y) + detail(x, y) * (1.0f + (gain - 1.0f) * ramp(x, y));
+        if (mapped.value())
+            snew(x, y) = base(x, y) + detail(x, y) * (1.0f + (gain_map(x, y) - 1.0f) * ramp(x, y));
+        else
+            snew(x, y) = base(x, y) + detail(x, y) * (1.0f + (gain - 1.0f) * ramp(x, y));
 
         Func ynew("ynew");
         if (is_pq)

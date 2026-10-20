@@ -34,8 +34,11 @@ def write(x, path):
 
 
 def native(path, h, w, order, gain, out, budget_from=None):
+    order, _, floor = order.partition("@")
     command = [EXE, "--input", str(path), "--width", str(w), "--height", str(h), "--order", order,
                "--gain", str(gain), "--output", str(out)]
+    if floor:
+        command += ["--deband-floor", floor]
     if budget_from:
         command += ["--budget-from", str(budget_from)]
     subprocess.run(command, check=True, capture_output=True)
