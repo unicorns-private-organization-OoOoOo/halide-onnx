@@ -19,7 +19,7 @@ A small learned **controller** that steers deband (D), detail (E) and, later, fo
 ## How it learns (no HDR ground truth)
 1. **Teacher search:** on short train windows, search 4–8 joint policy coefficients on the native GPU chain. Reject constraint failures, keep the Pareto set, and pick using artifact tolerances fixed in advance plus a target detail interval.
 2. **Distillation:** train the controller in PyTorch to reproduce the teacher's maps, with Huber loss on the controls.
-3. **Synthetic SDR pairs:** known quantisation, blur and noise, with explicit grain-retention cases, so that grain is not treated as noise.
+3. **Synthetic SDR pairs:** known quantisation, blur and noise. Source grain does **not** need to be preserved (see below), so removing it is not penalised.
 4. **Penalty terms:** hinge penalties over metric tolerances; CVaR for tails; a soft fixed-reference contour surrogate; flicker on source-fixed correspondences.
 5. **Preference last:** blinded HDR sequence A/B tests choose between surviving candidates.
 
@@ -32,6 +32,11 @@ Export the controller to ONNX (Conv/Relu/Sigmoid) and compile it with this repo'
 - Every metric must be validated synthetically before use; the M2 contour loophole is the example.
 - The controller must beat both independently tuned stages and a hand-written joint rule, at matched budget and detail.
 - **Long-form check:** run whole feature films end to end and look for drift, pumping, flicker, and failures on rare content (night, fog, credits, fades, VFX, skin). Report worst-scene lists, not just means.
+
+## Source grain and the planned grain stage
+- Source grain retention is **not** a goal. A synthetic film-grain stage is planned for the converter. It will sit **after F and before the final budget projection** (`D > E > F > grain > project`), so F never amplifies it and the budget and peak guarantees hold on delivered pixels.
+- No grain generator exists yet. Until one does, evaluation runs **without grain**, and banding is judged on the ungrained output, which is conservative because grain would mask some banding.
+- Consequence: Gaussian D's grain removal is acceptable. D vs Dg is chosen on banding, halo and cost alone.
 
 ## Data
 - Trailers: dense coverage of many titles at low cost.
