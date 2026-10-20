@@ -30,3 +30,17 @@ F and E>F meet the milestone-3 target (PQ discrepancy < 0.25 ten-bit code everyw
 | F>E | 8–12 | ≈ 21 s |
 
 That is roughly 1,500–2,500× faster. Per-stage attribution: the first heavy kernel in each chain absorbs about 7–10 ms; the bilateral grid dominates when E is present. The driver's per-stage timer synchronises only on the stage output, so the split between stages is indicative, not exact. Host↔device transfers and PNG decode are excluded.
+
+## Update: deband stages, corrected timing
+
+- **Driver bug fixed:** the `F` chain copied the input on the host every iteration (`cur.copy_from(x0)`), which inflated its time to 8–12 ms. The driver now runs any order of `D`, `Dg`, `E` and `F` with ping-pong device buffers.
+- **Parity, 4 train/validation frames:** every chain stays under 0.25 PQ code at the maximum.
+
+| Chain | PQ p99 | PQ max | ms per frame |
+|---|---|---|---|
+| F | 0.0042 | 0.007 | 2.0–2.7 |
+| E>F | 0.0042 | 0.045 | 8.6–11.4 |
+| D>E>F | 0.0042 | 0.045 | 12.6–17.2 |
+| Dg>E>F | 0.0042 | 0.045 | 20.9–27.1 |
+
+- **Stage costs:** formation ≈ 1.1–2.2 ms, detail (bilateral grid) ≈ 6.5–9.9 ms, Gaussian D ≈ 4–5 ms, and grain D ≈ 12–15 ms. Grain D is dominated by the σ = 8 local grain-energy blur (radius 32); a downsampled estimate is the obvious optimisation.

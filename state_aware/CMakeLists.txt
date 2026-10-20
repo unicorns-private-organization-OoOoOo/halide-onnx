@@ -3,6 +3,7 @@ set(sa_target "x86-64-windows-avx-avx2-fma-sse41-cuda-cuda_capability_${HALIDE_O
 add_halide_generator(state_aware_generators
     SOURCES
         generators/sa_budget.cpp
+        generators/sa_deband.cpp
         generators/sa_detail.cpp
         generators/sa_formation.cpp
         generators/sa_project.cpp)
@@ -12,6 +13,16 @@ add_halide_runtime(sa_runtime TARGETS ${sa_target})
 add_halide_library(sa_budget FROM state_aware_generators
     GENERATOR sa_budget
     TARGETS ${sa_target}
+    USE_RUNTIME sa_runtime)
+add_halide_library(sa_deband FROM state_aware_generators
+    GENERATOR sa_deband
+    TARGETS ${sa_target}
+    PARAMS grain=false
+    USE_RUNTIME sa_runtime)
+add_halide_library(sa_deband_grain FROM state_aware_generators
+    GENERATOR sa_deband
+    TARGETS ${sa_target}
+    PARAMS grain=true
     USE_RUNTIME sa_runtime)
 add_halide_library(sa_detail_pre FROM state_aware_generators
     GENERATOR sa_detail
@@ -35,7 +46,7 @@ add_halide_library(sa_project FROM state_aware_generators
 add_executable(state_aware_chain chain_main.cpp)
 target_link_libraries(state_aware_chain PRIVATE
     halide_onnx_options
-    sa_budget sa_detail_pre sa_detail_post sa_formation sa_project
+    sa_budget sa_deband sa_deband_grain sa_detail_pre sa_detail_post sa_formation sa_project
     sa_runtime Halide::Runtime)
 set_target_properties(state_aware_chain PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
 halide_onnx_stage_halide(state_aware_chain)

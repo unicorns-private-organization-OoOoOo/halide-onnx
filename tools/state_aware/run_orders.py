@@ -38,6 +38,8 @@ def run_order(variant, x0, code, A0, timings):
     for stage in order.split(">"):
         if stage == "D":
             x = timed("D", lambda: S.deband(x, code)[0])
+        elif stage == "Dg":
+            x = timed("D", lambda: S.deband_grain(x, code)[0])
         elif stage == "E":
             if nits is None:
                 x = timed("E_pre", lambda: S.detail_pre(x, code)[0])

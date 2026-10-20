@@ -8,6 +8,8 @@
 #include "HalideBuffer.h"
 #include "HalideRuntimeCuda.h"
 #include "sa_budget.h"
+#include "sa_deband.h"
+#include "sa_deband_grain.h"
 #include "sa_detail_post.h"
 #include "sa_detail_pre.h"
 #include "sa_formation.h"
@@ -57,8 +59,7 @@ bool Parse(int argc, char **argv, Args &a) {
             return false;
         }
     }
-    return !a.input.empty() && a.width > 0 && a.height > 0 &&
-           (a.order == "F" || a.order == "E>F" || a.order == "F>E") && a.iterations > 0;
+    return !a.input.empty() && a.width > 0 && a.height > 0 && a.iterations > 0;
 }
 
 template <typename F>
@@ -95,7 +96,7 @@ int main(int argc, char **argv) {
         std::cerr << "short input\n";
         return 1;
     }
-    Halide::Runtime::Buffer<float, 3> x0(W, H, 3), cur(W, H, 3), tmp(W, H, 3), out(W, H, 3);
+    Halide::Runtime::Buffer<float, 3> x0(W, H, 3), out(W, H, 3);
     Halide::Runtime::Buffer<float, 1> budget(1);
     for (int c = 0; c < 3; ++c)
         for (int y = 0; y < H; ++y)
@@ -103,33 +104,62 @@ int main(int argc, char **argv) {
     const halide_device_interface_t *cuda = halide_cuda_device_interface();
     x0.set_host_dirty();
     x0.copy_to_device(cuda);
-    cur.device_malloc(const_cast<halide_device_interface_t *>(cuda));
-    tmp.device_malloc(const_cast<halide_device_interface_t *>(cuda));
     out.device_malloc(const_cast<halide_device_interface_t *>(cuda));
     budget.device_malloc(const_cast<halide_device_interface_t *>(cuda));
 
-    double tB = 0, tE = 0, tF = 0, tP = 0;
+    std::vector<std::string> stages;
+    for (size_t start = 0; start <= a.order.size();) {
+        size_t end = a.order.find('>', start);
+        if (end == std::string::npos) end = a.order.size();
+        stages.push_back(a.order.substr(start, end - start));
+        start = end + 1;
+    }
+    bool hasF = false;
+    for (const auto &s : stages) {
+        if (s != "D" && s != "Dg" && s != "E" && s != "F") {
+            std::fprintf(stderr, "unknown stage %s\n", s.c_str());
+            return 2;
+        }
+        if (s == "F") hasF = true;
+        if ((s == "D" || s == "Dg") && hasF) {
+            std::fprintf(stderr, "deband after formation is not implemented\n");
+            return 2;
+        }
+    }
+    if (!hasF) {
+        std::fprintf(stderr, "order must contain F\n");
+        return 2;
+    }
+    Halide::Runtime::Buffer<float, 3> ping(W, H, 3), pong(W, H, 3);
+    ping.device_malloc(const_cast<halide_device_interface_t *>(cuda));
+    pong.device_malloc(const_cast<halide_device_interface_t *>(cuda));
+    double tB = 0, tD = 0, tE = 0, tF = 0, tP = 0;
     int counted = 0;
     for (int it = 0; it < a.iterations; ++it) {
         bool time = a.iterations == 1 || it > 0;
-        double b = 0, e = 0, f = 0, p = 0;
+        double b = 0, d = 0, e = 0, f = 0, p = 0;
         b = Timed([&] { return sa_budget(x0, budget); }, x0);
-        if (a.order == "F") {
-            cur.copy_from(x0);
-            cur.device_sync();
-            f = Timed([&] { return sa_formation(cur, budget, tmp); }, tmp);
-            p = Timed([&] { return sa_project(tmp, budget, out); }, out);
-        } else if (a.order == "E>F") {
-            e = Timed([&] { return sa_detail_pre(x0, a.gain, cur); }, cur);
-            f = Timed([&] { return sa_formation(cur, budget, tmp); }, tmp);
-            p = Timed([&] { return sa_project(tmp, budget, out); }, out);
-        } else {
-            f = Timed([&] { return sa_formation(x0, budget, cur); }, cur);
-            e = Timed([&] { return sa_detail_post(cur, a.gain, tmp); }, tmp);
-            p = Timed([&] { return sa_project(tmp, budget, out); }, out);
+        Halide::Runtime::Buffer<float, 3> *current = &x0;
+        bool formed = false;
+        for (const auto &s : stages) {
+            Halide::Runtime::Buffer<float, 3> *next = current == &ping ? &pong : &ping;
+            if (s == "D") {
+                d += Timed([&] { return sa_deband(*current, 1.0f, *next); }, *next);
+            } else if (s == "Dg") {
+                d += Timed([&] { return sa_deband_grain(*current, 1.0f, *next); }, *next);
+            } else if (s == "E") {
+                e += formed ? Timed([&] { return sa_detail_post(*current, a.gain, *next); }, *next)
+                            : Timed([&] { return sa_detail_pre(*current, a.gain, *next); }, *next);
+            } else {
+                f += Timed([&] { return sa_formation(*current, budget, *next); }, *next);
+                formed = true;
+            }
+            current = next;
         }
+        p = Timed([&] { return sa_project(*current, budget, out); }, out);
         if (time) {
             tB += b;
+            tD += d;
             tE += e;
             tF += f;
             tP += p;
@@ -146,7 +176,7 @@ int main(int argc, char **argv) {
         o.write(reinterpret_cast<const char *>(flat.data()), static_cast<std::streamsize>(flat.size() * 4));
     }
     auto mean = [&](double v) { return counted ? v / counted : 0.0; };
-    std::printf("total_ms=%.3f budget_ms=%.3f detail_ms=%.3f formation_ms=%.3f project_ms=%.3f iters=%d\n",
-                mean(tB + tE + tF + tP), mean(tB), mean(tE), mean(tF), mean(tP), counted);
+    std::printf("total_ms=%.3f budget_ms=%.3f deband_ms=%.3f detail_ms=%.3f formation_ms=%.3f project_ms=%.3f iters=%d\n",
+                mean(tB + tD + tE + tF + tP), mean(tB), mean(tD), mean(tE), mean(tF), mean(tP), counted);
     return 0;
 }

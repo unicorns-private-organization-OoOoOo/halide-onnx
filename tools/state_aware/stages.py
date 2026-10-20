@@ -104,6 +104,34 @@ def deband(x, code, strength=1.0):
     return ray_scale(x, y, np.maximum(v_new, 0.0) ** GAMMA, 1.0), {"deband_gate": gate}
 
 
+def _impulse_gain(filter_fn):
+    impulse = np.zeros((41, 41))
+    impulse[20, 20] = 1.0
+    return float(np.linalg.norm(filter_fn(impulse)))
+
+
+GRAIN_RHO = 1.5
+HIGHPASS_GAIN = _impulse_gain(lambda i: i - nd.gaussian_filter(i, 1.0))
+BASE_GAIN = _impulse_gain(lambda i: nd.gaussian_filter(i, GRAIN_RHO))
+
+
+def deband_grain(x, code, strength=1.0, k=3.0):
+    """Grain-preserving deband: smooth the base b = G_1.5 v and keep the residual v - b.
+    Local grain sigma = RMS (over sigma 8) of h = v - G_1 v divided by h's white-noise gain;
+    the gate opens where the base's 19x19 range is below tau = sqrt((2c)^2 + (k sigma_b)^2),
+    sigma_b being the grain sigma after G_1.5."""
+    y = luminance(x)
+    v = np.maximum(y, 0.0) ** (1.0 / GAMMA)
+    high = v - nd.gaussian_filter(v, 1.0)
+    sigma = np.sqrt(nd.gaussian_filter(high * high, 8.0)) / HIGHPASS_GAIN
+    base = nd.gaussian_filter(v, GRAIN_RHO)
+    tau = np.sqrt((2.0 * code) ** 2 + (k * sigma * BASE_GAIN) ** 2)
+    local_range = nd.maximum_filter(base, 19) - nd.minimum_filter(base, 19)
+    gate = (1.0 - smoothstep(tau, 2.0 * tau, local_range)) * strength
+    v_new = v + gate * (nd.gaussian_filter(base, 3.0) - base)
+    return ray_scale(x, y, np.maximum(v_new, 0.0) ** GAMMA, 1.0), {"deband_gate": gate, "grain_sigma": sigma}
+
+
 def _boost(signal, floor, value_range, gain):
     base = bilateral_grid(signal, BILATERAL_SPACE, value_range)
     detail = signal - base
