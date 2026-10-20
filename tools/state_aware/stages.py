@@ -170,7 +170,8 @@ def budget_project(nits, limit, peak=1000.0, uniform=False, iterations=60):
     ceiling = np.where(largest > 0, peak * y / np.where(largest > 0, largest, 1.0), 0.0)
     target = np.minimum(y, ceiling)
     if target.mean() <= limit:
-        return nits, 0.0
+        scale = np.where(y > 0, target / np.where(y > 0, y, 1.0), 0.0)
+        return nits * scale[..., None], 0.0
     if not uniform:
         factor = limit / target.mean()
         scale = np.where(y > 0, target * factor / np.where(y > 0, y, 1.0), 0.0)
