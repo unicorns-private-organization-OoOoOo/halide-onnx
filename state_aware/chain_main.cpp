@@ -24,6 +24,7 @@ struct Args {
     std::string order = "F";
     float gain = 1.6f;
     std::string output;
+    std::string budget_from;
     int iterations = 1;
 };
 
@@ -50,6 +51,8 @@ bool Parse(int argc, char **argv, Args &a) {
         } else if (k == "--gain") {
             if (!Need(i, argc, argv, v)) return false;
             a.gain = std::stof(v);
+        } else if (k == "--budget-from") {
+            if (!Need(i, argc, argv, a.budget_from)) return false;
         } else if (k == "--output") {
             if (!Need(i, argc, argv, a.output)) return false;
         } else if (k == "--iterations") {
@@ -85,25 +88,26 @@ int main(int argc, char **argv) {
         return 2;
     }
     const int W = a.width, H = a.height;
-    std::vector<float> host(3ull * H * W);
-    std::ifstream in(a.input, std::ios::binary);
-    if (!in) {
-        std::cerr << "cannot open input\n";
-        return 1;
-    }
-    in.read(reinterpret_cast<char *>(host.data()), static_cast<std::streamsize>(host.size() * 4));
-    if (!in) {
-        std::cerr << "short input\n";
-        return 1;
-    }
-    Halide::Runtime::Buffer<float, 3> x0(W, H, 3), out(W, H, 3);
-    Halide::Runtime::Buffer<float, 1> budget(1);
-    for (int c = 0; c < 3; ++c)
-        for (int y = 0; y < H; ++y)
-            for (int x = 0; x < W; ++x) x0(x, y, c) = host[(c * H + y) * W + x];
     const halide_device_interface_t *cuda = halide_cuda_device_interface();
-    x0.set_host_dirty();
-    x0.copy_to_device(cuda);
+    auto load = [&](const std::string &path, Halide::Runtime::Buffer<float, 3> &buffer) {
+        std::vector<float> host(3ull * H * W);
+        std::ifstream in(path, std::ios::binary);
+        in.read(reinterpret_cast<char *>(host.data()), static_cast<std::streamsize>(host.size() * 4));
+        if (!in) return false;
+        for (int c = 0; c < 3; ++c)
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) buffer(x, y, c) = host[(c * H + y) * W + x];
+        buffer.set_host_dirty();
+        buffer.copy_to_device(cuda);
+        return true;
+    };
+    Halide::Runtime::Buffer<float, 3> x0(W, H, 3), original(W, H, 3), out(W, H, 3);
+    Halide::Runtime::Buffer<float, 1> budget(1);
+    if (!load(a.input, x0) || (!a.budget_from.empty() && !load(a.budget_from, original))) {
+        std::cerr << "cannot read input\n";
+        return 1;
+    }
+    Halide::Runtime::Buffer<float, 3> &budgetSource = a.budget_from.empty() ? x0 : original;
     out.device_malloc(const_cast<halide_device_interface_t *>(cuda));
     budget.device_malloc(const_cast<halide_device_interface_t *>(cuda));
 
@@ -138,7 +142,7 @@ int main(int argc, char **argv) {
     for (int it = 0; it < a.iterations; ++it) {
         bool time = a.iterations == 1 || it > 0;
         double b = 0, d = 0, e = 0, f = 0, p = 0;
-        b = Timed([&] { return sa_budget(x0, budget); }, x0);
+        b = Timed([&] { return sa_budget(budgetSource, budget); }, budgetSource);
         Halide::Runtime::Buffer<float, 3> *current = &x0;
         bool formed = false;
         for (const auto &s : stages) {
