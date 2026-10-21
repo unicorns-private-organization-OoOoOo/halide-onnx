@@ -17,11 +17,11 @@ def conv(name, cin, cout, k, sname):
     nodes.append(helper.make_node("Conv", [sname, name + "_w", name + "_b"], [name], kernel_shape=[k, k], pads=[1, 1, 1, 1]))
     return name
 
-c1 = conv("c1", 16, 24, 3, "features")
+c1 = conv("c1", 16, 16, 3, "features")
 nodes.append(helper.make_node("Relu", [c1], ["r1"]))
-c2 = conv("c2", 24, 24, 3, "r1")
+c2 = conv("c2", 16, 16, 3, "r1")
 nodes.append(helper.make_node("Relu", [c2], ["r2"]))
-w = param("c3_w", (2, 24, 1, 1), np.sqrt(2.0 / 24.0))
+w = param("c3_w", (2, 16, 1, 1), np.sqrt(2.0 / 16.0))
 b = numpy_helper.from_array(np.zeros((2,), np.float32), "c3_b")
 inits += [w, b]
 nodes.append(helper.make_node("Conv", ["r2", "c3_w", "c3_b"], ["logits"], kernel_shape=[1, 1], pads=[0, 0, 0, 0]))
