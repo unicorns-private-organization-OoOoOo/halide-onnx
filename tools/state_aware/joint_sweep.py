@@ -113,7 +113,7 @@ def report(rows, path):
     table = matched(rows)
     rng = np.random.default_rng(7)
     lines = ["# Joint rule vs fixed-gain chains at matched detail", "",
-             "Δ = family − fixed-gain E>F, paired over frames reaching the target in both; 95 % bootstrap CI.", ""]
+             "Δ = family − fixed-gain E>F, paired over frames reaching the target in both; 95 % bootstrap CI resampling titles (n = frames/titles).", ""]
     for t in TARGETS:
         lines += [f"## detail_gain_s2 = {t}", "", "| metric | E>F | " + " | ".join(f"Δ {f}" for f in FAMILIES if f != "E>F") + " |",
                   "|---|---|" + "---|" * (len(FAMILIES) - 1)]
@@ -129,8 +129,11 @@ def report(rows, path):
                     cells.append(f"n/a ({len(keys)})")
                     continue
                 diff = np.array([other[x] - ref[x] for x in keys])
-                boot = diff[rng.integers(0, len(diff), (4000, len(diff)))].mean(1)
-                cells.append(f"{diff.mean():+.3g} [{np.percentile(boot, 2.5):+.3g}, {np.percentile(boot, 97.5):+.3g}] n={len(keys)}")
+                titles = sorted({x[0] for x in keys})
+                groups = [diff[[i for i, x in enumerate(keys) if x[0] == t]] for t in titles]
+                draws = rng.integers(0, len(groups), (4000, len(groups)))
+                boot = np.array([np.concatenate([groups[g] for g in d]).mean() for d in draws])
+                cells.append(f"{diff.mean():+.3g} [{np.percentile(boot, 2.5):+.3g}, {np.percentile(boot, 97.5):+.3g}] n={len(keys)}/{len(titles)}t")
             mean_ref = np.mean(list(ref.values())) if ref else float("nan")
             lines.append(f"| {k} | {mean_ref:.4g} | " + " | ".join(cells) + " |")
         lines.append("")

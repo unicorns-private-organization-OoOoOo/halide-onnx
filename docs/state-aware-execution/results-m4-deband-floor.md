@@ -79,3 +79,13 @@
 | D>E>F@6 | 0.64 | 0.52 | 0.47 |
 | Dg>E>F | 0.64 | 0.52 | 0.47 |
 | J@3.5 | 0.64 | 0.52 | 0.47 |
+
+## Update: title-clustered confidence intervals
+The intervals above resample frames. Frames from the same title (≈3 per title) are correlated, so those intervals overstate precision. `joint_sweep.py` now resamples titles; the regenerated reports are in `G:\state-aware\runs\m4-deband-floor\report.md` and `m4-jd4\report.md` (cells show n = frames/titles).
+
+**Conclusions are unchanged:**
+- D@4 contour S1 −69 [−115, −35] / −90 [−152, −44] / −110 [−182, −55].
+- JD4 drift −0.027 [−0.041, −0.016] / −0.038 [−0.060, −0.021] / −0.045 [−0.072, −0.024] nits.
+- JD4 max channel −9 [−17, −3] / −12 [−22, −4] / −18 [−33, −4] nits.
+
+**One weakening:** J's halo gain at detail 1.2 is borderline, −0.15 [−0.31, +0.005] in the D@4 run and −0.18 [−0.39, −0.01] in the JD4 run. Treat it as not established.
