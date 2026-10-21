@@ -20,6 +20,9 @@ MP3_XYZ = np.array([[0.4866, 0.2657, 0.1982], [0.2290, 0.6917, 0.0793], [0.0, 0.
 TO_709 = np.linalg.solve(M709_XYZ, M2020_XYZ)
 TO_P3 = np.linalg.solve(MP3_XYZ, M2020_XYZ)
 Y2020 = np.array([0.2627002, 0.6779981, 0.0593017])
+Y2020F = Y2020.astype(np.float32)
+TO_709F = TO_709.astype(np.float32)
+TO_P3F = TO_P3.astype(np.float32)
 
 
 def pq_encode(nits):
@@ -62,21 +65,21 @@ def blockiness(code, dark):
 
 
 def observe(ref_nits, out_nits):
-    y_ref = (ref_nits @ Y2020).astype(np.float32)
-    y_out = (out_nits @ Y2020).astype(np.float32)
-    ref_code = pq_encode(y_ref[::2, ::2])
-    out_code = pq_encode((out_nits[::2, ::2] @ Y2020).astype(np.float32))
+    ref_s = ref_nits[::2, ::2].astype(np.float32)
+    out_s = out_nits[::2, ::2].astype(np.float32)
+    y_ref = ref_s @ Y2020F
+    y_out = out_s @ Y2020F
+    ref_code = pq_encode(y_ref)
+    out_code = pq_encode(y_out)
     flat = nd.maximum_filter(ref_code, 5) - nd.minimum_filter(ref_code, 5) < 12
-    small = y_ref[::2, ::2]
-    shadow = (nd.uniform_filter(small, 5) < 5.0) & flat
-    dark = nd.uniform_filter(small, 5) < 5.0
+    blur = nd.uniform_filter(y_ref, 5)
+    shadow = (blur < 5.0) & flat
+    dark = blur < 5.0
+    w709, wp3 = out_s @ TO_709F.T, out_s @ TO_P3F.T
+    tol = -1e-3 * y_out[..., None]
     lit = y_out > 0.05
-    sub_out = out_nits[::2, ::2].astype(np.float32)
-    w709, wp3 = sub_out @ TO_709.T, sub_out @ TO_P3.T
-    tol = -1e-3 * sub_out.max(-1)[..., None]
-    lit_s = sub_out.max(-1) > 0.05
-    out709 = (w709 < tol).any(-1) & lit_s
-    outp3 = (wp3 < tol).any(-1) & lit_s
+    out709 = (w709 < tol).any(-1) & lit
+    outp3 = (wp3 < tol).any(-1) & lit
     n_ref, n_out = shadow_noise(ref_code, shadow), shadow_noise(out_code, shadow)
     area = float(shadow.mean())
     amp = n_out / max(n_ref, 0.4) if n_ref > 0 and area >= 0.01 else np.nan
