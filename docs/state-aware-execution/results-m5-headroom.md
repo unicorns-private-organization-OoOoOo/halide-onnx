@@ -30,3 +30,18 @@
 ## Next
 - Decide whether a ≈ 5–8 % halo reduction with no costs justifies training a full-resolution mixture predictor. It needs local edge features at full resolution, not the 120×68 grid.
 - Alternatively, test an analytic edge guard first, e.g. w from local gradient magnitude. If a simple rule captures most of the oracle gain, learning is not needed.
+
+## Analytic edge rule (`tools/state_aware/proxy/edge_rule.py`)
+The rule is w = 1 − α·smoothstep(lo, hi, |Sobel v|/8), so the narrow basis takes over on strong edges. The JD4 strength is re-bisected (±1.5 log) to match detail.
+
+| α | edge lo–hi (8-bit codes) | median Δ halo p99 | frames improved |
+|---|---|---|---|
+| 0.5 | 4–12 | −0.7 % | 17/22 |
+| 1.0 | 4–12 | −1.4 % | 18/22 |
+| 1.0 | 8–24 | 0.0 % | 14/22 |
+| 0.5–1.0 | 16–48 | 0.0 % | 9–10/22 |
+
+- **The best rule gets −1.4 % against the oracle's −7.5 %,** i.e. about a fifth of the attainable gain.
+- Drift, contour and orthogonal energy are slightly better on average.
+- On a few frames detail cannot be matched to 0.002 (max error 0.017–0.033), because strength rescaling saturates against the cap.
+- **Conclusion:** the oracle's useful mixing is not a function of edge magnitude alone. The remaining ~6 % is where a learned full-resolution mixture predictor could earn its keep. That would be a CNN on local full-resolution features (v, |∇v|, both residuals, ramps), predicting w at full or half resolution.

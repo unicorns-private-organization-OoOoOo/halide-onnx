@@ -32,8 +32,8 @@ def smoothstep(e0, e1, t):
 
 @torch.no_grad()
 def matched(cache, strength, w, base1, ramp1, target):
-    low, high = -0.5, 0.5
-    for _ in range(14):
+    low, high = -1.5, 1.0
+    for _ in range(18):
         mid = 0.5 * (low + high)
         got = measure(cache, *render_mix(cache, strength * float(np.exp(mid)), w, base1, ramp1))
         if float(got["d"]) < target:
