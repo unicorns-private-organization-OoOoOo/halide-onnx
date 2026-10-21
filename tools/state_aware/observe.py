@@ -37,29 +37,59 @@ def frames(command, height, stdin=None):
 
 
 def shadow_noise(code, mask):
-    high = code - nd.gaussian_filter(code, 1.0)
-    return float(np.sqrt(np.mean(high[mask] ** 2))) if mask.sum() > 2000 else np.nan
+    high = code - nd.gaussian_filter(code, 0.5)
+    return float(np.sqrt(np.mean(high[mask] ** 2))) if mask.sum() > 500 else np.nan
+
+
+def blockiness(code, dark):
+    c, d = code, dark
+    dy = np.abs(np.diff(c, axis=0))
+    dx = np.abs(np.diff(c, axis=1))
+    best = np.nan
+    rows = np.arange(dy.shape[0])
+    cols = np.arange(dx.shape[1])
+    with np.errstate(invalid="ignore", divide="ignore"):
+        imean = np.nanmean([dy[d[:-1] & d[1:]].mean(), dx[d[:, :-1] & d[:, 1:]].mean()])
+        for step in (4, 8):
+            rb = np.bincount(rows % step, weights=(dy * (d[:-1] & d[1:])).mean(1), minlength=step)
+            wb = np.bincount(rows % step, weights=(d[:-1] & d[1:]).mean(1), minlength=step)
+            cb = np.bincount(cols % step, weights=(dx * (d[:, :-1] & d[:, 1:])).mean(0), minlength=step)
+            wb2 = np.bincount(cols % step, weights=(d[:, :-1] & d[:, 1:]).mean(0), minlength=step)
+            b = np.nanmax([np.nanmax(rb / np.maximum(wb, 1e-9)), np.nanmax(cb / np.maximum(wb2, 1e-9))])
+            if np.isfinite(b) and np.isfinite(imean) and imean > 1e-9:
+                best = b / imean if not np.isfinite(best) else max(best, b / imean)
+    return best
 
 
 def observe(ref_nits, out_nits):
-    y_ref, y_out = ref_nits @ Y2020, out_nits @ Y2020
-    ref_code, out_code = pq_encode(y_ref), pq_encode(y_out)
-    flat = nd.maximum_filter(ref_code, 9) - nd.minimum_filter(ref_code, 9) < 12
-    shadow = (nd.uniform_filter(y_ref, 9) < 5.0) & flat
+    y_ref = (ref_nits @ Y2020).astype(np.float32)
+    y_out = (out_nits @ Y2020).astype(np.float32)
+    ref_code = pq_encode(y_ref[::2, ::2])
+    out_code = pq_encode((out_nits[::2, ::2] @ Y2020).astype(np.float32))
+    flat = nd.maximum_filter(ref_code, 5) - nd.minimum_filter(ref_code, 5) < 12
+    small = y_ref[::2, ::2]
+    shadow = (nd.uniform_filter(small, 5) < 5.0) & flat
+    dark = nd.uniform_filter(small, 5) < 5.0
     lit = y_out > 0.05
-    w709, wp3 = out_nits @ TO_709.T, out_nits @ TO_P3.T
-    tol = -1e-3 * y_out[..., None]
-    out709 = (w709 < tol).any(-1) & lit
-    outp3 = (wp3 < tol).any(-1) & lit
+    sub_out = out_nits[::2, ::2].astype(np.float32)
+    w709, wp3 = sub_out @ TO_709.T, sub_out @ TO_P3.T
+    tol = -1e-3 * sub_out.max(-1)[..., None]
+    lit_s = sub_out.max(-1) > 0.05
+    out709 = (w709 < tol).any(-1) & lit_s
+    outp3 = (wp3 < tol).any(-1) & lit_s
     n_ref, n_out = shadow_noise(ref_code, shadow), shadow_noise(out_code, shadow)
     area = float(shadow.mean())
     amp = n_out / max(n_ref, 0.4) if n_ref > 0 and area >= 0.01 else np.nan
+    b_ref = blockiness(ref_code, dark) if dark.mean() >= 0.01 else np.nan
+    b_out = blockiness(out_code, dark) if dark.mean() >= 0.01 else np.nan
+    blk = b_out / b_ref if np.isfinite(b_ref) and np.isfinite(b_out) and b_ref > 1e-6 else np.nan
     return {"cll_sampled": float(out_nits.max()), "fall_sampled": float(out_nits.max(-1).mean()),
             "apl_ratio": float(y_out.mean() / max(y_ref.mean(), 0.5)),
             "above_600": float((y_out > 600).mean()),
             "outside_709": float(out709.mean()), "outside_p3": float(outp3.mean()),
             "shadow_area": area, "shadow_noise_ref": n_ref, "shadow_noise_out": n_out,
-            "shadow_noise_amp": amp}
+            "shadow_noise_amp": amp, "dark_area": float(dark.mean()),
+            "block_ref": b_ref, "block_out": b_out, "block_amp": blk}
 
 
 def run(source, start, order, seconds, every):
@@ -97,10 +127,12 @@ def run(source, start, order, seconds, every):
                 break
             if i % every == 0:
                 t = time.perf_counter()
-                g, b, r = np.frombuffer(raw, "<u2").reshape(3, height, R.WIDTH).astype(np.float64) / S.SWSCALE_FULL_SCALE
-                ref = 203.0 * (np.stack([r, g, b], -1) ** 2.4) @ M709_2020.T
+                g, b, r = np.frombuffer(raw, "<u2").reshape(3, height, R.WIDTH).astype(np.float32)
+                g, b, r = g / S.SWSCALE_FULL_SCALE, b / S.SWSCALE_FULL_SCALE, r / S.SWSCALE_FULL_SCALE
+                np.clip(g, 0, 1, out=g), np.clip(b, 0, 1, out=b), np.clip(r, 0, 1, out=r)
+                ref = 203.0 * (np.stack([r ** 2.4, g ** 2.4, b ** 2.4], -1).astype(np.float32) @ M709_2020.astype(np.float32).T)
                 g, b, r = np.frombuffer(out, "<u2").reshape(3, height, R.WIDTH) >> 6
-                rows.append(observe(ref, np.stack([R.PQ_NITS[r], R.PQ_NITS[g], R.PQ_NITS[b]], -1)))
+                rows.append(observe(ref, np.stack([R.PQ_NITS[r], R.PQ_NITS[g], R.PQ_NITS[b]], -1).astype(np.float32)))
                 cost += time.perf_counter() - t
             i += 1
     feeder.join()
@@ -111,6 +143,10 @@ def run(source, start, order, seconds, every):
     amps = amps[np.isfinite(amps)]
     summary["amp_p10"], summary["amp_p50"], summary["amp_p90"] = [float(np.percentile(amps, q)) for q in (10, 50, 90)] if len(amps) else (np.nan, np.nan, np.nan)
     summary["amp_n"] = len(amps)
+    blks = np.array([r["block_amp"] for r in rows], float)
+    blks = blks[np.isfinite(blks)]
+    summary["block_p10"], summary["block_p50"], summary["block_p90"] = [float(np.percentile(blks, q)) for q in (10, 50, 90)] if len(blks) else (np.nan, np.nan, np.nan)
+    summary["block_n"] = len(blks)
     summary["cll_sampled"], summary["fall_sampled"] = max(r["cll_sampled"] for r in rows), max(r["fall_sampled"] for r in rows)
     summary["ms_per_frame"] = 1000 * cost / len(rows)
     log = Path("G:/state-aware/director") / f"{source['title']}_{start}_{order.replace('>', '_')}.jsonl"
