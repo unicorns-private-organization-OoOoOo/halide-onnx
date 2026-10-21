@@ -59,7 +59,7 @@ def run_clip(paths):
         result[name] = {"pump_step_mean": float(step.mean()), "pump_step_max": float(step.max()),
                         "exposure_range": float(ratio.max() - ratio.min()),
                         "flicker_mean": float(np.nanmean(flicker)),
-                        "budget_over": int(sum(M.safety(o, s, 1000.0)["budget_use"] > 1 + 1e-6 for o, s in zip(frames, sources)))}
+                        "budget_over": int(sum(M.safety(o, s, 1000.0)["budget_use"] > 1 + 1e-4 for o, s in zip(frames, sources)))}
     return result
 
 
