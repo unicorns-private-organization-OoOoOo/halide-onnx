@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import subprocess
+import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -29,8 +30,19 @@ METRICS = ("halo_overshoot_p99", "flat_step_p99", "contour_ref_s1", "contour_ref
 TARGETS = (1.2, 1.3, 1.4)
 
 
+def retried(fn, attempts=5, wait=20.0):
+    """G: is a USB drive that has dropped off the bus under load; give it time to return."""
+    for attempt in range(attempts):
+        try:
+            return fn()
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            if attempt == attempts - 1:
+                raise
+            time.sleep(wait)
+
+
 def write(x, path):
-    x.transpose(2, 0, 1).astype(np.float32).tofile(path)
+    retried(lambda: x.transpose(2, 0, 1).astype(np.float32).tofile(path))
 
 
 def native(path, h, w, order, gain, out, budget_from=None):
@@ -41,8 +53,11 @@ def native(path, h, w, order, gain, out, budget_from=None):
         command += ["--deband-floor", floor]
     if budget_from:
         command += ["--budget-from", str(budget_from)]
-    subprocess.run(command, check=True, capture_output=True)
-    return np.fromfile(out, np.float32).reshape(3, h, w).transpose(1, 2, 0).astype(np.float64)
+
+    def run():
+        subprocess.run(command, check=True, capture_output=True)
+        return np.fromfile(out, np.float32).reshape(3, h, w).transpose(1, 2, 0).astype(np.float64)
+    return retried(run)
 
 
 def frame(entry):
@@ -54,7 +69,7 @@ def frame(entry):
     code = S.code_step(entry["bit_depth"])
     base = native(source, h, w, "F", 1.0, out)
     rows = []
-    joints = {"J": None, "JD": "gauss", "JDg": "grain"}
+    joints = {"J": None, "JD": "gauss", "JDg": "grain", "JD4": "floor4"}
     for family, values in FAMILIES.items():
         name, _, suffix = family.partition("@")
         rule = J.Joint(x0, code, joints[name]) if name in joints else None

@@ -56,6 +56,8 @@ Export the controller to ONNX (Conv/Relu/Sigmoid) and compile it with this repo'
   - The joint rule failed its gates.
   - The frozen comparator was first `Dg>E>F`. After the deband-strength sweep it is **`D@4>E>F`** (`results-m4-deband-floor.md`).
   - The uncapped joint E rule improves drift and peaks at full reach.
+  - **JD4 (D@4 + joint E) is the analytic joint baseline the learned controller must beat** (`results-m4-jd4.md`).
+  - Controller plumbing runs on the GPU and matches the Python reference. Overhead is ≈3 ms (features 1.6 ms, network ≈1.3 ms), against a ≈0.6 ms target.
 - **M3 (done):**
   - Native CUDA chain at 8–13 ms per 1080p-width frame, with parity met.
   - Matched-detail sweep done: **E>F wins at equal detail** (`results-m3-sweep.md`); F>E is dropped to an ablation.

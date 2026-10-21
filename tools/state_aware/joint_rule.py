@@ -83,7 +83,10 @@ class Joint:
     def __init__(self, x0, code, deband_variant=None):
         self.x0, self.code = x0, code
         self.B = S.budget_limit(x0)
-        if deband_variant:
+        if deband_variant and deband_variant.startswith("floor"):
+            self.xd = S.deband(x0, code, floor=float(deband_variant[5:]))[0]
+            self.exclusion = np.ones(x0.shape[:2])
+        elif deband_variant:
             self.xd, alpha = deband(x0, code, deband_variant)
             self.exclusion = 1.0 - nd.maximum_filter((alpha > 1e-6).astype(float), 19)
         else:
