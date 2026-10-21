@@ -73,10 +73,10 @@ def observe_file(source, start, seconds, every, raw_frames, height, order, emult
                 rows.append(O.observe(ref, np.stack([R.PQ_NITS[r], R.PQ_NITS[g], R.PQ_NITS[b]], -1)))
             i += 1
     Path(out_path).unlink(missing_ok=True)
-    amps = np.array([r["shadow_noise_amp"] for r in rows], float)
-    amps = amps[np.isfinite(amps)]
-    med = float(np.median(amps)) if len(amps) else float("nan")
-    return med, len(amps), rows
+    eg = np.array([r["edge_gain"] for r in rows], float)
+    eg = eg[np.isfinite(eg)]
+    med = float(np.median(eg)) if len(eg) else float("nan")
+    return med, len(eg), rows
 
 
 def direct(source, start, seconds=4.0, every=8, order="D>J>F"):
@@ -90,7 +90,7 @@ def direct(source, start, seconds=4.0, every=8, order="D>J>F"):
     for probe in range(5):
         med, n, rows = observe_file(source, start, seconds, every, raw_frames, height, order, mult)
         trace.append((mult, med, n))
-        print(f"probe {probe}: emult={mult:.3f} amp={med:.4f} n={n}", flush=True)
+        print(f"probe {probe}: emult={mult:.3f} edge={med:.4f} n={n}", flush=True)
         if best is None or (np.isfinite(med) and med < best[1]):
             best = (mult, med, rows)
         if not np.isfinite(med) or med <= 1.15 or probe == 4:

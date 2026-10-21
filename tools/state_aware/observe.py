@@ -23,6 +23,7 @@ Y2020 = np.array([0.2627002, 0.6779981, 0.0593017])
 Y2020F = Y2020.astype(np.float32)
 TO_709F = TO_709.astype(np.float32)
 TO_P3F = TO_P3.astype(np.float32)
+M709_2020F = M709_2020.astype(np.float32)
 
 
 def pq_encode(nits):
@@ -83,6 +84,14 @@ def observe(ref_nits, out_nits):
     n_ref, n_out = shadow_noise(ref_code, shadow), shadow_noise(out_code, shadow)
     area = float(shadow.mean())
     amp = n_out / max(n_ref, 0.4) if n_ref > 0 and area >= 0.01 else np.nan
+    rng = nd.maximum_filter(ref_code, 5) - nd.minimum_filter(ref_code, 5)
+    edge, flatm = (dark & (rng >= 12)), (dark & (rng < 12))
+    hr = lambda c: c - nd.gaussian_filter(c, 0.5)
+    def gain(m):
+        if m.sum() < 500:
+            return np.nan
+        return float(np.sqrt(np.mean(hr(out_code)[m] ** 2)) / max(float(np.sqrt(np.mean(hr(ref_code)[m] ** 2))), 0.4))
+    e_gain, f_gain = gain(edge), gain(flatm)
     b_ref = blockiness(ref_code, dark) if dark.mean() >= 0.01 else np.nan
     b_out = blockiness(out_code, dark) if dark.mean() >= 0.01 else np.nan
     blk = b_out / b_ref if np.isfinite(b_ref) and np.isfinite(b_out) and b_ref > 1e-6 else np.nan
@@ -92,7 +101,8 @@ def observe(ref_nits, out_nits):
             "outside_709": float(out709.mean()), "outside_p3": float(outp3.mean()),
             "shadow_area": area, "shadow_noise_ref": n_ref, "shadow_noise_out": n_out,
             "shadow_noise_amp": amp, "dark_area": float(dark.mean()),
-            "block_ref": b_ref, "block_out": b_out, "block_amp": blk}
+            "block_ref": b_ref, "block_out": b_out, "block_amp": blk,
+            "edge_gain": e_gain, "flat_gain": f_gain}
 
 
 def run(source, start, order, seconds, every):

@@ -10,6 +10,8 @@ class SaFormation : public Generator<SaFormation> {
 public:
     Input<Buffer<float, 3>> input{"input"};
     Input<Buffer<float, 1>> budget{"budget"};
+    Input<float> look{"look", 1.25f};
+    Input<float> amp_max{"amp_max", 700.0f};
     Output<Buffer<float, 3>> output{"output"};
 
     void generate() {
@@ -51,7 +53,7 @@ public:
         const Expr meanY5 = frameMoments_()[1] / max(count, 1.0f);
         const Expr limit = budget(0);
         const Expr candidateA = (limit - kW * meanY) / select(meanY5 > 0.0f, meanY5, 1.0f);
-        const Expr amplitude = select(meanY5 > 0.0f, min(kN - kW, max(0.0f, candidateA)), kN - kW);
+        const Expr amplitude = select(meanY5 > 0.0f, min(amp_max - kW, max(0.0f, candidateA)), amp_max - kW);
 
         const float u1 = 0.9199004885904384f;
         const float u2 = 0.3921518724819161f;
@@ -147,9 +149,9 @@ public:
         const Expr direc = primFrom(0.42f, 0.46f, invRecRise, dsc) - primFrom(0.52f, 0.60f, invRecFall, dsc);
         const Expr dnet = didip - 2.0f * direc;
         const Expr deficit = 0.25f * dskin * max(dnet, 0.0f);
-        const Expr rdip = select(ds > 1e-4f, clamp(1.25f - deficit / max(ds, 1e-4f), 1.0f, 1.25f), 1.25f);
-        const Expr deficitPx = (1.25f - rdip) * (kLook - 1.0f) * 4.0f;
-        rpxf_(x_, y_) = clamp(kLook - deficitPx, 1.0f, kLook);
+        const Expr rdip = select(ds > 1e-4f, clamp(look - deficit / max(ds, 1e-4f), 1.0f, look), look);
+        const Expr deficitPx = (look - rdip) * (look - 1.0f) * 4.0f;
+        rpxf_(x_, y_) = clamp(look - deficitPx, 1.0f, look);
 
         const Expr y0 = yy;
         const Expr zr = zr0;
@@ -248,9 +250,7 @@ public:
 
 private:
     static constexpr float kW = 203.0f;
-    static constexpr float kN = 700.0f;
     static constexpr float kP = 1000.0f;
-    static constexpr float kLook = 1.25f;
     static constexpr int kRowsPerPartial = 2;
     static constexpr int kLaneCount = 128;
     static constexpr int kTermsPerLane = 256;

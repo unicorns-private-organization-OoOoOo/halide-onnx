@@ -310,7 +310,7 @@ int main(int argc, char **argv) {
             } else if (s == "J") {
                 e += Timed([&] { return sa_detail_jd4(*current, budgetSource, a.gain, 3.5f, *next); }, *next);
             } else {
-                f += Timed([&] { return sa_formation(*current, budget, *next); }, *next);
+                f += Timed([&] { return sa_formation(*current, budget, 1.25f, 700.0f, *next); }, *next);
                 formed = true;
             }
             current = next;

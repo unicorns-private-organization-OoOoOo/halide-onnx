@@ -21,10 +21,11 @@ using Planes = Halide::Runtime::Buffer<uint16_t, 3>;
 
 int main(int argc, char **argv) {
     if (argc < 4) {
-        std::fprintf(stderr, "usage: state_aware_stream WIDTH HEIGHT ORDER [GAIN] [DEBAND_FLOOR] [E_MULT]\n"
+        std::fprintf(stderr, "usage: state_aware_stream WIDTH HEIGHT ORDER [GAIN] [DEBAND_FLOOR] [E_MULT] [LOOK] [AMP_MAX]\n"
                              "stdin: gbrp16le full-range BT.709 R'G'B' frames; stdout: gbrp16le PQ BT.2020 (10-bit << 6)\n"
                              "ORDER: stages D, E, J, F separated by '>', e.g. F or D>J>F\n"
-                             "E_MULT: excess-gain multiplier in [0,1], scales (gain-1); 1 = unchanged\n");
+                             "E_MULT: excess-gain multiplier in [0,1], scales (gain-1); 1 = unchanged\n"
+                             "LOOK/AMP_MAX: formation look and amplitude ceiling; defaults 1.25/700\n");
         return 2;
     }
     const int W = std::stoi(argv[1]), H = std::stoi(argv[2]);
@@ -33,6 +34,8 @@ int main(int argc, char **argv) {
     const float floor = argc > 5 ? std::stof(argv[5]) : 4.0f;
     const float emult = argc > 6 ? std::stof(argv[6]) : 1.0f;
     const float egain = 1.0f + (gain - 1.0f) * emult;
+    const float look = argc > 7 ? std::stof(argv[7]) : 1.25f;
+    const float amp_max = argc > 8 ? std::stof(argv[8]) : 700.0f;
     std::vector<std::string> stages;
     for (size_t start = 0; start <= order.size();) {
         size_t end = order.find('>', start);
@@ -63,7 +66,7 @@ int main(int argc, char **argv) {
             else if (s == "E") status = status ? status : sa_detail_pre(*current, gain, Halide::Runtime::Buffer<float, 2>(1, 1), *next);
             else if (s == "J") status = status ? status : sa_detail_jd4(*current, x0, egain, 3.5f, *next);
             else if (s == "F") {
-                status = status ? status : sa_formation(*current, budget, *next);
+                status = status ? status : sa_formation(*current, budget, look, amp_max, *next);
                 formed = true;
             } else {
                 std::fprintf(stderr, "unknown stage %s\n", s.c_str());
