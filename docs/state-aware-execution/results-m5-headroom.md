@@ -45,3 +45,5 @@ The rule is w = 1 − α·smoothstep(lo, hi, |Sobel v|/8), so the narrow basis t
 - Drift, contour and orthogonal energy are slightly better on average.
 - On a few frames detail cannot be matched to 0.002 (max error 0.017–0.033), because strength rescaling saturates against the cap.
 - **Conclusion:** the oracle's useful mixing is not a function of edge magnitude alone. The remaining ~6 % is where a learned full-resolution mixture predictor could earn its keep. That would be a CNN on local full-resolution features (v, |∇v|, both residuals, ramps), predicting w at full or half resolution.
+
+**Re-gated to |detail error| ≤ 0.002:** 21 of 22 frames match under every rule; the same single frame fails each time, with detail 0.010–0.033 low. On the 21 matched frames the best rule (α 1.0, 4–12) gives a median of −1.4 %, improving 17 of 21. The conclusion is unchanged.
