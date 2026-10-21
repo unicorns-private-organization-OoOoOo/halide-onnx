@@ -62,10 +62,16 @@ def run_clip(paths):
         absolute = np.abs(np.diff(means - base_mean))
         flicker = [M.temporal_flicker(sources[t:t + 2], frames[t:t + 2], outputs["F"][t:t + 2])["flicker_mean"]
                    for t in range(0, len(frames) - 1, 4)]
+        zeros = [np.zeros_like(frames[0])] * 2
+        absolute_flicker = [M.temporal_flicker(sources[t:t + 2], frames[t:t + 2], zeros)["flicker_mean"]
+                            for t in range(0, len(frames) - 1, 4)]
         result[name] = {"pump_step_mean": float(step.mean()), "pump_step_max": float(step.max()),
                         "exposure_range": float(ratio[lit].max() - ratio[lit].min()) if lit.any() else 0.0,
                         "abs_step_max_nits": float(absolute.max()), "dark_frames": int((~lit).sum()),
                         "flicker_mean": float(np.nanmean(flicker)),
+                        "output_flicker": float(np.nanmean(absolute_flicker)),
+                        "output_flicker_F": float(np.nanmean([M.temporal_flicker(sources[t:t + 2], outputs["F"][t:t + 2], zeros)["flicker_mean"]
+                                                              for t in range(0, len(frames) - 1, 4)])),
                         "budget_over": int(sum(M.safety(o, s, 1000.0)["budget_use"] > 1 + 1e-4 for o, s in zip(frames, sources)))}
     return result
 
@@ -92,12 +98,13 @@ def main():
                 sink.write(json.dumps(row) + "\n")
             print(source["title"], index, {k: round(v["pump_step_max"], 5) for k, v in result.items()}, flush=True)
     lines = ["# Consecutive-frame check (validation, 48-frame clips)", "",
-             "| chain | pump step mean | pump step max | exposure range (log) | flicker mean (PQ codes) | over-budget frames |",
-             "|---|---|---|---|---|---|"]
+             "| chain | pump step mean | pump step max | exposure range (log) | residual flicker vs F | output flicker | F output flicker | over-budget frames |",
+             "|---|---|---|---|---|---|---|---|"]
     for name in ("E>F", "D@4>E>F", "JD4"):
         values = [r[name] for r in rows]
         lines.append(f"| {name} | {np.mean([v['pump_step_mean'] for v in values]):.2e} | {np.max([v['pump_step_max'] for v in values]):.2e} | "
                      f"{np.max([v['exposure_range'] for v in values]):.2e} | {np.mean([v['flicker_mean'] for v in values]):.3f} | "
+                     f"{np.mean([v['output_flicker'] for v in values]):.3f} | {np.mean([v['output_flicker_F'] for v in values]):.3f} | "
                      f"{sum(v['budget_over'] for v in values)} |")
     lines.append(f"\n{len(rows)} clips × {LENGTH} frames.")
     text = "\n".join(lines) + "\n"
