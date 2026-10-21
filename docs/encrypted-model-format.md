@@ -17,7 +17,11 @@ AOT compilation already turns the ONNX graph into native code. What still ships 
 Crypto comes from FFmpeg's libavutil (`av_aes_ctr_*`, `av_hmac_*`), so Halide and FFmpeg remain the only native dependencies.
 
 ## Key derivation
-`file_key = HMAC-SHA-256(master_key, "hxm" || key_id || model_fingerprint)`, split into an encryption key and a MAC key.
+Two domain-separated 32-byte keys, from one context `ctx = key_id || model_fingerprint`:
+- `enc_key = HMAC-SHA-256(master_key, "hxm-enc" || ctx)`, the AES-256-CTR key;
+- `mac_key = HMAC-SHA-256(master_key, "hxm-mac" || ctx)`, the HMAC-SHA-256 tag key.
+
+"File key" below means this pair.
 - **The fingerprint binds weights to their compiled code:** a `.hxm` only loads in the binary compiled from the same ONNX.
 - **Load:** verify the tag first, decrypt straight into the session's weight buffer, then wipe the keys and the plaintext staging.
 - **Failure modes:** a wrong file, a wrong binary, tampering or a wrong key all give the same clean load error. Never partial weights.
