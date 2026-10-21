@@ -41,31 +41,105 @@ def decode_command(source, start, seconds, frames=None):
     return command + ["-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"], height
 
 
+PQ_NITS = S.pq_decode(np.arange(1024) / 1023.0)
+MASTERING = {"primaries": ((0.708, 0.292), (0.170, 0.797), (0.131, 0.046)), "white": (0.3127, 0.3290),
+             "max_nits": 1000.0, "min_nits": 0.0001}
+
+
 def encode_command(height, fps, path):
+    """Raw Annex-B HEVC. The VUI is rewritten by hevc_metadata (primaries 9, transfer 16, matrix 9, limited range):
+    NVENC on its own wrote transfer 1 (BT.709) into the bitstream, so players treated the stream as SDR."""
     return [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gbrp16le",
             "-s", f"{WIDTH}x{height}", "-r", fps, "-color_range", "pc", "-i", "pipe:0",
             "-vf", "scale=out_color_matrix=bt2020nc:in_range=pc:out_range=tv,format=p010le",
-            "-c:v", "hevc_nvenc", "-profile:v", "main10", "-preset", "p7", "-rc", "vbr", "-cq", "16", "-b:v", "0",
+            "-c:v", "hevc_nvenc", "-profile:v", "main10", "-preset", "p7", "-bf", "0", "-rc", "vbr", "-cq", "16", "-b:v", "0",
             "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-color_range", "tv",
-            str(path)]
+            "-bsf:v", "hevc_metadata=colour_primaries=9:transfer_characteristics=16:matrix_coefficients=9:video_full_range_flag=0",
+            "-f", "hevc", str(path)]
+
+
+def sei_nal(payload_type, payload):
+    body = bytearray()
+    for value in (payload_type, len(payload)):
+        while value >= 255:
+            body.append(0xFF)
+            value -= 255
+        body.append(value)
+    body += payload + b"\x80"
+    escaped, zeros = bytearray(), 0
+    for byte in body:
+        if zeros >= 2 and byte <= 3:
+            escaped.append(3)
+            zeros = 0
+        escaped.append(byte)
+        zeros = zeros + 1 if byte == 0 else 0
+    return b"\x00\x00\x00\x01\x4e\x01" + bytes(escaped)
+
+
+def hdr10_sei(max_cll, max_fall):
+    """Mastering display colour volume (SEI 137, G/B/R then white, 0.00002 units; luminance in 0.0001 nit) and
+    content light level (SEI 144), as in fpl::internal::video::build_hdr10_sei_nal_units."""
+    (rx, ry), (gx, gy), (bx, by) = MASTERING["primaries"]
+    wx, wy = MASTERING["white"]
+    q = lambda v: int(round(v * 50000))
+    mastering = b"".join(q(v).to_bytes(2, "big") for v in (gx, gy, bx, by, rx, ry, wx, wy))
+    mastering += int(round(MASTERING["max_nits"] * 10000)).to_bytes(4, "big")
+    mastering += int(round(MASTERING["min_nits"] * 10000)).to_bytes(4, "big")
+    light = int(max_cll).to_bytes(2, "big") + int(max_fall).to_bytes(2, "big")
+    return sei_nal(137, mastering) + sei_nal(144, light)
+
+
+def insert_sei(stream, sei):
+    """Insert the SEI NALs before the first slice of every IRAP access unit (NAL types 16-21)."""
+    starts = [i for i in range(len(stream) - 3) if stream[i:i + 3] == b"\x00\x00\x01"]
+    out, previous = bytearray(), 0
+    for i in starts:
+        header = i + 3
+        nal_type = (stream[header] >> 1) & 0x3F
+        first_slice = header + 2 < len(stream) and stream[header + 2] & 0x80
+        if 16 <= nal_type <= 21 and first_slice:
+            begin = i - 1 if i > 0 and stream[i - 1] == 0 else i
+            out += stream[previous:begin] + sei
+            previous = begin
+    out += stream[previous:]
+    return bytes(out)
 
 
 def render(source, start, order, path):
     decode, height = decode_command(source, start, SECONDS)
-    fps = str(source.get("r_frame_rate") or source.get("fps") or "24000/1001")
+    fps = f"{source.get('fps', 24000 / 1001):.6f}"
+    raw_hevc = path.with_suffix(".hevc")
     p1 = subprocess.Popen(decode, stdout=subprocess.PIPE)
     p2 = subprocess.Popen([STREAM, str(WIDTH), str(height), order, "1.6", "4"], stdin=p1.stdout, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE)
     p1.stdout.close()
-    p3 = subprocess.Popen(encode_command(height, fps, path), stdin=p2.stdout)
-    p2.stdout.close()
+    p3 = subprocess.Popen(encode_command(height, fps, raw_hevc), stdin=subprocess.PIPE)
+    frame_bytes = WIDTH * height * 3 * 2
+    max_cll, max_fall = 0.0, 0.0
+    while True:
+        frame = p2.stdout.read(frame_bytes)
+        if len(frame) != frame_bytes:
+            break
+        codes = np.frombuffer(frame, "<u2").reshape(3, height, WIDTH) >> 6
+        brightest = PQ_NITS[codes.max(axis=0)]
+        max_cll = max(max_cll, float(brightest.max()))
+        max_fall = max(max_fall, float(brightest.mean()))
+        p3.stdin.write(frame)
+    p3.stdin.close()
     p3.wait()
     err = p2.stderr.read().decode(errors="replace").strip().splitlines()
     p2.wait()
     p1.wait()
     if p1.returncode or p2.returncode or p3.returncode:
         raise RuntimeError(f"{path}: decode {p1.returncode} stream {p2.returncode} encode {p3.returncode}: {err[-3:]}")
-    return err[-1] if err else ""
+    cll, fall = int(np.ceil(max_cll)), int(np.ceil(max_fall))
+    raw_hevc.write_bytes(insert_sei(raw_hevc.read_bytes(), hdr10_sei(cll, fall)))
+    rate = "24000/1001" if abs(float(fps) - 24000 / 1001) < 1e-3 else f"{round(float(fps))}/1"
+    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-r", rate, "-i", str(raw_hevc), "-c", "copy",
+                    "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
+                    "-color_range", "tv", str(path)], check=True)
+    raw_hevc.unlink(missing_ok=True)
+    return f"{err[-1] if err else ''}; MaxCLL {cll} MaxFALL {fall}"
 
 
 def check(source, start):
