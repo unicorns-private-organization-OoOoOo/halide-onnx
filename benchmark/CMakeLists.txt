@@ -13,7 +13,7 @@ if(BENCHMARK_DEPTH GREATER_EQUAL 3)
 endif()
 
 if(BENCHMARK_DEPTH GREATER_EQUAL 4)
-    halide_onnx_add_model(NAME yunet_profile MODEL "${model}" PROFILE)
+    halide_onnx_add_model(NAME yunet_profile MODEL "${model}" PROFILE ENCRYPT)
     target_link_libraries(halide_onnx_benchmark PRIVATE yunet_profile_cpu_model yunet_profile_cuda_model)
     target_compile_definitions(halide_onnx_benchmark PRIVATE
         "HALIDE_ONNX_PROFILE_LABELS_CPU=L\"${CMAKE_BINARY_DIR}/generated/yunet_profile/cpu/yunet_profile_cpu.funcs.tsv\""

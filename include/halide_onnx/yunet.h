@@ -35,7 +35,8 @@ struct Annotated {
 
 class YunetDetector {
 public:
-    YunetDetector(const CompiledModel& model, const std::filesystem::path& weights, DetectorOptions options = {});
+    YunetDetector(const CompiledModel& model, const std::filesystem::path& weights, DetectorOptions options = {},
+                  const ModelKeys& keys = embedded_keys());
     std::vector<Detection> detect(BgrView image);
     Annotated annotate(const AVFrame& frame);
     void close();

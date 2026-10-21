@@ -21,11 +21,11 @@ function(halide_onnx_add_runtime)
 endfunction()
 
 function(halide_onnx_add_model)
-    cmake_parse_arguments(PARSE_ARGV 0 model "PROFILE" "NAME;MODEL" "")
+    cmake_parse_arguments(PARSE_ARGV 0 model "PROFILE;ENCRYPT" "NAME;MODEL" "")
     if(DEFINED model_UNPARSED_ARGUMENTS OR DEFINED model_KEYWORDS_MISSING_VALUES
        OR NOT DEFINED model_NAME OR "${model_NAME}" STREQUAL ""
        OR NOT DEFINED model_MODEL OR "${model_MODEL}" STREQUAL "")
-        message(FATAL_ERROR "halide_onnx_add_model requires NAME <identifier> MODEL <path> [PROFILE].")
+        message(FATAL_ERROR "halide_onnx_add_model requires NAME <identifier> MODEL <path> [PROFILE] [ENCRYPT].")
     endif()
     if(NOT model_NAME MATCHES "^[A-Za-z][A-Za-z0-9_]*$" OR model_NAME MATCHES "__")
         message(FATAL_ERROR "Invalid model identifier '${model_NAME}'.")
@@ -48,11 +48,16 @@ function(halide_onnx_add_model)
         set(stem "${model_NAME}_${backend}")
         set(directory "${CMAKE_BINARY_DIR}/generated/${model_NAME}/${backend}")
         set(stamp "${directory}/.complete")
-        set(artifacts "${directory}/${stem}.lib" "${directory}/${stem}.h"
-            "${directory}/${stem}.weights.bin" "${directory}/${stem}.model.h"
-            "${directory}/${stem}.model.cpp")
+        set(weights "${stem}.weights.bin")
         set(arguments --model "${model_path}" --name "${model_NAME}"
             --backend "${backend}" --output-dir "${directory}")
+        if(model_ENCRYPT)
+            set(weights "${stem}.hxm")
+            list(APPEND arguments --encrypt)
+        endif()
+        set(artifacts "${directory}/${stem}.lib" "${directory}/${stem}.h"
+            "${directory}/${weights}" "${directory}/${stem}.model.h"
+            "${directory}/${stem}.model.cpp")
         set(dependencies "${model_path}" halide_onnx_aot halide_onnx_bounded_run
             halide_onnx_generate_runtime "${CMAKE_CURRENT_FUNCTION_LIST_FILE}")
         if(backend STREQUAL "cuda")
@@ -67,12 +72,12 @@ function(halide_onnx_add_model)
         endif()
         add_custom_command(
             OUTPUT "${stamp}"
-            BYPRODUCTS ${artifacts} "${CMAKE_BINARY_DIR}/bin/${stem}.weights.bin"
+            BYPRODUCTS ${artifacts} "${CMAKE_BINARY_DIR}/bin/${weights}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${directory}" "${CMAKE_BINARY_DIR}/bin"
             COMMAND "$<TARGET_FILE:halide_onnx_bounded_run>" --
                 "$<TARGET_FILE:halide_onnx_aot>" ${arguments}
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${directory}/${stem}.weights.bin" "${CMAKE_BINARY_DIR}/bin/${stem}.weights.bin"
+                "${directory}/${weights}" "${CMAKE_BINARY_DIR}/bin/${weights}"
             DEPENDS ${dependencies}
             JOB_POOL halide_onnx_heavy
             VERBATIM)

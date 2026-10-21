@@ -232,8 +232,9 @@ void draw_boxes(BgrImage& image, std::span<const Detection> detections) {
     }
 }
 
-YunetDetector::YunetDetector(const CompiledModel& model, const std::filesystem::path& weights, DetectorOptions options)
-    : model_(model), options_(options), session_(model, weights)
+YunetDetector::YunetDetector(const CompiledModel& model, const std::filesystem::path& weights, DetectorOptions options,
+                             const ModelKeys& keys)
+    : model_(model), options_(options), session_(model, weights, keys)
 {
     if (model.inputs.size() != 1) {
         throw std::invalid_argument(std::string(model.name) + ": YuNet descriptor must declare exactly one input");
