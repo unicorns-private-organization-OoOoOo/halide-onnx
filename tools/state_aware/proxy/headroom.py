@@ -72,8 +72,12 @@ def main():
     table = json.loads((RUN / "calibration.json").read_text())
     index = [i for i in json.loads((CACHE_DIR / "index_train.json").read_text()) if target in table[i["name"]]]
     picked = [index[i] for i in np.linspace(0, len(index) - 1, frames).astype(int)]
-    rows = []
-    for item in picked:
+    out = RUN.parent / "headroom"
+    out.mkdir(parents=True, exist_ok=True)
+    records = out / f"records_{target}.jsonl"
+    rows = [json.loads(line) for line in records.read_text().splitlines() if line.strip()] if records.exists() else []
+    done = {r["name"] for r in rows}
+    for item in [i for i in picked if i["name"] not in done]:
         cache = load(T.read(item["name"]))
         base1, ramp1 = narrow_basis(cache)
         strength = table[item["name"]][target]["strength"]
@@ -106,10 +110,10 @@ def main():
         row = {"name": item["name"], "title": item["title"], **{f"jd4_{k}": float(v) for k, v in ref.items()},
                **{f"mix_{k}": float(v) for k, v in final.items()}, "w_mean": float(torch.sigmoid(z_best).mean())}
         rows.append(row)
+        with open(records, "a") as sink:
+            sink.write(json.dumps(row) + "\n")
         print(item["name"], {k: round(row[f"mix_{k}"] - row[f"jd4_{k}"], 4) for k in ("d", "p99", "cvar", "drift", "contour", "o")},
               "rel p99 %.1f%%" % (100 * (row["mix_p99"] / max(row["jd4_p99"], 1e-9) - 1)), "w_mean %.3f" % row["w_mean"], flush=True)
-    out = RUN.parent / "headroom"
-    out.mkdir(parents=True, exist_ok=True)
     (out / f"records_{target}.json").write_text(json.dumps(rows, indent=1))
     rel = [r["mix_p99"] / r["jd4_p99"] - 1 for r in rows if r["jd4_p99"] > 0]
     print(f"median halo p99 change {100 * np.median(rel):.1f}%  mean {100 * np.mean(rel):.1f}%  over {len(rel)} frames")
