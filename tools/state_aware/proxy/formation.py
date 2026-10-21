@@ -95,7 +95,7 @@ def _bilin(M, a, b):
 def _cos_skin(p1, p2, dtype, device):
     u0, u1 = 0.9199004885904384, 0.3921518724819161
     num = p1 * u0 + p2 * u1
-    den = torch.clamp(torch.hypot(p1, p2), min=1e-8)
+    den = torch.sqrt(p1 * p1 + p2 * p2 + 1e-16)
     return num / den
 
 
@@ -136,7 +136,7 @@ def formation(x, A, W=W_DEF, P=P_DEF):
     p1 = (w * z * b1).sum(-1)
     p2 = (w * z * b2).sum(-1)
     g1, g2 = _box3(p1), _box3(p2)
-    s = torch.hypot(g1, g2)
+    s = torch.sqrt(g1 * g1 + g2 * g2 + 1e-16)
     cos_t = _cos_skin(g1, g2, dtype, device)
     sector = _ss(0.996, 0.999, cos_t)
     luma = 1.0 - _ss(0.09, 0.12, y)

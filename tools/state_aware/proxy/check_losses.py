@@ -9,7 +9,7 @@ import torch
 import joint_rule as J
 import metrics as M
 import stages as S
-from proxy.cache import build_cache
+from proxy.cache import build_cache, load
 from proxy.losses import contour_s1_smooth, detail_do, drift, halo_cvar
 from proxy.render import luminance, render, to_device
 
@@ -18,18 +18,18 @@ entries = [e for e in json.load(open("G:/state-aware/frames-v2/manifest.json")) 
 for e in [entries[i] for i in np.linspace(0, len(entries) - 1, count).astype(int)]:
     x0 = S.load_frame(e["path"])
     code = S.code_step(e["bit_depth"])
-    cache = to_device(build_cache(x0, code, f"{e['title']}_{e['scene']}_{e['frame']}"))
+    cache = load(build_cache(x0, code, "check", save=False))
     xe, _ = J.Joint(x0, code, "floor4").run(1.6, g_max=3.5)
     B = S.budget_limit(x0)
     reference = S.budget_project(S.formation(xe, A=S.budget_amplitude(xe, B))[0], B)[0]
-    base = cache["F_nits"].double().cpu().numpy()
+    base = S.budget_project(S.formation(x0, A=S.budget_amplitude(x0, B))[0], B)[0]
     ref = M.frame_metrics(x0, reference, base, code)
     with torch.no_grad():
         out = render(cache, 1.6)
         q_f = cache["q_f"]
         d, o = detail_do(out["q"], q_f, cache["texture"])
         proxy = {"detail_gain_s2": float(d), "detail_orthogonal_s2": float(o),
-                 "drift_lowpass_mad_nits": float(drift(out["y"], luminance(cache["F_nits"]))),
+                 "drift_lowpass_mad_nits": float(drift(out["y"], cache["y_f"])),
                  "halo_cvar": float(halo_cvar(out["q"], cache["env_max"], cache["env_min"], cache["halo_zone"])),
                  "contour_s1_smooth": float(contour_s1_smooth(out["q"], cache["ref_spread_h"], cache["ref_spread_w"], cache["flat"]))}
     diff = np.abs(M.pq_codes(out["nits"].double().cpu().numpy()) - M.pq_codes(reference))
