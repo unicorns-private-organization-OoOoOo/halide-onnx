@@ -88,7 +88,7 @@ def evaluate(model, index, table, oracle=None):
         rows.append({"name": name, "title": item["title"], "d_err": float(got["d"] - ref["d"]),
                      "rel_p99": float(got["p99"]) / max(float(ref["p99"]), 1e-9) - 1,
                      **{f"d_{k}": float(got[k] - ref[k]) for k in ("cvar", "drift", "contour", "o")}, "w_mean": float(w.mean())})
-    good = [r for r in rows if abs(r["d_err"]) <= 0.002]
+    good = [r for r in rows if abs(r["d_err"]) <= 0.002 and np.isfinite(r["rel_p99"]) and np.isfinite(r["d_err"])]
     rel = [r["rel_p99"] for r in good]
     return rows, {"matched": len(good), "frames": len(rows), "median_rel_p99": float(np.median(rel)) if rel else float("nan"),
                   "improved": int(sum(x < 0 for x in rel)),

@@ -18,8 +18,6 @@ from proxy.detail import GAMMA, WGT, jd4_excess, ray_scale
 from proxy.formation import amplitude, formation, project
 from proxy.losses import contour_s1_smooth, detail_do, drift, halo_cvar, pq_encode_torch
 
-frames = int(sys.argv[1]) if len(sys.argv) > 1 else 10
-target = sys.argv[2] if len(sys.argv) > 2 else "1.3"
 STEPS = 200
 
 
@@ -68,6 +66,8 @@ def measure(cache, yo, q):
 
 
 def main():
+    frames = int(sys.argv[1]) if len(sys.argv) > 1 else 10
+    target = sys.argv[2] if len(sys.argv) > 2 else "1.3"
     RUN = T.RUN.parent / "pilot"
     table = json.loads((RUN / "calibration.json").read_text())
     index = [i for i in json.loads((CACHE_DIR / "index_train.json").read_text()) if target in table[i["name"]]]
