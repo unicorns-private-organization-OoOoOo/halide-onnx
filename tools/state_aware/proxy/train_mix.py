@@ -103,6 +103,8 @@ def main():
     model = Mixer().cuda()
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
     lam = {i["name"]: 0.0 for i in train_index}
+    log_strength = {i["name"]: torch.zeros((), device="cuda", requires_grad=True) for i in train_index}
+    nuisance = torch.optim.Adam(list(log_strength.values()), lr=0.005)
     refs = {}
     log = open(RUN / "log.jsonl", "a")
     _, summary = evaluate(model, val_index, table)
@@ -123,7 +125,7 @@ def main():
                     refs[name] = {k2: float(v) for k2, v in measure(cache, *render_mix(cache, strength, torch.ones_like(cache["y"]), base1, ramp1)).items()}
             ref = refs[name]
             w = model(features(cache, base1, ramp1))
-            got = measure(cache, *render_mix(cache, strength, w, base1, ramp1))
+            got = measure(cache, *render_mix(cache, strength * torch.exp(log_strength[name]), w, base1, ramp1))
             got = {k2: torch.nan_to_num(v, nan=0.0) if k2 != "d" else v for k2, v in got.items()}
             ref_safe = {k2: (0.0 if not np.isfinite(v) else v) for k2, v in ref.items()}
             base_loss, error = loss_terms(cache, ref_safe, got)
@@ -136,6 +138,10 @@ def main():
             if step % ACCUMULATE == 0:
                 optimiser.step()
                 optimiser.zero_grad()
+            nuisance.step()
+            nuisance.zero_grad()
+            with torch.no_grad():
+                log_strength[name].clamp_(-0.5, 0.5)
         rows, summary = evaluate(model, val_index, table)
         record = {"epoch": epoch, "seconds": time.time() - started, "train_detail_error": float(np.mean(errors)), "validation": summary}
         print(record, flush=True)
