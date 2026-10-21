@@ -1,0 +1,26 @@
+# M5 headroom test: two-basis E (JD4 residual + narrow residual)
+
+`tools/state_aware/proxy/headroom.py`. For each of 22 train stills (one per title, target detail 1.3), a full-resolution mixture map w between JD4's bilateral residual (space 8) and a narrow one (space 4) is optimised directly. This is a per-frame oracle, not a predictor, so the numbers are an upper bound on what a learned controller could get from this basis. Constraints:
+- Detail matched within ±0.002.
+- Drift, contour and orthogonal energy non-inferior to JD4 within 2 %.
+- 200 Adam steps; the best feasible iterate is kept.
+
+## Result (proxy metrics, Δ versus JD4 at matched detail)
+
+- **Halo p99 falls on all 22 frames: median −7.5 %.** The mean is −12.7 %, but excluding Ad Astra s58 it is ≈ −8.6 %; that frame's p99 goes to 0 from a small base and is an outlier.
+- Range: −1.1 % (Dune) to −24.7 % (Ahsoka). Absolute: −0.1 to −3.8 PQ codes; halo CVaR −0.1 to −4.8.
+- **No other metric gets worse:**
+  - Drift falls on all frames (up to −0.047 nits).
+  - Orthogonal energy falls on 20 of 22.
+  - Contour S1 falls or holds on all frames, with large drops on flat-heavy frames: Oak Street −61, Nocturne −32, Spider-Man −23.
+- The mixture stays close to JD4: mean w is 0.92–0.998, so the narrow basis is used locally, at edges.
+- Detail error is within ±0.002 on every frame.
+
+## Verdict
+- **Against the predeclared gate (≥ 10 % halo p99 reduction):** the median of 7.5 % falls short.
+- **Against the falsification question:** the improvement is consistent (22 of 22, Pareto on every metric). This basis family has real but moderate headroom, which is unlike the coarse multiplier in the M5 pilot.
+- A learned predictor will recover only part of this oracle gain.
+
+## Next
+- Decide whether a ≈ 5–8 % halo reduction with no costs justifies training a full-resolution mixture predictor. It needs local edge features at full resolution, not the 120×68 grid.
+- Alternatively, test an analytic edge guard first, e.g. w from local gradient magnitude. If a simple rule captures most of the oracle gain, learning is not needed.
