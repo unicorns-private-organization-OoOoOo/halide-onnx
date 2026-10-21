@@ -105,7 +105,7 @@ def insert_sei(stream, sei):
     return bytes(out)
 
 
-def render(source, start, order, path):
+def render(source, start, order, path, light=None):
     decode, height = decode_command(source, start, SECONDS)
     fps = f"{source.get('fps', 24000 / 1001):.6f}"
     raw_hevc = path.with_suffix(".hevc")
@@ -132,7 +132,7 @@ def render(source, start, order, path):
     p1.wait()
     if p1.returncode or p2.returncode or p3.returncode:
         raise RuntimeError(f"{path}: decode {p1.returncode} stream {p2.returncode} encode {p3.returncode}: {err[-3:]}")
-    cll, fall = int(np.ceil(max_cll)), int(np.ceil(max_fall))
+    cll, fall = light or (int(np.ceil(max_cll)), int(np.ceil(max_fall)))
     raw_hevc.write_bytes(insert_sei(raw_hevc.read_bytes(), hdr10_sei(cll, fall)))
     rate = "24000/1001" if abs(float(fps) - 24000 / 1001) < 1e-3 else f"{round(float(fps))}/1"
     subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-r", rate, "-i", str(raw_hevc), "-c", "copy",
@@ -182,8 +182,15 @@ def main():
             labels = ["A", "B"]
             rng.shuffle(labels)
             assignment = dict(zip(VARIANTS, labels))
+            measured = {}
             for variant, order in VARIANTS.items():
-                print(clip, variant, render(source, start, order, OUT / f"{clip}_{assignment[variant]}.mkv"), flush=True)
+                result = render(source, start, order, OUT / f"{clip}_{assignment[variant]}.mkv")
+                measured[variant] = tuple(int(v) for v in result.split("MaxCLL ")[1].split(" MaxFALL "))
+                print(clip, variant, result, flush=True)
+            pair = (max(m[0] for m in measured.values()), max(m[1] for m in measured.values()))
+            for variant, order in VARIANTS.items():
+                if measured[variant] != pair:
+                    print(clip, variant, "re-tagged:", render(source, start, order, OUT / f"{clip}_{assignment[variant]}.mkv", pair), flush=True)
             key[clip] = assignment
             key_path.write_text(json.dumps(key, indent=1))
     (OUT / "README.txt").write_text(
