@@ -1,7 +1,9 @@
 """Director observer v0: measure the formed HDR output of a clip against its SDR reference (203 nit x source)."""
 import json
+import queue
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -50,42 +52,71 @@ def observe(ref_nits, out_nits):
     out709 = (w709 < tol).any(-1) & lit
     outp3 = (wp3 < tol).any(-1) & lit
     n_ref, n_out = shadow_noise(ref_code, shadow), shadow_noise(out_code, shadow)
-    return {"cll": float(out_nits.max()), "fall": float(out_nits.max(-1).mean()),
+    area = float(shadow.mean())
+    amp = n_out / max(n_ref, 0.4) if n_ref > 0 and area >= 0.01 else np.nan
+    return {"cll_sampled": float(out_nits.max()), "fall_sampled": float(out_nits.max(-1).mean()),
             "apl_ratio": float(y_out.mean() / max(y_ref.mean(), 0.5)),
             "above_600": float((y_out > 600).mean()),
             "outside_709": float(out709.mean()), "outside_p3": float(outp3.mean()),
-            "shadow_area": float(shadow.mean()), "shadow_noise_ref": n_ref, "shadow_noise_out": n_out,
-            "shadow_noise_amp": n_out / n_ref if n_ref > 0 else np.nan}
+            "shadow_area": area, "shadow_noise_ref": n_ref, "shadow_noise_out": n_out,
+            "shadow_noise_amp": amp}
 
 
 def run(source, start, order, seconds, every):
+    import tempfile
     decode, height = R.decode_command(source, start, seconds)
-    p1 = subprocess.Popen(decode, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    size = R.WIDTH * height * 6
+    with tempfile.NamedTemporaryFile(suffix=".raw", delete=False) as tmp:
+        subprocess.run(decode, stdout=tmp, stderr=subprocess.DEVNULL, check=True)
+        tmp_path = tmp.name
     p2 = subprocess.Popen([R.STREAM, str(R.WIDTH), str(height), order, "1.6", "4"], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    size, rows, cost = R.WIDTH * height * 6, [], 0.0
-    for i in range(10 ** 6):
-        raw = p1.stdout.read(size)
-        if len(raw) != size:
-            break
-        p2.stdin.write(raw)
-        p2.stdin.flush()
-        out = p2.stdout.read(size)
-        if i % every:
-            continue
-        t = time.perf_counter()
-        g, b, r = np.frombuffer(raw, "<u2").reshape(3, height, R.WIDTH).astype(np.float64) / S.SWSCALE_FULL_SCALE
-        ref = 203.0 * (np.stack([r, g, b], -1) ** 2.4) @ M709_2020.T
-        g, b, r = np.frombuffer(out, "<u2").reshape(3, height, R.WIDTH) >> 6
-        rows.append(observe(ref, np.stack([R.PQ_NITS[r], R.PQ_NITS[g], R.PQ_NITS[b]], -1)))
-        cost += time.perf_counter() - t
-    p2.stdin.close()
-    p1.wait(), p2.wait()
-    summary = {k: float(np.nanmedian([row[k] for row in rows])) for k in rows[0]}
-    summary["cll"], summary["fall"] = max(r["cll"] for r in rows), max(r["fall"] for r in rows)
-    summary["ms_per_frame"] = 1000 * cost / len(rows)
-    return summary
 
+    def feed():
+        with open(tmp_path, "rb") as f:
+            while chunk := f.read(1 << 20):
+                try:
+                    p2.stdin.write(chunk)
+                except BrokenPipeError:
+                    return
+        try:
+            p2.stdin.close()
+        except BrokenPipeError:
+            pass
+
+    feeder = threading.Thread(target=feed, daemon=True)
+    feeder.start()
+    rows, cost, i = [], 0.0, 0
+    with open(tmp_path, "rb") as f:
+        while True:
+            raw = f.read(size)
+            if len(raw) != size:
+                break
+            out = p2.stdout.read(size)
+            if len(out) != size:
+                break
+            if i % every == 0:
+                t = time.perf_counter()
+                g, b, r = np.frombuffer(raw, "<u2").reshape(3, height, R.WIDTH).astype(np.float64) / S.SWSCALE_FULL_SCALE
+                ref = 203.0 * (np.stack([r, g, b], -1) ** 2.4) @ M709_2020.T
+                g, b, r = np.frombuffer(out, "<u2").reshape(3, height, R.WIDTH) >> 6
+                rows.append(observe(ref, np.stack([R.PQ_NITS[r], R.PQ_NITS[g], R.PQ_NITS[b]], -1)))
+                cost += time.perf_counter() - t
+            i += 1
+    feeder.join()
+    p2.wait()
+    Path(tmp_path).unlink(missing_ok=True)
+    summary = {k: float(np.nanmedian([row[k] for row in rows])) for k in rows[0]}
+    amps = np.array([r["shadow_noise_amp"] for r in rows], float)
+    amps = amps[np.isfinite(amps)]
+    summary["amp_p10"], summary["amp_p50"], summary["amp_p90"] = [float(np.percentile(amps, q)) for q in (10, 50, 90)] if len(amps) else (np.nan, np.nan, np.nan)
+    summary["amp_n"] = len(amps)
+    summary["cll_sampled"], summary["fall_sampled"] = max(r["cll_sampled"] for r in rows), max(r["fall_sampled"] for r in rows)
+    summary["ms_per_frame"] = 1000 * cost / len(rows)
+    log = Path("G:/state-aware/director") / f"{source['title']}_{start}_{order.replace('>', '_')}.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("\n".join(json.dumps({k: round(float(v), 4) for k, v in r.items()}) for r in rows) + "\n")
+    return summary
 
 def main():
     inventory = json.loads(Path("G:/state-aware/inventory-v2.json").read_text())

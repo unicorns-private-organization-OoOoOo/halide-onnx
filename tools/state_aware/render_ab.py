@@ -17,9 +17,10 @@ import numpy as np
 import joint_sweep as JS
 import stages as S
 
+import os
 BIN = Path("C:/converter-project/halide-onnx-lib/cmake-build-release/_deps/ffmpegsdk-src/bin")
 FFMPEG = str(BIN / "ffmpeg.exe")
-STREAM = "C:/converter-project/halide-onnx-lib/cmake-build-release/bin/state_aware_stream.exe"
+STREAM = os.environ.get("SA_STREAM", "C:/converter-project/halide-onnx-lib/cmake-build-release/bin/state_aware_stream.exe")
 OUT = Path("G:/state-aware/ab")
 SECONDS = 10.0
 WIDTH = 1920
