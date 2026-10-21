@@ -19,4 +19,5 @@ Mean |w − 1| on edges: 0.050.
   - It came from a weaker drift penalty, which bought halo with drift.
   - It was also measured on a small set that had been watched during training.
   - With drift held non-inferior, the model is conservative (edge |w − 1| 0.05, against 0.10–0.21 before). It performs on par with the analytic edge rule (−1.4 %).
-- **Conclusion:** at strict non-inferiority the two-basis E is worth about 1.5 % halo, learned or analytic. Larger halo cuts trade against drift: in `mix_s`, about −8 % halo cost about +0.004 nits mean drift and up to +0.02 nits.
+- **Conclusion:** under strict drift non-inferiority, the two-basis E is worth about 1.5 % halo, learned or analytic.
+- **Not established:** whether more halo can be bought for a fixed amount of drift. `mix_s` differs from v2 in three ways at once: the drift hinge (5 vs 20), the evaluation set (13 monitored frames vs 60 fresh) and the targets. Its aggregate −8 % halo / +0.004 nits is therefore not an exchange rate. Measuring one needs a sweep over the drift hinge weight on this same report set, with paired title-clustered CIs.
