@@ -64,3 +64,7 @@ That is roughly 1,500–2,500× faster. Per-stage attribution: the first heavy k
   | **total** | **15.7** |
 
   The Python reference takes ≈ 10 s per frame for JD4's E.
+- **Budget-active branch** (`tools/state_aware/jd4_parity_budget.py`): the budget source is the frame × 0.85, which forces k̂ < 1 and Â = 0 (remaining budget ≤ 0).
+  - Covered: k̂ = 0.934–0.935, A0 both mid-range and at the 497 cap.
+  - Parity on 4 frames: p99 ≤ 0.0001, p99.9 ≤ 0.0002, max ≤ 0.38 code at ≈ 1e-6 of pixels (bilateral-bin flip).
+  - Together with the k̂ = 1 run above, which had mid-range Â 41–111 and Â at the 497 cap, every amplitude/k branch of the two-pass rule is covered.
