@@ -1,11 +1,14 @@
 """Learned full-resolution mixture w(x) between JD4's bilateral residual and the narrow residual (two-basis E).
 
-Features per pixel: v, |Sobel v|, both detail residuals d0 and d1, both ramps. A 3-layer 3x3 CNN (16 channels)
-predicts w = sigmoid(.) at full resolution, initialised at w = sigmoid(6) as in the oracle. Training target is
-detail 1.3 at each frame's calibrated JD4 strength. The loss is halo CVaR relative to JD4, an augmented-Lagrangian
-detail equality, and non-inferiority hinges on drift, contour and orthogonal energy. Validation re-bisects the
-strength per frame to match detail exactly (proxy.edge_rule.matched) and reports halo p99 against JD4 and the
-oracle. Run: PYTHONPATH=. python -m proxy.train_mix RUN"""
+Features per pixel: v, |Sobel v|, both residuals d0, d1 and both ramps. A 3-layer 3x3 CNN (16 channels) predicts
+w = sigmoid(.) at full resolution, initialised at w = sigmoid(6). Training pairs every train still with each
+detail target it can reach (1.2, 1.3, 1.4) at its calibrated JD4 strength, with a per-pair learnable
+log-strength nuisance. The loss is halo CVaR relative to JD4, an augmented-Lagrangian detail equality, and
+non-inferiority hinges on drift (weighted heavily), contour and orthogonal energy. An EMA of the weights is
+kept, and the final epoch is fixed in advance: the report set is evaluated once, at the end, never during
+training. Evaluation re-bisects strength per frame (proxy.edge_rule.matched) so detail matches JD4 to 0.002.
+Run: PYTHONPATH=. python -m proxy.train_mix RUN [eval_index]"""
+import copy
 import json
 import sys
 import time
@@ -22,9 +25,11 @@ from proxy.detail import GAMMA
 from proxy.edge_rule import edge_map, matched
 from proxy.headroom import measure, narrow_basis, render_mix
 
-TARGET = "1.3"
+TARGETS = ("1.2", "1.3", "1.4")
 RUN = Path("G:/state-aware/m5/runs") / (sys.argv[1] if len(sys.argv) > 1 else "mix")
-EPOCHS, ACCUMULATE = 15, 4
+EVAL_INDEX = sys.argv[2] if len(sys.argv) > 2 else "index_validation_report.json"
+EPOCHS, ACCUMULATE, LR, EMA = 15, 4, 5e-4, 0.98
+HINGE = {"drift": 20.0, "contour": 5.0, "o": 5.0}
 SIDECAR = CACHE_DIR / "narrow"
 
 
@@ -64,91 +69,138 @@ class Mixer(nn.Module):
         return torch.sigmoid(self.c3(F.relu(self.c2(F.relu(self.c1(x))))))[0, 0]
 
 
-def loss_terms(cache, ref, got):
+def loss_terms(ref, got):
     error = (got["d"] - ref["d"]) / 0.01
     loss = got["cvar"] / max(float(ref["cvar"]), 1.0)
-    for key in ("drift", "contour", "o"):
-        loss = loss + 5.0 * F.relu((got[key] - ref[key]) / max(abs(float(ref[key])), 1e-3)) ** 2
+    for key, weight in HINGE.items():
+        loss = loss + weight * F.relu((got[key] - ref[key]) / max(abs(float(ref[key])), 1e-3)) ** 2
     return loss, error
 
 
+def calibration(names):
+    path = RUN.parent / "calibration_all.json"
+    table = json.loads(path.read_text()) if path.exists() else {}
+    missing = [{"name": n} for n in names if n not in table]
+    if missing:
+        table.update(T.calibrate(missing))
+        path.write_text(json.dumps(table, indent=1))
+    return table
+
+
 @torch.no_grad()
-def evaluate(model, index, table, oracle=None):
+def evaluate(model, index, table):
     rows = []
     for item in index:
         name = item["name"]
-        if TARGET not in table[name]:
-            continue
         cache = load(T.read(name))
         base1, ramp1 = narrow(name, cache)
-        strength = table[name][TARGET]["strength"]
-        ref = measure(cache, *render_mix(cache, strength, torch.ones_like(cache["y"]), base1, ramp1))
         w = model(features(cache, base1, ramp1))
-        got = matched(cache, strength, w, base1, ramp1, float(ref["d"]))
-        rows.append({"name": name, "title": item["title"], "d_err": float(got["d"] - ref["d"]),
-                     "rel_p99": float(got["p99"]) / max(float(ref["p99"]), 1e-9) - 1,
-                     **{f"d_{k}": float(got[k] - ref[k]) for k in ("cvar", "drift", "contour", "o")}, "w_mean": float(w.mean())})
+        edges = edge_map(cache) > 4.0 / 255.0
+        for target, entry in table[name].items():
+            strength = entry["strength"]
+            ref = measure(cache, *render_mix(cache, strength, torch.ones_like(cache["y"]), base1, ramp1))
+            got = matched(cache, strength, w, base1, ramp1, float(ref["d"]))
+            rows.append({"name": name, "title": item["title"], "target": target, "d_err": float(got["d"] - ref["d"]),
+                         "rel_p99": float(got["p99"]) / max(float(ref["p99"]), 1e-9) - 1,
+                         **{f"d_{k}": float(got[k] - ref[k]) for k in ("cvar", "drift", "contour", "o")},
+                         **{f"ref_{k}": float(ref[k]) for k in ("drift", "p99")},
+                         "edge_w_dev": float((1 - w)[edges].mean()) if edges.any() else 0.0})
+    return rows
+
+
+def report(rows, path):
+    rng = np.random.default_rng(3)
     good = [r for r in rows if abs(r["d_err"]) <= 0.002 and np.isfinite(r["rel_p99"]) and np.isfinite(r["d_err"])]
-    rel = [r["rel_p99"] for r in good]
-    return rows, {"matched": len(good), "frames": len(rows), "median_rel_p99": float(np.median(rel)) if rel else float("nan"),
-                  "improved": int(sum(x < 0 for x in rel)),
-                  **{f"mean_d_{k}": float(np.mean([r[f"d_{k}"] for r in good])) if good else float("nan") for k in ("drift", "contour", "o")}}
+    lines = ["# Learned mixer on the report set (final EMA weights, fixed epoch)", "",
+             "Δ against JD4 at matched detail (|Δd| ≤ 0.002). CIs resample titles. Frames with an empty halo zone are excluded.", "",
+             "| target | frames (matched/all) | titles | median Δp99 | mean Δp99 [95 % CI] | improved | mean Δdrift (nits) [CI] | Δdrift > 0 | mean Δcontour | mean Δo |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for target in TARGETS:
+        sub = [r for r in good if r["target"] == target]
+        everyone = [r for r in rows if r["target"] == target]
+        if len(sub) < 3:
+            lines.append(f"| {target} | {len(sub)}/{len(everyone)} | | n/a | | | | | | |")
+            continue
+        titles = sorted({r["title"] for r in sub})
+        groups = [[r for r in sub if r["title"] == t] for t in titles]
+
+        def ci(key):
+            draws = rng.integers(0, len(groups), (4000, len(groups)))
+            boot = [np.mean([r[key] for g in d for r in groups[g]]) for d in draws]
+            return np.percentile(boot, 2.5), np.percentile(boot, 97.5)
+        lo, hi = ci("rel_p99")
+        dlo, dhi = ci("d_drift")
+        rel = [r["rel_p99"] for r in sub]
+        lines.append(f"| {target} | {len(sub)}/{len(everyone)} | {len(titles)} | {100 * np.median(rel):+.1f} % | "
+                     f"{100 * np.mean(rel):+.1f} % [{100 * lo:+.1f}, {100 * hi:+.1f}] | {sum(x < 0 for x in rel)}/{len(rel)} | "
+                     f"{np.mean([r['d_drift'] for r in sub]):+.4f} [{dlo:+.4f}, {dhi:+.4f}] | {sum(r['d_drift'] > 0 for r in sub)}/{len(sub)} | "
+                     f"{np.mean([r['d_contour'] for r in sub]):+.2f} | {np.mean([r['d_o'] for r in sub]):+.5f} |")
+    lines.append(f"\nMean |w − 1| on edges: {np.mean([r['edge_w_dev'] for r in rows]):.3f}.")
+    text = "\n".join(lines) + "\n"
+    Path(path).write_text(text, encoding="utf-8")
+    return text
 
 
 def main():
     RUN.mkdir(parents=True, exist_ok=True)
-    table = json.loads((T.RUN.parent / "pilot" / "calibration.json").read_text())
-    train_index = [i for i in json.loads((CACHE_DIR / "index_train.json").read_text()) if TARGET in table[i["name"]]]
-    val_index = json.loads((CACHE_DIR / "index_validation.json").read_text())
+    train_index = json.loads((CACHE_DIR / "index_train.json").read_text())
+    eval_index = json.loads((CACHE_DIR / EVAL_INDEX).read_text())
+    table = calibration([i["name"] for i in train_index + eval_index])
+    pairs = [(i, t) for i in train_index for t in TARGETS if t in table[i["name"]]]
     model = Mixer().cuda()
-    optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
-    lam = {i["name"]: 0.0 for i in train_index}
-    log_strength = {i["name"]: torch.zeros((), device="cuda", requires_grad=True) for i in train_index}
+    average = copy.deepcopy(model)
+    optimiser = torch.optim.Adam(model.parameters(), lr=LR)
+    lam = {f"{i['name']}|{t}": 0.0 for i, t in pairs}
+    log_strength = {key: torch.zeros((), device="cuda", requires_grad=True) for key in lam}
     nuisance = torch.optim.Adam(list(log_strength.values()), lr=0.005)
     refs = {}
     log = open(RUN / "log.jsonl", "a")
-    _, summary = evaluate(model, val_index, table)
-    print("epoch 0", summary, flush=True)
-    log.write(json.dumps({"epoch": 0, "validation": summary}) + "\n")
     rng = np.random.default_rng(0)
     for epoch in range(1, EPOCHS + 1):
-        started, errors = time.time(), []
+        started, errors, losses = time.time(), [], []
         optimiser.zero_grad()
-        for step, k in enumerate(rng.permutation(len(train_index)), 1):
-            item = train_index[k]
-            name = item["name"]
+        for step, k in enumerate(rng.permutation(len(pairs)), 1):
+            item, target = pairs[k]
+            name, key = item["name"], f"{item['name']}|{target}"
             cache = load(T.read(name))
             base1, ramp1 = narrow(name, cache)
-            strength = table[name][TARGET]["strength"]
-            if name not in refs:
+            strength = table[name][target]["strength"]
+            if key not in refs:
                 with torch.no_grad():
-                    refs[name] = {k2: float(v) for k2, v in measure(cache, *render_mix(cache, strength, torch.ones_like(cache["y"]), base1, ramp1)).items()}
-            ref = refs[name]
+                    ref = measure(cache, *render_mix(cache, strength, torch.ones_like(cache["y"]), base1, ramp1))
+                refs[key] = {k2: (float(v) if np.isfinite(float(v)) else 0.0) for k2, v in ref.items()}
             w = model(features(cache, base1, ramp1))
-            got = measure(cache, *render_mix(cache, strength * torch.exp(log_strength[name]), w, base1, ramp1))
+            got = measure(cache, *render_mix(cache, strength * torch.exp(log_strength[key]), w, base1, ramp1))
             got = {k2: torch.nan_to_num(v, nan=0.0) if k2 != "d" else v for k2, v in got.items()}
-            ref_safe = {k2: (0.0 if not np.isfinite(v) else v) for k2, v in ref.items()}
-            base_loss, error = loss_terms(cache, ref_safe, got)
+            base_loss, error = loss_terms(refs[key], got)
             if not torch.isfinite(error):
                 continue
-            loss = base_loss + 0.1 * lam[name] * error + 0.05 * error ** 2
+            loss = base_loss + 0.1 * lam[key] * error + 0.05 * error ** 2
             (loss / ACCUMULATE).backward()
-            lam[name] += float(error)
+            lam[key] += float(error)
             errors.append(abs(float(error)) * 0.01)
-            if step % ACCUMULATE == 0:
-                optimiser.step()
-                optimiser.zero_grad()
+            losses.append(float(base_loss))
             nuisance.step()
             nuisance.zero_grad()
             with torch.no_grad():
-                log_strength[name].clamp_(-0.5, 0.5)
-        rows, summary = evaluate(model, val_index, table)
-        record = {"epoch": epoch, "seconds": time.time() - started, "train_detail_error": float(np.mean(errors)), "validation": summary}
+                log_strength[key].clamp_(-0.5, 0.5)
+            if step % ACCUMULATE == 0:
+                optimiser.step()
+                optimiser.zero_grad()
+                with torch.no_grad():
+                    for a, p in zip(average.parameters(), model.parameters()):
+                        a.mul_(EMA).add_(p, alpha=1 - EMA)
+        strengths = np.array([float(v) for v in log_strength.values()])
+        record = {"epoch": epoch, "seconds": time.time() - started, "train_detail_error": float(np.mean(errors)),
+                  "train_artifact_loss": float(np.mean(losses)), "nuisance_abs_mean": float(np.abs(strengths).mean()),
+                  "nuisance_at_limit": int((np.abs(strengths) >= 0.499).sum())}
         print(record, flush=True)
         log.write(json.dumps(record) + "\n")
         log.flush()
-        torch.save(model.state_dict(), RUN / f"epoch_{epoch:02d}.pt")
-        (RUN / f"validation_{epoch:02d}.json").write_text(json.dumps(rows, indent=1))
+        torch.save({"model": model.state_dict(), "ema": average.state_dict()}, RUN / f"epoch_{epoch:02d}.pt")
+    rows = evaluate(average, eval_index, table)
+    (RUN / "report_rows.json").write_text(json.dumps(rows, indent=1))
+    print(report(rows, RUN / "report.md"))
 
 
 if __name__ == "__main__":
