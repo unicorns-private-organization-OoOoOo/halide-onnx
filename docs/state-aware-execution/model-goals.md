@@ -73,3 +73,12 @@ Export the controller to ONNX (Conv/Relu/Sigmoid) and compile it with this repo'
    - Locked-title and feature-film evaluation.
    - Blinded HDR review.
    - Only then consider model 2 (luminance request inside F).
+
+## Decision 2026-10-22: learned detail control benched
+- **Shipping chain:** JD4 (D@4 deband + analytic slope/headroom-aware E + v3 F + common budget).
+- **The learned two-basis mixer** (`results-m5-mix-v2.md`, ≈ −1.5 % halo, all metrics non-inferior) and the edge rule are **benched**, not shipped. The code stays in `tools/state_aware/proxy/`.
+- **Unresolved:** whether halo can be traded against drift. That needs a drift-hinge sweep on the same report set.
+- **Next work:**
+  1. Port JD4's E rule to native Halide.
+  2. Final evaluation: locked test titles, a feature film, and blinded HDR A/B.
+  3. Converter integration.
