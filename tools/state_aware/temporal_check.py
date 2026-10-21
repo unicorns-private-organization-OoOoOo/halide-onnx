@@ -52,12 +52,17 @@ def run_clip(paths):
     for name, frames in outputs.items():
         if name == "F":
             continue
-        ratio = np.log(np.array([(o @ S.WGT).mean() for o in frames]) / base_mean)
-        step = np.abs(np.diff(ratio))
+        means = np.array([(o @ S.WGT).mean() for o in frames])
+        lit = base_mean > 0.5
+        ratio = np.log(np.where(lit, means, 1.0) / np.where(lit, base_mean, 1.0))
+        pairs = lit[1:] & lit[:-1]
+        step = np.abs(np.diff(ratio))[pairs] if pairs.any() else np.zeros(1)
+        absolute = np.abs(np.diff(means - base_mean))
         flicker = [M.temporal_flicker(sources[t:t + 2], frames[t:t + 2], outputs["F"][t:t + 2])["flicker_mean"]
                    for t in range(0, len(frames) - 1, 4)]
         result[name] = {"pump_step_mean": float(step.mean()), "pump_step_max": float(step.max()),
-                        "exposure_range": float(ratio.max() - ratio.min()),
+                        "exposure_range": float(ratio[lit].max() - ratio[lit].min()) if lit.any() else 0.0,
+                        "abs_step_max_nits": float(absolute.max()), "dark_frames": int((~lit).sum()),
                         "flicker_mean": float(np.nanmean(flicker)),
                         "budget_over": int(sum(M.safety(o, s, 1000.0)["budget_use"] > 1 + 1e-4 for o, s in zip(frames, sources)))}
     return result
