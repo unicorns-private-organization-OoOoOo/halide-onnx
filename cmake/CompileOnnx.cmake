@@ -49,10 +49,12 @@ function(halide_onnx_add_model)
         set(directory "${CMAKE_BINARY_DIR}/generated/${model_NAME}/${backend}")
         set(stamp "${directory}/.complete")
         set(weights "${stem}.weights.bin")
+        set(stale "${stem}.hxm")
         set(arguments --model "${model_path}" --name "${model_NAME}"
             --backend "${backend}" --output-dir "${directory}")
         if(model_ENCRYPT)
             set(weights "${stem}.hxm")
+            set(stale "${stem}.weights.bin")
             list(APPEND arguments --encrypt)
         endif()
         set(artifacts "${directory}/${stem}.lib" "${directory}/${stem}.h"
@@ -76,6 +78,7 @@ function(halide_onnx_add_model)
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${directory}" "${CMAKE_BINARY_DIR}/bin"
             COMMAND "$<TARGET_FILE:halide_onnx_bounded_run>" --
                 "$<TARGET_FILE:halide_onnx_aot>" ${arguments}
+            COMMAND "${CMAKE_COMMAND}" -E rm -f "${CMAKE_BINARY_DIR}/bin/${stale}"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "${directory}/${weights}" "${CMAKE_BINARY_DIR}/bin/${weights}"
             DEPENDS ${dependencies}
