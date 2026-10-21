@@ -44,3 +44,23 @@ That is roughly 1,500–2,500× faster. Per-stage attribution: the first heavy k
 | Dg>E>F | 0.0042 | 0.045 | 20.9–27.1 |
 
 - **Stage costs:** formation ≈ 1.1–2.2 ms, detail (bilateral grid) ≈ 6.5–9.9 ms, Gaussian D ≈ 4–5 ms, and grain D ≈ 12–15 ms. Grain D is dominated by the σ = 8 local grain-energy blur (radius 32); a downsampled estimate is the obvious optimisation.
+
+## Native JD4 (sa_detail_jd4, chain `D>J>F` with `--deband-floor 4`), 2026-10-22
+- **Port:** the joint E rule's two-pass algorithm in Halide CUDA float32: provisional gain at A0, moments, then Â and k̂, then the final gain.
+- **Maths review:** astra (m1). It confirmed the slope clamp makes near-black pixels safe, and added the cap and ceiling guards, the unclamped budget mean and a safe amplitude solve.
+- **Parity against the Python JD4 (joint_rule floor4, g* 1.6, g_max 3.5), 6 titles.** Results are PQ codes, for the J stage alone and for the full chain:
+  - Mean ≤ 0.0001, p99 ≤ 0.0002, p99.9 ≤ 0.0004.
+  - Max ≤ 0.11 on five titles.
+  - On 12 12 12 the max is 0.45, at 2e-6 of pixels (≈ 4 pixels): a bilateral-bin flip.
+  - This passes the M3 tolerance (p99 < 0.25 code and < 1e-5 of pixels above it).
+- **Timing (1920-wide, GTX 1650 SUPER):**
+
+  | stage | ms |
+  |---|---|
+  | deband | 4.2 |
+  | JD4 E | 9.9 |
+  | F | 1.0 |
+  | budget + projection | 0.6 |
+  | **total** | **15.7** |
+
+  The Python reference takes ≈ 10 s per frame for JD4's E.

@@ -15,6 +15,7 @@
 #include "sa_deband_grain.h"
 #include "sa_detail_post.h"
 #include "sa_detail_pre.h"
+#include "sa_detail_jd4.h"
 #include "sa_detail_pre_mapped.h"
 #include "sa_features.h"
 #include "sa_formation.h"
@@ -239,13 +240,17 @@ int main(int argc, char **argv) {
     }
     bool hasF = false;
     for (const auto &s : stages) {
-        if (s != "D" && s != "Dg" && s != "E" && s != "F") {
+        if (s != "D" && s != "Dg" && s != "E" && s != "F" && s != "J") {
             std::fprintf(stderr, "unknown stage %s\n", s.c_str());
             return 2;
         }
         if (s == "F") hasF = true;
         if ((s == "D" || s == "Dg") && hasF) {
             std::fprintf(stderr, "deband after formation is not implemented\n");
+            return 2;
+        }
+        if (s == "J" && hasF) {
+            std::fprintf(stderr, "J after formation is not implemented\n");
             return 2;
         }
     }
@@ -302,6 +307,8 @@ int main(int argc, char **argv) {
                     tCtl += c0;
                     tApply += a0;
                 }
+            } else if (s == "J") {
+                e += Timed([&] { return sa_detail_jd4(*current, budgetSource, a.gain, 3.5f, *next); }, *next);
             } else {
                 f += Timed([&] { return sa_formation(*current, budget, *next); }, *next);
                 formed = true;

@@ -6,6 +6,7 @@ add_halide_generator(state_aware_generators
         generators/sa_budget.cpp
         generators/sa_deband.cpp
         generators/sa_detail.cpp
+        generators/sa_detail_jd4.cpp
         generators/sa_features.cpp
         generators/sa_formation.cpp
         generators/sa_project.cpp)
@@ -41,6 +42,10 @@ add_halide_library(sa_detail_pre_mapped FROM state_aware_generators
     TARGETS ${sa_target}
     PARAMS pq=false mapped=true
     USE_RUNTIME sa_runtime)
+add_halide_library(sa_detail_jd4 FROM state_aware_generators
+    GENERATOR sa_detail_jd4
+    TARGETS ${sa_target}
+    USE_RUNTIME sa_runtime)
 add_halide_library(sa_features FROM state_aware_generators
     GENERATOR sa_features
     TARGETS ${sa_target}
@@ -62,7 +67,7 @@ add_halide_library(sa_project FROM state_aware_generators
 add_executable(state_aware_chain chain_main.cpp)
 target_link_libraries(state_aware_chain PRIVATE
     halide_onnx_options
-    sa_apply_control sa_budget sa_deband sa_deband_grain sa_detail_pre sa_detail_post sa_detail_pre_mapped
+    sa_apply_control sa_budget sa_deband sa_deband_grain sa_detail_pre sa_detail_post sa_detail_pre_mapped sa_detail_jd4
     sa_features sa_formation sa_project sa_controller_cuda_model
     sa_runtime Halide::Runtime)
 set_target_properties(state_aware_chain PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
