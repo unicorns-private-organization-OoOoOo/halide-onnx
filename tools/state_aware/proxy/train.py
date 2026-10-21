@@ -57,7 +57,7 @@ def calibrate(index):
     """For each frame: JD4 detail over the strength grid, the strength reaching each target, and JD4's metrics there."""
     table = {}
     for item in index:
-        cache = load(torch.load(CACHE_DIR / f"{item['name']}.pt"))
+        cache = load(read(item["name"]))
         detail = []
         for s in STRENGTHS:
             d = metrics(cache, render(cache, s))["d"]
@@ -101,7 +101,7 @@ def evaluate(model, index, table):
     rows = []
     with torch.no_grad():
         for item in index:
-            cache = load(torch.load(CACHE_DIR / f"{item['name']}.pt"))
+            cache = load(read(item["name"]))
             control = model(cache["features"])
             for t, ref in table[item["name"]].items():
                 _, error, got = objective(cache, ref, control, 0.0, 0.0)
@@ -112,7 +112,18 @@ def evaluate(model, index, table):
 
 def summary(rows):
     keys = ("detail_error", "d_drift", "d_halo", "d_o", "d_contour")
-    return {k: float(np.mean([r[k] for r in rows])) for k in keys} if rows else {}
+    return {k: float(np.nanmean([r[k] for r in rows])) for k in keys} if rows else {}
+
+
+def read(name, attempts=6):
+    """G: is a USB drive that drops off the bus under load; wait for it to return."""
+    for attempt in range(attempts):
+        try:
+            return torch.load(CACHE_DIR / f"{name}.pt")
+        except (OSError, RuntimeError):
+            if attempt == attempts - 1:
+                raise
+            time.sleep(30)
 
 
 def main():
@@ -125,7 +136,7 @@ def main():
     else:
         table = calibrate(train_index + val_index)
         calibration.write_text(json.dumps(table, indent=1))
-    features = torch.stack([torch.load(CACHE_DIR / f"{i['name']}.pt")["features"] for i in train_index])
+    features = torch.stack([read(i["name"])["features"] for i in train_index])
     mean, std = features.mean((0, 2, 3)), features.std((0, 2, 3)).clamp_min(1e-6)
     model = Controller(mean, std).cuda()
     optimiser = torch.optim.Adam(model.parameters(), lr=1e-3)
@@ -134,10 +145,19 @@ def main():
     rho = 1.0
     rng = np.random.default_rng(0)
     log = open(RUN / "log.jsonl", "a")
-    baseline = summary(evaluate(model, val_index, table))
-    print("epoch 0 validation", baseline, flush=True)
-    log.write(json.dumps({"epoch": 0, "validation": baseline}) + "\n")
-    for epoch in range(1, EPOCHS + 1):
+    start = 1
+    if (RUN / "state.pt").exists():
+        state = torch.load(RUN / "state.pt", weights_only=False)
+        model.load_state_dict(state["model"])
+        optimiser.load_state_dict(state["optimiser"])
+        lam, start = state["lam"], state["epoch"] + 1
+        rng = np.random.default_rng(state["epoch"])
+        print("resumed after epoch", state["epoch"], flush=True)
+    else:
+        baseline = summary(evaluate(model, val_index, table))
+        print("epoch 0 validation", baseline, flush=True)
+        log.write(json.dumps({"epoch": 0, "validation": baseline}) + "\n")
+    for epoch in range(start, EPOCHS + 1):
         if epoch == 11:
             for group in optimiser.param_groups:
                 group["lr"] = 3e-4
@@ -147,7 +167,7 @@ def main():
         errors = []
         for step, k in enumerate(order, 1):
             item, t = pairs[k]
-            cache = load(torch.load(CACHE_DIR / f"{item['name']}.pt"))
+            cache = load(read(item["name"]))
             ref = table[item["name"]][t]
             key = f"{item['name']}|{t}"
             loss, error, _ = objective(cache, ref, model(cache["features"]), lam[key], rho)
@@ -164,6 +184,8 @@ def main():
         log.write(json.dumps(record) + "\n")
         log.flush()
         torch.save(model.state_dict(), RUN / f"epoch_{epoch:02d}.pt")
+        torch.save({"model": model.state_dict(), "optimiser": optimiser.state_dict(), "lam": lam, "epoch": epoch},
+                   RUN / "state.pt")
 
 
 if __name__ == "__main__":
