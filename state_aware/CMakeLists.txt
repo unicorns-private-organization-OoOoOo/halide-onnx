@@ -9,6 +9,7 @@ add_halide_generator(state_aware_generators
         generators/sa_detail_jd4.cpp
         generators/sa_features.cpp
         generators/sa_formation.cpp
+        generators/sa_io.cpp
         generators/sa_project.cpp)
 
 add_halide_runtime(sa_runtime TARGETS ${sa_target})
@@ -63,6 +64,14 @@ add_halide_library(sa_project FROM state_aware_generators
     GENERATOR sa_project
     TARGETS ${sa_target}
     USE_RUNTIME sa_runtime)
+add_halide_library(sa_linearize FROM state_aware_generators
+    GENERATOR sa_linearize
+    TARGETS ${sa_target}
+    USE_RUNTIME sa_runtime)
+add_halide_library(sa_encode_pq FROM state_aware_generators
+    GENERATOR sa_encode_pq
+    TARGETS ${sa_target}
+    USE_RUNTIME sa_runtime)
 
 add_executable(state_aware_chain chain_main.cpp)
 target_link_libraries(state_aware_chain PRIVATE
@@ -72,3 +81,11 @@ target_link_libraries(state_aware_chain PRIVATE
     sa_runtime Halide::Runtime)
 set_target_properties(state_aware_chain PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
 halide_onnx_stage_halide(state_aware_chain)
+
+add_executable(state_aware_stream stream_main.cpp)
+target_link_libraries(state_aware_stream PRIVATE
+    halide_onnx_options
+    sa_budget sa_deband sa_detail_pre sa_detail_jd4 sa_formation sa_project sa_linearize sa_encode_pq
+    sa_runtime Halide::Runtime)
+set_target_properties(state_aware_stream PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
+halide_onnx_stage_halide(state_aware_stream)
