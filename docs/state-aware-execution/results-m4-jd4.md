@@ -13,6 +13,12 @@
   Halo −0.18 at 1.2 and neutral above. Orthogonal energy unchanged. CIs exclude zero for contour, drift, max channel and budget.
 - **Decision:** JD4 is the analytic joint baseline. A learned controller must beat **JD4**, not just D@4 with fixed E. D@4>E>F stays as the fixed-chain comparator.
 
+## Visual check (crops, `tools/state_aware/crops.py`; sheets in `G:\state-aware\checks\m4-crops\`)
+Six frames where D@4 cut contour severity most, one per title, PQ-encoded to 8-bit (dim, not a true HDR view).
+- **Hexed s32:** D@4 visibly softens low-contrast bark and out-of-focus texture compared with E>F. Some of what the contour metric counts as banding is real soft texture.
+- **Spider-Verse s18:** D@4 erases a deliberate halftone dot pattern in the dark area that E>F keeps. That is a loss of intended art, not deband.
+- **Verdict:** D@4's metric win is partly bought by removing genuine low-contrast texture. Grain loss is fine; halftone and soft-texture loss probably is not. D@4 needs a texture guard, or a weaker floor of about 3 with band confidence. It goes to the user for a visual decision before it is frozen as the comparator.
+
 ---
 
 
