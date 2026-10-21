@@ -1,5 +1,11 @@
 # M5 headroom test: two-basis E (JD4 residual + narrow residual)
 
+**Feasibility and movement:**
+- Every reported Δ is measured on the final render of the kept iterate, against JD4 rendered at w = 1.
+- The optimiser starts at w = sigmoid(6) ≈ 0.9975, not exactly 1. If no feasible step improves halo, the kept state is that start, which still mixes in 0.25 % of the narrow basis. So no frame reports an untouched JD4.
+- Mean w is a poor movement measure, because the mixing concentrates on edge pixels. 13 of 22 frames have mean w < 0.99. The other 9 (Ad Astra s0/s58, Clayface, Dune, Hexed, Hail Mary, Spider-Man s53, Cat in the Hat, Oak Street) stay at mean w ≥ 0.993, yet still show measured halo drops (−1.1 % to −11 %) from localised edge mixing.
+- Dune's −1.1 % is the smallest effect, and close to the starting point.
+
 `tools/state_aware/proxy/headroom.py`. For each of 22 train stills (one per title, target detail 1.3), a full-resolution mixture map w between JD4's bilateral residual (space 8) and a narrow one (space 4) is optimised directly. This is a per-frame oracle, not a predictor, so the numbers are an upper bound on what a learned controller could get from this basis. Constraints:
 - Detail matched within ±0.002.
 - Drift, contour and orthogonal energy non-inferior to JD4 within 2 %.

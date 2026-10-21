@@ -19,6 +19,8 @@ FFMPEG = "C:/converter-project/halide-onnx-lib/cmake-build-release/_deps/ffmpegs
 CLIPS = Path("G:/state-aware/clips")
 OUT = Path("G:/state-aware/runs/m4-temporal")
 LENGTH, PER_TITLE = 48, 2
+ONLY = set(filter(None, __import__("os").environ.get("SA_CLIPS", "").split(",")))
+OUT = Path(__import__("os").environ.get("SA_TEMPORAL_OUT", str(OUT)))
 
 
 def clip_frames(source, scene, index):
@@ -73,12 +75,15 @@ def main():
     split = json.loads(Path(__file__).with_name("split.json").read_text())
     OUT.mkdir(parents=True, exist_ok=True)
     rows = []
+    OUT.mkdir(parents=True, exist_ok=True)
     for source in inventory["sources"]:
         if source["role"] != "sdr" or source["title"] not in split["validation"]:
             continue
         long_scenes = sorted(enumerate(source["scenes"]), key=lambda s: s[1]["first_frame"] - s[1]["last_frame"])
         for index, scene in long_scenes[:PER_TITLE]:
             if scene["last_frame"] - scene["first_frame"] < LENGTH + 2:
+                continue
+            if ONLY and f"{source['title']}:{index}" not in ONLY:
                 continue
             result = run_clip(clip_frames(source, scene, index))
             row = {"title": source["title"], "source": source["path"], "scene": index, **result}
