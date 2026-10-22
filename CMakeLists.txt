@@ -54,6 +54,7 @@ if(NOT WIN32)
             IMPORTED_LOCATION "${FFmpegSDK_SOURCE_DIR}/lib/lib${_ffmpeg_component}.so"
             INTERFACE_INCLUDE_DIRECTORIES "${FFmpegSDK_SOURCE_DIR}/include")
     endforeach()
+    list(APPEND CMAKE_BUILD_RPATH "${FFmpegSDK_SOURCE_DIR}/lib")
     function(halide_onnx_stage_ffmpeg target)
     endfunction()
 elseif(NOT MSVC OR NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
