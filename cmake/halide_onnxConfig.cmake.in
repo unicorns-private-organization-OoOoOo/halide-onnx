@@ -1,0 +1,6 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(OpenSSL COMPONENTS Crypto)
+find_dependency(Threads)
+include("${CMAKE_CURRENT_LIST_DIR}/halide_onnx_targets.cmake")
+set(halide_onnx_WEIGHTS "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_DATADIR@/halide_onnx/yunet_cpu.weights.bin")
