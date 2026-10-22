@@ -11,8 +11,6 @@ including dune_part_two (4096 IMAX), oppenheimer, 1917, f1_the_movie,
 project_hail_mary and hunger-games trailers. 8-bit 4K train sources
 (hexed, nocturne, spider-man_brand_new_day, beekeeper_2, 12_12_12,
 cat_in_the_hat) excluded from clean. No bitrate/size fields in inventory-v2;
-pix_fmt + width used as the quality proxy.
-
 ## Degradations (`tools/state_aware/make_restore_data.py`)
 
 Randomised per pair: 8-bit quant (plain/dithered), hevc_nvenc constqp
@@ -22,11 +20,20 @@ grain remove/add. Aligned 256x256 `.npy` pairs under `G:/state-aware/restore/`
 Pilot: 60 pairs (seed 7), op mix ~uniform. Bugs fixed during pilot: full-frame
 `h` leaked into patch-local downup/hevc sizes (saved 804-row frames); stream
 `D>J` order rejected (needs F) so the baseline uses the Python D+J reference.
-
+Resume notes: degradations run per 256-px patch (slow NVENC-per-patch; hevc on
+256 px won't reproduce real blocking) — degrade the full frame once, then crop
+pairs. `per_src` quota is computed but unused, so early-alphabet titles fill the
+cap first — cap per source or shuffle source order with the seed.
 ## Baseline (`tools/state_aware/baseline_restore.py`)
 
-Python D(floor4)+J reference (= native per jd4_parity), linear-light metrics,
-medians over 60 pilot pairs:
+Python D(floor4)+J reference. Parity caveat: jd4_parity proves the J stage only
+as J>F in PQ codes after F+projection, and the full D>J>F chain — NOT the D>J
+linear stage alone whose numbers below are the parked baseline. Treat the
+reference=native equivalence at D>J-linear as assumed, unverified; on resume,
+verify run_dj against native D>J output on a few frames and record max diff
+(chain_main and stream_main both require F in the order, so this needs a debug
+dump or an F-less test order). Linear-light metrics, medians over 60 pilot pairs:
+
 
 | metric | degraded (identity) | JD4 out | clean ref |
 |---|---|---|---|
