@@ -36,6 +36,12 @@ constexpr const char* usage =
     "CPU model generation rejects them. --profile adds Halide's sampling profiler and\n"
     "writes NAME_BACKEND.funcs.tsv mapping Halide Func names to ONNX nodes.\n";
 
+#ifndef _WIN32
+std::string utf8(std::string_view text) {
+    return std::string(text);
+}
+#endif
+
 std::string utf8(std::wstring_view text) {
     if (text.empty()) {
         return {};
