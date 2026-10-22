@@ -1,5 +1,6 @@
 #include <halide_onnx/detail/windows_job.h>
 
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -7,6 +8,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#endif
 
 #include <charconv>
 #include <cmath>
@@ -17,6 +19,11 @@
 #include <string_view>
 #include <system_error>
 #include <vector>
+#ifndef _WIN32
+#include <cstdlib>
+#include <filesystem>
+#define ExitProcess std::exit
+#endif
 
 namespace {
 
@@ -109,3 +116,17 @@ int wmain(int argc, wchar_t** argv) {
         return 125;
     }
 }
+
+#ifndef _WIN32
+int main(int argc, char** argv) {
+    std::vector<std::wstring> arguments;
+    for (int i = 0; i < argc; ++i) {
+        arguments.push_back(std::filesystem::path(argv[i]).wstring());
+    }
+    std::vector<wchar_t*> pointers;
+    for (auto& argument : arguments) {
+        pointers.push_back(argument.data());
+    }
+    return wmain(argc, pointers.data());
+}
+#endif

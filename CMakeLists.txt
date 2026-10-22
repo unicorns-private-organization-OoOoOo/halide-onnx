@@ -37,10 +37,21 @@ file(DOWNLOAD
 )
 include("${CPM_DOWNLOAD_LOCATION}")
 
-if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
+if(NOT WIN32)
+    option(HALIDE_ONNX_CUDA "Build the CUDA device tests and demo" OFF)
+    find_package(Halide 21.0.0 EXACT CONFIG REQUIRED COMPONENTS shared)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    find_package(PkgConfig REQUIRED)
+    foreach(_ffmpeg_component IN ITEMS avutil avcodec avformat swscale)
+        pkg_check_modules(${_ffmpeg_component} REQUIRED IMPORTED_TARGET GLOBAL lib${_ffmpeg_component})
+        add_library(FFmpeg::${_ffmpeg_component} ALIAS PkgConfig::${_ffmpeg_component})
+    endforeach()
+    function(halide_onnx_stage_ffmpeg target)
+    endfunction()
+elseif(NOT MSVC OR NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
     message(FATAL_ERROR "The pinned Halide SDK requires a Windows x64 MSVC toolchain.")
-endif()
-
+else()
+set(HALIDE_ONNX_CUDA ON)
 CPMAddPackage(
     NAME HalideSDK
     VERSION 21.0.0
@@ -53,6 +64,7 @@ find_package(Halide 21.0.0 EXACT CONFIG REQUIRED COMPONENTS shared
     PATHS "${HalideSDK_SOURCE_DIR}" NO_DEFAULT_PATH)
 
 include(cmake/FFmpeg.cmake)
+endif()
 include(cmake/CompileOnnx.cmake)
 include(CTest)
 
@@ -67,10 +79,16 @@ function(halide_onnx_stage_halide target)
         VERBATIM)
 endfunction()
 
+if(WIN32)
 add_library(halide_onnx_sha256 STATIC src/platform/sha256.cpp)
 target_link_libraries(halide_onnx_sha256 PUBLIC halide_onnx_options PRIVATE bcrypt)
 
 add_library(halide_onnx_windows_job STATIC src/platform/windows_job.cpp)
+else()
+add_library(halide_onnx_sha256 STATIC src/platform/sha256_openssl.cpp)
+target_link_libraries(halide_onnx_sha256 PUBLIC halide_onnx_options PRIVATE OpenSSL::Crypto)
+add_library(halide_onnx_windows_job STATIC src/platform/posix_job.cpp)
+endif()
 target_link_libraries(halide_onnx_windows_job PUBLIC halide_onnx_options)
 add_executable(halide_onnx_bounded_run src/bounded_run_main.cpp)
 target_link_libraries(halide_onnx_bounded_run PRIVATE halide_onnx_windows_job)
@@ -114,6 +132,7 @@ target_link_libraries(halide_onnx_media
 add_library(halide_onnx_yunet STATIC src/image.cpp src/yunet.cpp)
 target_link_libraries(halide_onnx_yunet PUBLIC halide_onnx_runtime halide_onnx_media)
 
+if(WIN32)
 add_executable(halide_onnx_demo main.cpp)
 target_link_libraries(halide_onnx_demo PRIVATE
     halide_onnx_runtime halide_onnx_media halide_onnx_yunet yunet_cpu_model yunet_cuda_model)
@@ -125,6 +144,7 @@ halide_onnx_stage_ffmpeg(halide_onnx_demo)
 
 add_subdirectory(benchmark)
 add_subdirectory(state_aware)
+endif()
 
 
 if(BUILD_TESTING)

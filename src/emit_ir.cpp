@@ -54,7 +54,11 @@ Halide::Target::Feature cuda_feature(int capability) {
 }
 
 Halide::Target baseline_target(std::vector<Halide::Target::Feature> features) {
+#ifdef _WIN32
     return Halide::Target(Halide::Target::Windows, Halide::Target::X86, 64, features);
+#else
+    return Halide::Target(Halide::Target::Linux, Halide::Target::X86, 64, features);
+#endif
 }
 
 void estimate_parameter(Halide::ImageParam parameter, const Shape& shape) {
