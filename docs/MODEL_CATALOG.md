@@ -1,0 +1,22 @@
+# Model catalog
+
+Friendly names mapped to what each model actually is. Keep this table current whenever a model changes stage, architecture, weights or status.
+
+| Name | What it is | Replaces / drives | Input → output | Trained on | Runtime target | Status | Code / docs |
+|---|---|---|---|---|---|---|---|
+| **JD4** | Analytic chain, no weights: D@4 Gaussian deband, joint slope/headroom-aware detail rule (g_max 3.5), v3 F, common budget projection | Baseline that every model must beat | SDR gbrp16le → HDR PQ | — (hand-designed) | ≈16 ms/frame at 1920 (1650 SUPER) | Shipping on `main`. Blind A/B: picked 11/12 over base F | `state_aware/generators/sa_detail_jd4.cpp`, `tools/state_aware/joint_rule.py`, `docs/state-aware-execution/results-ab-review.md` |
+| **SD** | Rule-based scene director: observer measurements → bounded rule steps (edge-gain → detail multiplier; outside-709 → v3 look) with a probe loop | JD4's detail strength, v3 look | Rendered HDR + SDR ref → per-shot settings | — (rules) | Offline only (observer ≈0.5 s/frame plus probe renders) | Prototype on `scene-director` (PR #1). User rated Barbie 44 s SD marginally better than JD4 | `tools/state_aware/observe.py`, `direct.py`, `results-director-step*.md` |
+| **Kintsugi** | Restoration vision model: deband, deblock and detail in one learned stage | D + J (JD4 deband and detail) | Degraded SDR → restored SDR (residual) | Synthetic degradation pairs (8-bit quantisation, low-bitrate re-encode, blur/downscale, grain) of train-split sources; JD4-imitation init | ≤ 10 ms/frame native via ONNX→Halide | R1: dataset + JD4 baseline in progress | `results-restore-r1.md` (pending) |
+| **Gaffer** | Formation-guidance vision model (the director as a model) | v3 look/expansion per region, Kintsugi strength; v3 + budget stay the safety limits | Downscaled SDR (+ previous-frame state, reset at cuts) → 120×68 control maps | Imitate SD, then optimise through the differentiable chain against Loupe | ≤ 1 ms/frame, one forward pass | Planned | — |
+| **Loupe** | Critic / taste model: learned stand-in for the user's eye | Training target for Gaffer (never in the shipped chain) | HDR render (+ SDR source) → score; pairwise Bradley–Terry | User A/B picks (`G:/state-aware/director/preferences.jsonl`) + automatic "overcooked vs normal" pairs | Training only | Planned; 1 pick logged | — |
+
+## Benched (kept for reference)
+| Name | What it was | Why benched |
+|---|---|---|
+| M5 pilot controller | Coarse 120×68 CNN gain multiplier over E | Learned nothing beyond JD4 (`results-m5-*.md`) |
+| Two-basis mixer v2 | Full-res E basis mixer | −1.5 % halo only; not worth the cost |
+
+## Constraints for every shipped model
+- It must compile with `halide_onnx_aot` (CPU and CUDA).
+- A new emitter is allowed only if it matches ONNX Runtime 1:1 (fixture test).
+- Weights ship as `.hxm` (see `docs/encrypted-model-format.md`).
