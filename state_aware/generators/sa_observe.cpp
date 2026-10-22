@@ -23,30 +23,34 @@ public:
         Expr HW = (W + 1) / 2, HH = (H + 1) / 2;
 
         cc_(x, y) = Tuple(
-            pqEnc(203.0f * pow(max(0.2627002120112671f * s(2 * x, 2 * y, 0) +
-                                     0.6779980715188708f * s(2 * x, 2 * y, 1) +
-                                     0.0593017164698620f * s(2 * x, 2 * y, 2),
-                                 0.0f),
-                             2.4f)),
+            pqEnc(203.0f * (0.21264f * pow(max(s(2 * x, 2 * y, 0), 0.0f), 2.4f) +
+                            0.715145f * pow(max(s(2 * x, 2 * y, 1), 0.0f), 2.4f) +
+                            0.072215f * pow(max(s(2 * x, 2 * y, 2), 0.0f), 2.4f))),
             pqEnc(max(0.2627002120112671f * f(2 * x, 2 * y, 0) + 0.6779980715188708f * f(2 * x, 2 * y, 1) +
                           0.0593017164698620f * f(2 * x, 2 * y, 2),
                       0.0f)),
-            0.2627002120112671f * s(2 * x, 2 * y, 0) + 0.6779980715188708f * s(2 * x, 2 * y, 1) +
-                0.0593017164698620f * s(2 * x, 2 * y, 2),
+            203.0f * (0.21264f * pow(max(s(2 * x, 2 * y, 0), 0.0f), 2.4f) +
+                      0.715145f * pow(max(s(2 * x, 2 * y, 1), 0.0f), 2.4f) +
+                      0.072215f * pow(max(s(2 * x, 2 * y, 2), 0.0f), 2.4f)),
             0.2627002120112671f * f(2 * x, 2 * y, 0) + 0.6779980715188708f * f(2 * x, 2 * y, 1) +
                 0.0593017164698620f * f(2 * x, 2 * y, 2),
             f(2 * x, 2 * y, 0), f(2 * x, 2 * y, 1), f(2 * x, 2 * y, 2));
         Func c = BoundaryConditions::repeat_edge(cc_, {{0, HW}, {0, HH}});
-        Expr sg = c(x, y)[2];
-        Expr ryn = 203.0f * pow(max(sg, 0.0f), 2.4f);
-        Expr rc = c(x, y)[0], oc = c(x, y)[1], ry = ryn, oy = c(x, y)[3];
-        Expr loc = max(max(abs(rc - c(x - 1, y)[0]), abs(rc - c(x + 1, y)[0])),
-                       max(abs(rc - c(x, y - 1)[0]), abs(rc - c(x, y + 1)[0])));
-        Expr dark = ry < 5.0f;
-        Expr edge = dark && loc > 12.0f;
-        Expr flatm = dark && loc <= 12.0f;
-        Expr hr = oc - (c(x - 1, y)[1] + c(x + 1, y)[1] + c(x, y - 1)[1] + c(x, y + 1)[1]) * 0.25f;
-        Expr hrr = rc - (c(x - 1, y)[0] + c(x + 1, y)[0] + c(x, y - 1)[0] + c(x, y + 1)[0]) * 0.25f;
+        Expr rc = c(x, y)[0], oc = c(x, y)[1], ry = c(x, y)[2], oy = c(x, y)[3];
+        RDom w5(-2, 5, -2, 5, "obs_win");
+        mx5_(x, y) = maximum(c(x + w5.x, y + w5.y)[0]);
+        mn5_(x, y) = minimum(c(x + w5.x, y + w5.y)[0]);
+        uni_(x, y) = sum(c(x + w5.x, y + w5.y)[2]) / 25.0f;
+        Expr dark = uni_(x, y) < 5.0f;
+        Expr edge = dark && (mx5_(x, y) - mn5_(x, y)) >= 12.0f;
+        Expr flatm = dark && (mx5_(x, y) - mn5_(x, y)) < 12.0f;
+        Expr gk0 = 0.0113f, gk1 = 0.0838f, gk2 = 0.6194f;
+        Expr blurO = gk0 * (c(x - 1, y - 1)[1] + c(x + 1, y - 1)[1] + c(x - 1, y + 1)[1] + c(x + 1, y + 1)[1]) +
+                     gk1 * (c(x, y - 1)[1] + c(x, y + 1)[1] + c(x - 1, y)[1] + c(x + 1, y)[1]) + gk2 * oc;
+        Expr blurR = gk0 * (c(x - 1, y - 1)[0] + c(x + 1, y - 1)[0] + c(x - 1, y + 1)[0] + c(x + 1, y + 1)[0]) +
+                     gk1 * (c(x, y - 1)[0] + c(x, y + 1)[0] + c(x - 1, y)[0] + c(x + 1, y)[0]) + gk2 * rc;
+        Expr hr = oc - blurO;
+        Expr hrr = rc - blurR;
         Expr fr = c(x, y)[4], fg = c(x, y)[5], fb = c(x, y)[6];
         Expr t0 = 1.660454f * fr - 0.587644f * fg - 0.07286f * fb;
         Expr t1 = -0.124448f * fr + 1.132822f * fg - 0.00837f * fb;
@@ -69,31 +73,37 @@ public:
                        sum(px_(red.x, red.y)[9]), sum(px_(red.x, red.y)[10]), sum(px_(red.x, red.y)[11]));
         RDom all(0, HW, 0, HH, "obs_max");
         mx_() = maximum(px_(all.x, all.y)[10]);
+        RDom full(0, W, 0, H, "obs_maxfull");
+        mxf_() = maximum(0.2627002120112671f * f(full.x, full.y, 0) +
+                         0.6779980715188708f * f(full.x, full.y, 1) +
+                         0.0593017164698620f * f(full.x, full.y, 2));
         Expr n = max(cast<float>(HW * HH), 1.0f);
         Expr eOut = tot_()[0] / max(tot_()[2], 1.0f);
         Expr eRef = tot_()[1] / max(tot_()[2], 1.0f);
-        Expr fOut = tot_()[3] / max(tot_()[5], 1.0f);
-        Expr fRef = tot_()[4] / max(tot_()[5], 1.0f);
         summary(i) =
             select(i == 0, sqrt(max(eOut, 0.0f)) / max(sqrt(max(eRef, 0.0f)), 0.4f),
-                   i == 1, sqrt(max(fOut, 0.0f)) / max(sqrt(max(fRef, 0.0f)), 0.4f), i == 2, tot_()[6] / n,
+                   i == 1, -1.0f, i == 2, tot_()[6] / n,
                    i == 3, tot_()[7] / n, i == 4, (tot_()[10] / n) / max(tot_()[11] / n, 0.5f), i == 5,
-                   tot_()[8] / n, i == 6, mx_(), 0.0f);
+                   tot_()[8] / n, i == 6, mxf_(), i == 7, mx_(), 0.0f);
         summary.bound(i, 0, 8);
     }
 
     void schedule() {
         Var xo("xo"), yo("yo"), xi("xi"), yi("yi");
         cc_.compute_root().gpu_tile(x, y, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
-        px_.compute_root().gpu_tile(x, y, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
+        mx5_.compute_root().gpu_tile(x, y, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
+        mn5_.compute_root().gpu_tile(x, y, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
+        uni_.compute_root().gpu_tile(x, y, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
         tot_.compute_root().gpu_single_thread();
         mx_.compute_root().gpu_single_thread();
+        mxf_.compute_root().gpu_single_thread();
         summary.compute_root().gpu_single_thread();
     }
 
 private:
     Var x{"x"}, y{"y"};
-    Func cc_{"obs_cc"}, px_{"obs_px"}, tot_{"obs_tot"}, mx_{"obs_max"};
+    Func cc_{"obs_cc"}, px_{"obs_px"}, tot_{"obs_tot"}, mx_{"obs_max"}, mxf_{"obs_maxfull"};
+    Func mx5_{"obs_mx5"}, mn5_{"obs_mn5"}, uni_{"obs_uni"};
 };
 
 }  // namespace

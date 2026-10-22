@@ -1,19 +1,38 @@
 # SD1: native observer (sa_observe) — parity + speed
 
 Generator `state_aware/generators/sa_observe.cpp` (CUDA, half-res): inputs are
-formed linear BT.2020 nits + gamma 0..1 SDR; 8 outputs: edge_gain, flat_gain,
-outside_709, outside_p3, apl_ratio, above_600, cll, fall_proxy. Deliberate
-approximations vs observe.py (documented, for the 1 ms budget): 4-neighbourhood
-local-range and high-pass instead of 5x5 max-min + gaussian(0.5); no uniform
-blur on the dark gate; half-res sampling (peak pixels can be missed).
-Gamut projections use the exact TO_709/TO_P3 rows.
+formed linear BT.2020 nits + gamma 0..1 SDR; outputs: edge_gain, flat(=-1,
+unsupported, no consumer), outside_709, outside_p3, apl_ratio, above_600,
+cll_full (full-res max), cll_half (sampled). Gamut projections use the exact
+TO_709/TO_P3 rows; edge path now uses the exact Python stencils (5x5 max-min
+range gate, uniform-5 blur dark gate, sigma-0.5 3x3 high-pass).
 
-## Parity (Alien 29 s, 4 frames, D>J>F emult 1)
+## Fix round (cause analysis, measured)
 
-| frame | | edge | flat | out709 | outP3 | apl | >600 | cll |
-|---|---|---|---|---|---|---|---|---|
-| 0 | py | 1.283 | 0.258 | 0.2791 | 0.0336 | 1.011 | 0 | 41.3 |
-| 0 | native | 1.259 | 0.916 | 0.2791 | 0.0336 | 1.084 | 0 | 20.6 |
+- APL ±7% cause: the reference luma skipped the M709→2020 conversion
+  (Y2020·M709_2020 differs from Y709 by 8.5% on real content, measured).
+  Fixed with folded 709 weights (0.21264/0.715145/0.072215). The competing
+  theory (fp32 serial accumulation) was rejected by measurement (0.001%).
+- CLL: now full-res max (cheap second reduction); sampled half max kept
+  alongside for reference.
+- flat_gain: removed (constant -1, unsupported); no consumer exists.
+
+## Parity wide (144 frames: Barbie 44 s / Teaser 27 s / VisionQuest 50 s)
+
+| feature | max rel err | p95 | decision flips |
+|---|---|---|---|
+| edge_gain | 0.0029 | 0.0013 | 4/144 (rule edge>1.15) |
+| outside_709 | 0.0001 | 0.0 | 0/144 (rule out709>0.02) |
+| outside_p3 | 0.0001 | 0.0 | - |
+| apl_ratio | 0.0011 | 0.0002 | - |
+| above_600 | 0.0 | 0.0 | - |
+| cll_full vs py sampled | 0.38 max | 0.15 | kept out of decisions |
+
+The 4 edge flips are threshold-borderline frames. cll_full reads higher than
+Python's sampled cll by construction (catches peaks half-res misses).
+
+## Original 4-frame parity (Alien, superseded — kept for the bug record)
+
 | 1 | py | 1.255 | 0.219 | 0.2808 | 0.0335 | 1.011 | 0 | 37.2 |
 | 1 | native | 1.235 | 0.888 | 0.2808 | 0.0335 | 1.087 | 0 | 19.8 |
 | 2 | py | 1.257 | 0.774 | 0.4113 | 0.0473 | 1.100 | 0 | 268.2 |
