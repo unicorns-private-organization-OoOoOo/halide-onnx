@@ -76,7 +76,9 @@ def observe_file(source, start, seconds, every, raw_frames, height, order, emult
     eg = np.array([r["edge_gain"] for r in rows], float)
     eg = eg[np.isfinite(eg)]
     med = float(np.median(eg)) if len(eg) else float("nan")
-    return med, len(eg), rows
+    fr = np.array([r["edge_frac"] for r in rows], float)
+    frac = float(np.median(fr[np.isfinite(fr)])) if np.isfinite(fr).any() else float("nan")
+    return med, frac, len(eg), rows
 
 
 def direct(source, start, seconds=4.0, every=8, order="D>J>F"):
@@ -88,12 +90,12 @@ def direct(source, start, seconds=4.0, every=8, order="D>J>F"):
     mult, best = 1.0, None
     trace = []
     for probe in range(5):
-        med, n, rows = observe_file(source, start, seconds, every, raw_frames, height, order, mult)
-        trace.append((mult, med, n))
-        print(f"probe {probe}: emult={mult:.3f} edge={med:.4f} n={n}", flush=True)
+        med, frac, n, rows = observe_file(source, start, seconds, every, raw_frames, height, order, mult)
+        trace.append((mult, med, frac, n))
+        print(f"probe {probe}: emult={mult:.3f} edge={med:.4f} frac={frac:.4f} n={n}", flush=True)
         if best is None or (np.isfinite(med) and med < best[1]):
             best = (mult, med, rows)
-        if not np.isfinite(med) or med <= 1.15 or probe == 4:
+        if not np.isfinite(med) or med <= 1.15 or frac < 0.05 or probe == 4:
             break
         mult *= 0.8
     Path(raw_frames).unlink(missing_ok=True)
@@ -109,7 +111,7 @@ def main():
     for title, name_part, start in clips:
         source = next(s for s in inventory["sources"] if s["title"] == title and name_part in Path(s["path"]).name)
         (mult, med, _), trace = direct(source, start)
-        print(title, start, "best", json.dumps({"emult": round(mult, 4), "amp": round(med, 4), "trace": [[round(m, 4), round(a, 4), n] for m, a, n in trace]}), flush=True)
+        print(title, start, "best", json.dumps({"emult": round(mult, 4), "edge": round(med, 4), "trace": [[round(m, 4), round(a, 4), round(f, 4), n] for m, a, f, n in trace]}), flush=True)
 
 
 if __name__ == "__main__":

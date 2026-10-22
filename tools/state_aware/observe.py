@@ -101,8 +101,8 @@ def observe(ref_nits, out_nits):
             "outside_709": float(out709.mean()), "outside_p3": float(outp3.mean()),
             "shadow_area": area, "shadow_noise_ref": n_ref, "shadow_noise_out": n_out,
             "shadow_noise_amp": amp, "dark_area": float(dark.mean()),
-            "block_ref": b_ref, "block_out": b_out, "block_amp": blk,
-            "edge_gain": e_gain, "flat_gain": f_gain}
+            "edge_gain": e_gain, "flat_gain": f_gain, "edge_frac": float(edge.mean())}
+
 
 
 def run(source, start, order, seconds, every):
