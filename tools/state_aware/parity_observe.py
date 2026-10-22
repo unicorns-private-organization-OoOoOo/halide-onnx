@@ -89,8 +89,12 @@ def main():
                     "outside_p3": py["outside_p3"], "apl_ratio": py["apl_ratio"],
                     "above_600": py["above_600"], "cll_full": py["cll_sampled"], "cll_half": py["cll_sampled"]}
             for n, v, r in zip(NAMES, nv, [refs[k] for k in NAMES]):
-                if np.isfinite(v) and np.isfinite(r) and abs(r) > 1e-9 and n != "flat_x":
-                    errs[n].append(abs(v - r) / max(abs(r), 1e-9 if n not in ("outside_709", "outside_p3") else 1e-4))
+                if not (np.isfinite(v) and np.isfinite(r)) or n == "flat_x":
+                    continue
+                if n in ("outside_709", "outside_p3", "above_600"):
+                    errs[n].append(abs(v - r))
+                elif abs(r) > 1e-9:
+                    errs[n].append(abs(v - r) / abs(r))
             pe = np.isfinite(py["edge_gain"]) and py["edge_gain"] > 1.15
             ne = np.isfinite(nv[0]) and nv[0] > 1.15
             flips["edge"][0] += pe != ne

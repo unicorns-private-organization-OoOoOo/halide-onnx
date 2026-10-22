@@ -19,7 +19,7 @@ range gate, uniform-5 blur dark gate, sigma-0.5 3x3 high-pass).
 
 ## Parity wide (144 frames: Barbie 44 s / Teaser 27 s / VisionQuest 50 s)
 
-| feature | max rel err | p95 | decision flips |
+| feature | max err (rel; abs for fractions) | p95 | decision flips |
 |---|---|---|---|
 | edge_gain | 0.0029 | 0.0013 | 4/144 (rule edge>1.15) |
 | outside_709 | 0.0001 | 0.0 | 0/144 (rule out709>0.02) |
