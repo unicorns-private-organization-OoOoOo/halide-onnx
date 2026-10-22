@@ -20,3 +20,18 @@ Friendly names mapped to what each model actually is. Keep this table current wh
 - It must compile with `halide_onnx_aot` (CPU and CUDA).
 - A new emitter is allowed only if it matches ONNX Runtime 1:1 (fixture test).
 - Weights ship as `.hxm` (see `docs/encrypted-model-format.md`).
+
+## Notes (parked)
+- **Loupe plan:** three layers.
+  1. Named defect detectors in perceptual units (ICtCp/ΔE_ITP):
+     - baked/orange skin via YuNet faces plus the skin hue band vs the SDR;
+     - whites not neutral, or diffuse white far from 203 nit;
+     - blacks lifted or crushed;
+     - clipped or hue-skewed highlights;
+     - memory-colour oversaturation;
+     - mood/intent drift against the SDR;
+     - banding, halo, noise, blocking.
+  2. Graded synthetic damage pairs (skin hue ±2/5/10°, white tint, black lift 0.2/0.5/1 nit, crush, clip, oversaturate): the clean render wins.
+  3. User A/B picks with reason tags; Bradley–Terry plus a small image net, active learning, and per-defect threshold calibration.
+  Parked until SD ships.
+- **Priority:** SD first, as a fast learned model (`sd_*.hxm`) callable from the converter backend.
