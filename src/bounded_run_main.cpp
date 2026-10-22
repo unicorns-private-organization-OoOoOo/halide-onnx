@@ -27,12 +27,22 @@
 
 namespace {
 
+#ifndef _WIN32
+constexpr const char* usage =
+    "Usage: halide_onnx_bounded_run [--memory-bytes N] [--timeout-seconds N] [--benchmark] -- PROGRAM [ARGS...]\n"
+    "Limits: at most 4,000,000,000 resident bytes across the process group and 900 seconds;\n"
+    "lowered priority, one logical CPU, single-thread environment, whole-group cleanup.\n"
+    "There is no CPU rate cap on Linux.\n"
+    "--benchmark keeps the memory, deadline and cleanup limits but removes the affinity,\n"
+    "priority and single-thread environment; it must be the outermost supervisor.\n";
+#else
 constexpr const char* usage =
     "Usage: halide_onnx_bounded_run [--memory-bytes N] [--timeout-seconds N] [--benchmark] -- PROGRAM [ARGS...]\n"
     "Limits: at most 4,000,000,000 committed bytes and 900 seconds; CPU hard cap 10%,\n"
     "below-normal priority, one logical CPU, no breakaway, whole-tree cleanup.\n"
     "--benchmark keeps the memory, deadline and cleanup limits but removes the CPU cap,\n"
     "affinity, priority and single-thread environment; it must be the outermost Job.\n";
+#endif
 
 std::uint64_t parse_memory(std::wstring_view value) {
     constexpr std::uint64_t maximum = halide_onnx::detail::max_job_memory_bytes;
