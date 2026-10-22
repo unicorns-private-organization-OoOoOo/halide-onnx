@@ -38,7 +38,7 @@ file(DOWNLOAD
 include("${CPM_DOWNLOAD_LOCATION}")
 
 if(NOT WIN32)
-    option(HALIDE_ONNX_CUDA "Build the CUDA device tests and demo" OFF)
+    option(HALIDE_ONNX_CUDA "Run the CUDA device tests" OFF)
     find_package(Halide 21.0.0 EXACT CONFIG REQUIRED COMPONENTS shared)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
     CPMAddPackage(
