@@ -41,10 +41,18 @@ if(NOT WIN32)
     option(HALIDE_ONNX_CUDA "Build the CUDA device tests and demo" OFF)
     find_package(Halide 21.0.0 EXACT CONFIG REQUIRED COMPONENTS shared)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
-    find_package(PkgConfig REQUIRED)
-    foreach(_ffmpeg_component IN ITEMS avutil avcodec avformat swscale)
-        pkg_check_modules(${_ffmpeg_component} REQUIRED IMPORTED_TARGET GLOBAL lib${_ffmpeg_component})
-        add_library(FFmpeg::${_ffmpeg_component} ALIAS PkgConfig::${_ffmpeg_component})
+    CPMAddPackage(
+        NAME FFmpegSDK
+        VERSION 8.1.3
+        URL "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-linux64-lgpl-shared-8.1.tar.xz"
+        URL_HASH SHA256=d4d7b6936f492c0b866b1cb4a29a1bbae09d6a064b4ec4eb90c95bed7969535a
+        DOWNLOAD_ONLY YES
+    )
+    foreach(_ffmpeg_component IN ITEMS avutil swresample avcodec avformat swscale)
+        add_library(FFmpeg::${_ffmpeg_component} SHARED IMPORTED GLOBAL)
+        set_target_properties(FFmpeg::${_ffmpeg_component} PROPERTIES
+            IMPORTED_LOCATION "${FFmpegSDK_SOURCE_DIR}/lib/lib${_ffmpeg_component}.so"
+            INTERFACE_INCLUDE_DIRECTORIES "${FFmpegSDK_SOURCE_DIR}/include")
     endforeach()
     function(halide_onnx_stage_ffmpeg target)
     endfunction()
