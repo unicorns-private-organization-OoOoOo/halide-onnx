@@ -10,6 +10,7 @@ add_halide_generator(state_aware_generators
         generators/sa_features.cpp
         generators/sa_formation.cpp
         generators/sa_io.cpp
+        generators/sa_observe.cpp
         generators/sa_project.cpp)
 
 add_halide_runtime(sa_runtime TARGETS ${sa_target})
@@ -72,6 +73,10 @@ add_halide_library(sa_encode_pq FROM state_aware_generators
     GENERATOR sa_encode_pq
     TARGETS ${sa_target}
     USE_RUNTIME sa_runtime)
+add_halide_library(sa_observe FROM state_aware_generators
+    GENERATOR sa_observe
+    TARGETS ${sa_target}
+    USE_RUNTIME sa_runtime)
 
 add_executable(state_aware_chain chain_main.cpp)
 target_link_libraries(state_aware_chain PRIVATE
@@ -89,3 +94,7 @@ target_link_libraries(state_aware_stream PRIVATE
     sa_runtime Halide::Runtime)
 set_target_properties(state_aware_stream PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
 halide_onnx_stage_halide(state_aware_stream)
+
+add_executable(observe_probe observe_probe.cpp)
+target_link_libraries(observe_probe PRIVATE halide_onnx_options sa_observe sa_runtime Halide::Runtime)
+halide_onnx_stage_halide(observe_probe)
