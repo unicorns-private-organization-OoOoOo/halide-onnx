@@ -9,8 +9,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <filesystem>
 #include <stdexcept>
+#include <sstream>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -27,6 +29,34 @@ void require(bool condition, const char* message) {
 
 [[noreturn]] void posix_error(const char* operation) {
     throw std::system_error(errno, std::generic_category(), operation);
+}
+
+std::uint64_t group_memory(pid_t group) {
+    std::uint64_t total = 0;
+    const auto page = static_cast<std::uint64_t>(sysconf(_SC_PAGESIZE));
+    std::error_code error;
+    for (const auto& entry : std::filesystem::directory_iterator("/proc", error)) {
+        std::ifstream file(entry.path() / "stat");
+        std::string line;
+        if (!std::getline(file, line) || line.rfind(')') == std::string::npos) {
+            continue;
+        }
+        std::istringstream fields(line.substr(line.rfind(')') + 2));
+        std::string state;
+        long parent = 0;
+        long process_group = 0;
+        fields >> state >> parent >> process_group;
+        if (process_group != group) {
+            continue;
+        }
+        std::ifstream statm(entry.path() / "statm");
+        std::uint64_t size = 0;
+        std::uint64_t resident = 0;
+        if (statm >> size >> resident) {
+            total += resident * page;
+        }
+    }
+    return total;
 }
 
 }
@@ -61,7 +91,9 @@ std::uint32_t run_bounded(std::span<const std::wstring_view> command,
         posix_error("fork");
     }
     if (child == 0) {
-        setpgid(0, 0);
+        if (!nested) {
+            setpgid(0, 0);
+        }
         const rlimit memory{options.memory_bytes, options.memory_bytes};
         setrlimit(RLIMIT_DATA, &memory);
         if (!nested) {
@@ -91,7 +123,11 @@ std::uint32_t run_bounded(std::span<const std::wstring_view> command,
         execvp(argv[0], argv.data());
         _exit(127);
     }
-    setpgid(child, child);
+    if (!nested) {
+        setpgid(child, child);
+    }
+    const pid_t group = nested ? getpgrp() : child;
+    const pid_t target = nested ? child : -child;
     const auto deadline = started + std::chrono::duration<double>(options.timeout_seconds);
     int status = 0;
     for (;;) {
@@ -100,17 +136,24 @@ std::uint32_t run_bounded(std::span<const std::wstring_view> command,
             break;
         }
         if (done < 0 && errno != EINTR) {
-            kill(-child, SIGKILL);
+            kill(target, SIGKILL);
             posix_error("waitpid");
         }
         if (std::chrono::steady_clock::now() >= deadline) {
-            kill(-child, SIGKILL);
+            kill(target, SIGKILL);
             waitpid(child, &status, 0);
             return 124;
         }
+        if (group_memory(group) > options.memory_bytes) {
+            kill(target, SIGKILL);
+            waitpid(child, &status, 0);
+            return 125;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-    kill(-child, SIGKILL);
+    if (!nested) {
+        kill(-child, SIGKILL);
+    }
     if (WIFEXITED(status)) {
         return static_cast<std::uint32_t>(WEXITSTATUS(status));
     }
