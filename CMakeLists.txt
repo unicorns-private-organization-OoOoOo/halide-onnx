@@ -160,3 +160,8 @@ endif()
 if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
+
+if(NOT WIN32)
+    find_package(Threads REQUIRED)
+    include(cmake/LinuxPackage.cmake)
+endif()
