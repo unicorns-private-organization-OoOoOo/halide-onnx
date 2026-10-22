@@ -38,8 +38,10 @@ quarter flips were all borderline (py 1.08-1.14 vs native 1.15-1.18).
 Rule 1 re-targeted: edge_gain was already dark-masked, but fired on bright
 clips via sliver dark areas (Barbie 27: edge 1.2-1.36 at fractions 0.0007-0.05
 vs Alien 0.46-0.92). New gate: edge>1.15 AND median edge_frac≥0.05 (native
-idx 1; Python observe reports edge_frac too). 1917 (bright): 7/10 muted to
-emult 1.0, confirming the gate bites where intended.
+idx 1; Python observe reports edge_frac too). Median-based by choice: a mixed
+window (half frames firing, half silent) mutes the whole shot — the label says
+"no dark-edge problem" only when most sampled frames agree. 1917 (bright):
+7/10 muted to emult 1.0, confirming the gate bites where intended.
 
 Probe order policy (documented joint policy, stored in labels): emult loop
 first, then look loop from the CHOSEN emult; both traces stored per shot.
