@@ -98,3 +98,7 @@ halide_onnx_stage_halide(state_aware_stream)
 add_executable(observe_probe observe_probe.cpp)
 target_link_libraries(observe_probe PRIVATE halide_onnx_options sa_observe sa_runtime Halide::Runtime)
 halide_onnx_stage_halide(observe_probe)
+
+add_executable(features_probe features_probe.cpp)
+target_link_libraries(features_probe PRIVATE halide_onnx_options sa_features sa_runtime Halide::Runtime)
+halide_onnx_stage_halide(features_probe)
