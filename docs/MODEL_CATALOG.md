@@ -35,3 +35,7 @@ Friendly names mapped to what each model actually is. Keep this table current wh
   3. User A/B picks with reason tags; Bradley–Terry plus a small image net, active learning, and per-defect threshold calibration.
   Parked until SD ships.
 - **Priority:** SD first, as a fast learned model (`sd_*.hxm`) callable from the converter backend.
+- **Long-term self-improvement loop (parked):** SD-net/Gaffer explore unlabelled settings, Loupe scores the outputs, and an uncertainty/novelty selector sends the user occasional blind pairs; Loupe retrains on those picks.
+  - Guards: fixed safety envelope, a frozen held-out exam (titles plus past picks), small accepted steps, and a blind A/B before any version replaces the previous one.
+  - Risks it guards against: reward-model over-optimisation (Gao et al. 2022) and drift from training on its own output (Shumailov et al., Nature 2024).
+- **Product nickname** for the final combined model: to be chosen.
