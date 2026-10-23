@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 #include "HalideRuntimeCuda.h"
 #include "sa_nv12_linearize.h"
@@ -33,7 +34,7 @@ void upload(Halide::Runtime::Buffer<T, 2> &buffer) {
 }
 
 GpuScalePlan::Axis GpuScalePlan::buildAxis(int output_size, int crop_luma_size, int subsampling, int plane_offset,
-                                           int position) {
+                                           int position, int weight_scale) {
     const int samples = crop_luma_size / subsampling;
     const double step = static_cast<double>(crop_luma_size) / output_size;
     const double filterScale = std::max(1.0, step / subsampling);
@@ -42,23 +43,30 @@ GpuScalePlan::Axis GpuScalePlan::buildAxis(int output_size, int crop_luma_size, 
 
     Axis axis{Halide::Runtime::Buffer<int32_t, 2>(taps, output_size), Halide::Runtime::Buffer<float, 2>(taps, output_size),
               std::numeric_limits<int>::max(), std::numeric_limits<int>::min()};
+    std::vector<double> weights(taps);
     for (int o = 0; o < output_size; ++o) {
         const double lumaCenter = (o + 0.5) * step - 0.5;
         const double center = (lumaCenter - position / 256.0) / subsampling;
         const int start = static_cast<int>(std::floor(center - radius)) + 1;
         double total = 0.0;
         for (int t = 0; t < taps; ++t) {
-            const double weight = lanczos(std::abs(start + t - center) / filterScale);
-            axis.weight(t, o) = static_cast<float>(weight);
-            total += weight;
+            weights[t] = lanczos(std::abs(start + t - center) / filterScale);
+            total += weights[t];
+            axis.index(t, o) = plane_offset + std::clamp(start + t, 0, samples - 1);
+            if (t && axis.index(t, o) == axis.index(t - 1, o)) {
+                weights[t] += weights[t - 1];
+                weights[t - 1] = 0.0;
+            }
         }
+        double error = 0.0;
         for (int t = 0; t < taps; ++t) {
-            const int index = plane_offset + std::clamp(start + t, 0, samples - 1);
-            axis.index(t, o) = index;
-            axis.weight(t, o) = static_cast<float>(axis.weight(t, o) / total);
-            if (axis.weight(t, o) != 0.0f) {
-                axis.first = std::min(axis.first, index);
-                axis.last = std::max(axis.last, index);
+            const double scaled = weights[t] * weight_scale / total + error;
+            const long quantized = std::lround(scaled);
+            error = scaled - quantized;
+            axis.weight(t, o) = static_cast<float>(quantized) / weight_scale;
+            if (quantized != 0) {
+                axis.first = std::min(axis.first, axis.index(t, o));
+                axis.last = std::max(axis.last, axis.index(t, o));
             }
         }
     }
@@ -69,19 +77,17 @@ GpuScalePlan::Axis GpuScalePlan::buildAxis(int output_size, int crop_luma_size, 
 
 GpuScalePlan::GpuScalePlan(int source_width, int source_height, GpuCrop crop, int output_width, int output_height,
                            int chroma_hpos, int chroma_vpos) {
-    crop.x &= ~1;
-    crop.y &= ~1;
-    crop.width &= ~1;
-    crop.height &= ~1;
+    if ((crop.x | crop.y | crop.width | crop.height | output_width | output_height) & 1)
+        throw std::invalid_argument("GpuScalePlan: 4:2:0 crop and output dimensions must be even");
     if (crop.x < 0 || crop.y < 0 || crop.width < 2 || crop.height < 2 || crop.x + crop.width > source_width ||
         crop.y + crop.height > source_height)
         throw std::invalid_argument("GpuScalePlan: crop outside source");
     if (output_width <= 0 || output_height <= 0) throw std::invalid_argument("GpuScalePlan: empty output");
 
-    luma_x_ = buildAxis(output_width, crop.width, 1, crop.x, 0);
-    luma_y_ = buildAxis(output_height, crop.height, 1, crop.y, 0);
-    chroma_x_ = buildAxis(output_width, crop.width, 2, crop.x / 2, chroma_hpos);
-    chroma_y_ = buildAxis(output_height, crop.height, 2, crop.y / 2, chroma_vpos);
+    luma_x_ = buildAxis(output_width, crop.width, 1, crop.x, 0, 1 << 14);
+    luma_y_ = buildAxis(output_height, crop.height, 1, crop.y, 0, 1 << 12);
+    chroma_x_ = buildAxis(output_width, crop.width, 2, crop.x / 2, chroma_hpos, 1 << 14);
+    chroma_y_ = buildAxis(output_height, crop.height, 2, crop.y / 2, chroma_vpos, 1 << 12);
 }
 
 int GpuScalePlan::linearize(halide_buffer_t *y, halide_buffer_t *uv, bool p010, bool full_range,

@@ -1,3 +1,6 @@
+#include <array>
+#include <cmath>
+
 #include "Halide.h"
 
 using namespace Halide;
@@ -17,6 +20,20 @@ constexpr float kPqC3 = 18.6875f;
 constexpr float kBt2020Kr = 0.2627f;
 constexpr float kBt2020Kg = 0.6780f;
 constexpr float kBt2020Kb = 0.0593f;
+
+std::array<float, 8> bicubicWeights(int scale) {
+    constexpr std::array<double, 8> weights = {-9.0 / 640, -27.0 / 640, 77.0 / 640, 279.0 / 640,
+                                               279.0 / 640, 77.0 / 640, -27.0 / 640, -9.0 / 640};
+    std::array<float, 8> result{};
+    double error = 0.0;
+    for (size_t i = 0; i < weights.size(); ++i) {
+        const double value = weights[i] * scale + error;
+        const long quantized = std::lround(value);
+        error = value - quantized;
+        result[i] = static_cast<float>(quantized) / scale;
+    }
+    return result;
+}
 
 template <typename T, int Shift>
 class SaYuvLinearize : public Generator<SaYuvLinearize<T, Shift>> {
@@ -124,7 +141,7 @@ public:
         const Expr q = pow((kPqC1 + kPqC2 * p) / (1.0f + kPqC3 * p), kPqM2);
         code_(x_, v_, c_) = cast<uint16_t>(clamp(round(q * 1023.0f), 0.0f, 1023.0f));
 
-        const float primeScale = 64.0f / 65535.0f;
+        const float primeScale = 64.0f / 65280.0f;
         auto prime = [&](const Expr &px, const Expr &py, int channel) {
             return cast<float>(code_(px, py, channel)) * primeScale;
         };
@@ -135,16 +152,19 @@ public:
         const Expr lumaPrime = luminance(prime(x_, v_, 0), prime(x_, v_, 1), prime(x_, v_, 2));
         y_out(x_, v_) = cast<uint16_t>(clamp(round(64.0f + 876.0f * lumaPrime), 0.0f, 1023.0f)) * cast<uint16_t>(64);
 
-        const Expr px0 = x0 + x_ - x_ % 2, px1 = min(px0 + 1, xLast);
-        const Expr py0 = y0 + 2 * v_, py1 = min(py0 + 1, yLast);
-        auto average = [&](int channel) {
-            return 0.25f * (prime(px0, py0, channel) + prime(px1, py0, channel) + prime(px0, py1, channel) +
-                            prime(px1, py1, channel));
-        };
-        const Expr red = average(0), green = average(1), blue = average(2);
+        const Expr red = prime(x_, v_, 0), green = prime(x_, v_, 1), blue = prime(x_, v_, 2);
         const Expr chromaLuma = luminance(red, green, blue);
-        const Expr difference = select(x_ % 2 == 0, (blue - chromaLuma) / (2.0f * (1.0f - kBt2020Kb)),
-                                       (red - chromaLuma) / (2.0f * (1.0f - kBt2020Kr)));
+        chromaFull_(x_, v_, c_) = select(c_ == 0, (blue - chromaLuma) / (2.0f * (1.0f - kBt2020Kb)),
+                                         (red - chromaLuma) / (2.0f * (1.0f - kBt2020Kr)));
+        const auto horizontal = bicubicWeights(1 << 14);
+        const auto vertical = bicubicWeights(1 << 12);
+        Expr hsum = 0.0f;
+        for (int tap = 0; tap < 8; ++tap)
+            hsum += horizontal[tap] * chromaFull_(clamp(x0 + 2 * x_ - 3 + tap, x0, xLast), v_, c_);
+        chromaH_(x_, v_, c_) = hsum;
+        Expr difference = 0.0f;
+        for (int tap = 0; tap < 8; ++tap)
+            difference += vertical[tap] * chromaH_(x_ / 2, clamp(y0 + 2 * v_ - 3 + tap, y0, yLast), x_ % 2);
         uv_out(x_, v_) = cast<uint16_t>(clamp(round(512.0f + 896.0f * difference), 0.0f, 1023.0f)) * cast<uint16_t>(64);
 
         const Expr e = pow(cast<float>(i_) / 1023.0f, 1.0f / kPqM2);
@@ -184,6 +204,8 @@ public:
             .reorder(c_, x_, v_)
             .unroll(c_)
             .gpu_tile(x_, v_, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
+        chromaH_.compute_root().bound(c_, 0, 2).reorder(c_, x_, v_).unroll(c_)
+            .gpu_tile(x_, v_, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
         y_out.gpu_tile(x_, v_, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
         uv_out.gpu_tile(x_, v_, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
         lut_.compute_root().bound(i_, 0, 1024).gpu_tile(i_, block, lane, kLaneCount, TailStrategy::GuardWithIf);
@@ -202,6 +224,7 @@ private:
     Var x_{"x"}, v_{"v"}, c_{"c"}, i_{"i"};
     Expr pixelPartialCount_, groupPartialCount_, superPartialCount_;
     Func code_{"pq_code"}, lut_{"pq_nits"};
+    Func chromaFull_{"pq_chroma"}, chromaH_{"pq_chroma_h"};
     Func pixelPartials_{"stats_pixel_partials"};
     Func groupPartials_{"stats_group_partials"};
     Func superPartials_{"stats_super_partials"};
