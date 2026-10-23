@@ -120,3 +120,75 @@ The machine-readable verification is kept in
 review directory. No calibration labels or training data were changed.
 
 
+## 7. Calibration 3: per-shot colour preferences and shared features
+
+`G:/state-aware/calib3/` contains twelve numbered blind pairs, six seconds nominal
+per window: eleven compare look 1.25 against 1.5, and one is an identical control.
+Detail remains at E_MULT 1.0 throughout. Neither historical director rule is
+applied. This is preference-data collection, not a new fitted director.
+
+All sources belong to the training split. The coverage is two animation windows
+(new Spider-Verse content, not either previously compared window), two neon/night,
+two daylight landscape/sky, two saturated production-design, one daylight-face,
+one mixed/coloured-light face, and one low-saturation drama, plus the control.
+Source thumbnails guided selection; six-second windows can contain trailer cuts.
+The explicit source records, starts and categories are in
+`G:/state-aware/director/calib3-evidence/plan.json` (seed 20261025).
+
+The existing `render_calib2.py`/`render_ab` path rendered serially and verified
+all 24 files: HEVC Main 10, PQ, BT.2020/BT.2020nc limited range, mastering-display
+and pair-max CLL/FALL SEI on every key frame. Within every pair, dimensions,
+frame rate, frame count, duration and timestamps match; first PTS is zero.
+The windows contain 143–144 frames at 24 or 24000/1001 fps, with actual durations
+5.959–6.006 seconds. The control files are byte-identical. Verification reported
+zero problems; rendering plus verification took 339.83 seconds, not a runtime
+throughput benchmark. Files are `pair01_{A,B}.mkv` through `pair12_{A,B}.mkv`.
+The README gives only the `A / B / same` response format; the answer mapping is
+in `key.json`, to be opened after scoring. Verification stays outside the review
+folder at `G:/state-aware/director/calib3-evidence/verification.json`.
+
+### Shared observer and face feature table
+
+`tools/state_aware/calib_features.py` collected all 28 pairs (8 + 8 + 12) into
+`G:/state-aware/director/calibration-features/features.jsonl` and `features.csv`.
+There are **23 unique source windows, 276 sampled SDR frames and 552 native
+look observations**. Each window uses every twelfth decoded frame (12 samples).
+Repeated windows share one measured payload; 28 pairs are not 28 independent
+scenes. `manifest.json` records pair-to-window identities, executable/model hashes,
+detector settings and sampling; `windows/` holds per-sample readings and boxes.
+Collection completed in 148.67 seconds, including decoding and process startup.
+
+The new `calib_observe` executable runs the unchanged native D>J>F chain at
+E_MULT 1.0, looks 1.25 and 1.5, and amplitude ceiling 700. It measures the formed,
+projected BT.2020 float output before PQ encoding. It retains the existing native
+observer fields (including outside-709/P3, APL ratio, dark-edge gain/fraction,
+above-600 fraction and sampled peak luma) and adds CIE u'v' source/output chroma
+means, output RMS, chroma ratio, chromatic coverage and neutralized fraction.
+The chroma mask is fixed from the source: reference luminance above one nit and
+D65 chroma radius above 0.005; empty masks remain null with explicit valid counts.
+These are sampled observer features, not a replacement for the hard full-frame
+budget or peak enforcement. All historical pairs use these same fixed-look,
+full-detail counterfactuals, not their original varying A/B detail settings.
+The table stores key paths and pair IDs, but no A/B setting mapping or new picks.
+
+Face coverage uses **Python/OpenCV 4.13.0 FaceDetectorYN on CPU**, with the pinned
+`face_detection_yunet_2023mar.onnx`, not an encrypted `.hxm` or native Session.
+Input is the matching SDR sample, BGR8, stretched to 640 square; confidence 0.6,
+NMS IoU 0.3, top-k 5000. Clipped boxes are mapped back to the frame, and their
+union area is divided by frame area. This is detected bounding-box coverage,
+not a skin mask or guaranteed face recall. The daylight and mixed-light face
+windows measured mean coverage 2.3175% and 3.3284% respectively (p95 3.7714%
+and 8.9336%). Aggregates retain mean, p50, p95, min, max and valid sample count.
+
+The helper built successfully in the worktree build directory. On a 1921x805
+pattern, native source-chroma error versus the float64 formula was 2.34e-7;
+output-chroma means differed from the existing unquantised native-chain reference
+by at most 9.69e-8, and chroma ratios by at most 1.28e-6. Neutral/black masks
+produced null chroma statistics; a truncated one-byte input failed with exit 1.
+The pinned YuNet model detected one face in the existing reference image
+`mpv-shot0006.jpg` (confidence 0.849892); overlapping-box union area also passed.
+Evidence is `G:/state-aware/director/calib3-evidence/feature-proof.json`.
+
+No earlier preferences, labels, training data or review videos were changed.
+Calibration 3 remains unscored; no relabelling or model training was performed.
+

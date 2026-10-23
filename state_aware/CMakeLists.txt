@@ -12,6 +12,7 @@ add_halide_generator(state_aware_generators
         generators/sa_io.cpp
         generators/sa_cutdetect.cpp
         generators/sa_observe.cpp
+        generators/sa_calib_observe.cpp
         generators/sa_project.cpp)
 
 add_halide_runtime(sa_runtime TARGETS ${sa_target})
@@ -82,6 +83,14 @@ add_halide_library(sa_cutdetect FROM state_aware_generators
     GENERATOR sa_cutdetect
     TARGETS ${sa_target}
     USE_RUNTIME sa_runtime)
+add_halide_library(sa_gamma_reference FROM state_aware_generators
+    GENERATOR sa_gamma_reference
+    TARGETS ${sa_target}
+    USE_RUNTIME sa_runtime)
+add_halide_library(sa_chroma_observe FROM state_aware_generators
+    GENERATOR sa_chroma_observe
+    TARGETS ${sa_target}
+    USE_RUNTIME sa_runtime)
 
 add_executable(state_aware_chain chain_main.cpp)
 target_link_libraries(state_aware_chain PRIVATE
@@ -111,6 +120,12 @@ halide_onnx_stage_halide(features_probe)
 add_executable(cut_probe cut_probe.cpp)
 target_link_libraries(cut_probe PRIVATE halide_onnx_options sa_cutdetect sa_runtime Halide::Runtime)
 halide_onnx_stage_halide(cut_probe)
+
+add_executable(calib_observe calib_observe_main.cpp)
+target_link_libraries(calib_observe PRIVATE halide_onnx_options
+    sa_linearize sa_gamma_reference sa_budget sa_deband sa_detail_jd4
+    sa_formation sa_project sa_observe sa_chroma_observe sa_runtime Halide::Runtime)
+halide_onnx_stage_halide(calib_observe)
 
 option(HALIDE_ONNX_BUILD_GPU_STREAM "Build the GPU-resident FFmpeg stream (CUDA driver headers required)" OFF)
 if(HALIDE_ONNX_BUILD_GPU_STREAM)

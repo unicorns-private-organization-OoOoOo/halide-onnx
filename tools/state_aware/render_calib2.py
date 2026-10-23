@@ -1,4 +1,4 @@
-"""Calibration-2 blind A/B set from an explicit plan, rendered serially through the render_ab HDR10 path.
+"""Blind calibration A/B sets from an explicit plan, rendered serially through the render_ab HDR10 path.
 
 python render_calib2.py --plan plan.json --output DIR --stream state_aware_stream.exe
                         [--ffmpeg ffmpeg.exe] [--ffprobe ffprobe.exe] [--verify-only]"""
@@ -276,7 +276,7 @@ def verify(output, key, ffprobe):
 
 
 def write_readme(output, ids):
-    lines = ["Calibration 2 blind pairs (HEVC Main10, PQ, BT.2020, HDR10).",
+    lines = ["Blind calibration pairs (HEVC Main10, PQ, BT.2020, HDR10).",
              "Compare <id>_A.mkv and <id>_B.mkv on an HDR display. Write one line per pair:",
              "  <id>: A / B / same [optional: detail, colour, skin, whites, blacks, brightness, artefacts]",
              "key.json holds the answers: open it only after scoring.", "", "Pairs:"]
