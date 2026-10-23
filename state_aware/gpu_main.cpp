@@ -1,0 +1,838 @@
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavcodec/bsf.h>
+#include <libavformat/avformat.h>
+#include <libavutil/hwcontext.h>
+#include <libavutil/hwcontext_cuda.h>
+#include <libavutil/mastering_display_metadata.h>
+#include <libavutil/opt.h>
+#include <libavutil/pixdesc.h>
+}
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "HalideBuffer.h"
+#include "HalideRuntimeCuda.h"
+#include "gpu_color.h"
+#include "sa_budget.h"
+#include "sa_deband.h"
+#include "sa_detail_jd4.h"
+#include "sa_detail_pre.h"
+#include "sa_encode_pq.h"
+#include "sa_formation.h"
+#include "sa_pq_p010.h"
+#include "sa_project.h"
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+using Image = Halide::Runtime::Buffer<float, 3>;
+using Stats = Halide::Runtime::Buffer<float, 1>;
+
+struct FormatDeleter {
+    void operator()(AVFormatContext* context) const noexcept { avformat_close_input(&context); }
+};
+struct OutputDeleter {
+    void operator()(AVFormatContext* context) const noexcept
+    {
+        if (context->pb)
+            avio_closep(&context->pb);
+        avformat_free_context(context);
+    }
+};
+struct CodecDeleter {
+    void operator()(AVCodecContext* context) const noexcept { avcodec_free_context(&context); }
+};
+struct PacketDeleter {
+    void operator()(AVPacket* packet) const noexcept { av_packet_free(&packet); }
+};
+struct FrameDeleter {
+    void operator()(AVFrame* frame) const noexcept { av_frame_free(&frame); }
+};
+struct BufferDeleter {
+    void operator()(AVBufferRef* buffer) const noexcept { av_buffer_unref(&buffer); }
+};
+struct BsfDeleter {
+    void operator()(AVBSFContext* context) const noexcept { av_bsf_free(&context); }
+};
+
+using Packet = std::unique_ptr<AVPacket, PacketDeleter>;
+using Frame = std::unique_ptr<AVFrame, FrameDeleter>;
+
+[[noreturn]] void fail(const char* what, int code)
+{
+    char message[AV_ERROR_MAX_STRING_SIZE] = {};
+    av_strerror(code, message, sizeof(message));
+    throw std::runtime_error(std::string(what) + ": " + message);
+}
+
+void check(const char* what, int code)
+{
+    if (code < 0)
+        fail(what, code);
+}
+
+void check_halide(const char* what, int code)
+{
+    if (code != 0)
+        throw std::runtime_error(std::string(what) + ": halide error " + std::to_string(code));
+}
+
+struct Options {
+    std::string input;
+    std::string output;
+    std::string order = "D>J>F";
+    double start = 0;
+    double seconds = -1;
+    int width = 1920;
+    std::optional<state_aware::GpuCrop> crop;
+    float gain = 1.6f;
+    float deband_floor = 4.0f;
+    float emult = 1.0f;
+    float look = 1.25f;
+    float amp_max = 700.0f;
+    std::string dump_pq;
+};
+
+Options parse(int argc, char** argv)
+{
+    Options o;
+    for (int i = 1; i < argc; ++i) {
+        const std::string key = argv[i];
+        if (i + 1 >= argc)
+            throw std::runtime_error("missing value for " + key);
+        const std::string value = argv[++i];
+        if (key == "--input") o.input = value;
+        else if (key == "--output") o.output = value;
+        else if (key == "--order") o.order = value;
+        else if (key == "--start") o.start = std::stod(value);
+        else if (key == "--seconds") o.seconds = std::stod(value);
+        else if (key == "--width") o.width = std::stoi(value);
+        else if (key == "--gain") o.gain = std::stof(value);
+        else if (key == "--deband-floor") o.deband_floor = std::stof(value);
+        else if (key == "--emult") o.emult = std::stof(value);
+        else if (key == "--look") o.look = std::stof(value);
+        else if (key == "--amp-max") o.amp_max = std::stof(value);
+        else if (key == "--dump-pq") o.dump_pq = value;
+        else if (key == "--crop") {
+            state_aware::GpuCrop c{};
+            if (std::sscanf(value.c_str(), "%d:%d:%d:%d", &c.width, &c.height, &c.x, &c.y) != 4)
+                throw std::runtime_error("--crop expects W:H:X:Y");
+            o.crop = c;
+        } else
+            throw std::runtime_error("unknown option " + key);
+    }
+    if (o.input.empty() || o.output.empty())
+        throw std::runtime_error("usage: state_aware_gpu --input PATH --output PATH.mkv [--order D>J>F|F|E>F] [--start s] "
+                                 "[--seconds s] [--width 1920] [--crop W:H:X:Y] [--gain 1.6] [--deband-floor 4] [--emult 1] "
+                                 "[--look 1.25] [--amp-max 700] [--dump-pq PATH]");
+    if (o.width <= 0 || o.width % 2)
+        throw std::runtime_error("--width must be positive and even");
+    if (o.start < 0 || (o.seconds <= 0 && o.seconds != -1))
+        throw std::runtime_error("--start must be >= 0 and --seconds > 0");
+    return o;
+}
+
+std::vector<std::string> parse_order(const std::string& order)
+{
+    std::vector<std::string> stages;
+    for (size_t start = 0; start <= order.size();) {
+        size_t end = order.find('>', start);
+        if (end == std::string::npos)
+            end = order.size();
+        stages.push_back(order.substr(start, end - start));
+        start = end + 1;
+    }
+    bool formed = false;
+    for (const auto& s : stages) {
+        if (s != "D" && s != "E" && s != "J" && s != "F")
+            throw std::runtime_error("unknown stage " + s);
+        formed |= s == "F";
+    }
+    if (!formed)
+        throw std::runtime_error("order must contain F");
+    return stages;
+}
+
+AVCUDADeviceContext* g_cuda = nullptr;
+
+int acquire_context(void*, void** context, bool)
+{
+    *context = g_cuda->cuda_ctx;
+    return 0;
+}
+
+int release_context(void*)
+{
+    return 0;
+}
+
+int get_stream(void*, void*, void** stream)
+{
+    *stream = g_cuda->stream;
+    return 0;
+}
+
+struct Driver {
+    using PushFn = CUresult(CUDAAPI*)(CUcontext);
+    using PopFn = CUresult(CUDAAPI*)(CUcontext*);
+    using SyncFn = CUresult(CUDAAPI*)(CUstream);
+    HMODULE module = LoadLibraryW(L"nvcuda.dll");
+    PushFn push = nullptr;
+    PopFn pop = nullptr;
+    SyncFn sync = nullptr;
+
+    Driver()
+    {
+        if (!module)
+            throw std::runtime_error("cannot load nvcuda.dll");
+        push = reinterpret_cast<PushFn>(GetProcAddress(module, "cuCtxPushCurrent_v2"));
+        pop = reinterpret_cast<PopFn>(GetProcAddress(module, "cuCtxPopCurrent_v2"));
+        sync = reinterpret_cast<SyncFn>(GetProcAddress(module, "cuStreamSynchronize"));
+        if (!push || !pop || !sync)
+            throw std::runtime_error("nvcuda.dll lacks context/stream entry points");
+    }
+    Driver(const Driver&) = delete;
+    Driver& operator=(const Driver&) = delete;
+    ~Driver() { FreeLibrary(module); }
+
+    void synchronize(const AVCUDADeviceContext& cuda) const
+    {
+        if (push(cuda.cuda_ctx) != CUDA_SUCCESS)
+            throw std::runtime_error("cuCtxPushCurrent failed");
+        const CUresult result = sync(cuda.stream);
+        CUcontext popped = nullptr;
+        pop(&popped);
+        if (result != CUDA_SUCCESS)
+            throw std::runtime_error("cuStreamSynchronize failed: " + std::to_string(int(result)));
+    }
+};
+
+struct HalideCudaScope {
+    HalideCudaScope()
+    {
+        halide_set_cuda_acquire_context(acquire_context);
+        halide_set_cuda_release_context(release_context);
+        halide_set_cuda_get_stream(get_stream);
+    }
+    HalideCudaScope(const HalideCudaScope&) = delete;
+    HalideCudaScope& operator=(const HalideCudaScope&) = delete;
+    ~HalideCudaScope() { halide_device_release(nullptr, halide_cuda_device_interface()); }
+};
+
+class DeviceView {
+public:
+    DeviceView(const uint8_t* pointer, halide_type_t type, int width, int height, int linesize, bool input)
+    {
+        const int element = type.bytes();
+        if (linesize % element)
+            throw std::runtime_error("plane pitch is not a multiple of the element size");
+        dims_[0] = {0, width, 1, 0};
+        dims_[1] = {0, height, linesize / element, 0};
+        buffer_.type = type;
+        buffer_.dimensions = 2;
+        buffer_.dim = dims_;
+        check_halide("cannot wrap device plane",
+                     halide_cuda_wrap_device_ptr(nullptr, &buffer_, reinterpret_cast<uint64_t>(pointer)));
+        if (input)
+            buffer_.set_device_dirty(true);
+    }
+    DeviceView(const DeviceView&) = delete;
+    DeviceView& operator=(const DeviceView&) = delete;
+    ~DeviceView()
+    {
+        if (buffer_.device)
+            halide_cuda_detach_device_ptr(nullptr, &buffer_);
+    }
+
+    halide_buffer_t* get() { return &buffer_; }
+
+    void detach()
+    {
+        check_halide("cannot detach device plane", halide_cuda_detach_device_ptr(nullptr, &buffer_));
+    }
+
+private:
+    halide_dimension_t dims_[2] = {};
+    halide_buffer_t buffer_ = {};
+};
+
+struct Spool {
+    std::string path;
+    FILE* file = nullptr;
+
+    explicit Spool(std::string p) : path(std::move(p))
+    {
+        file = std::fopen(path.c_str(), "w+b");
+        if (!file)
+            throw std::runtime_error("cannot create packet spool " + path);
+    }
+    Spool(const Spool&) = delete;
+    Spool& operator=(const Spool&) = delete;
+    ~Spool()
+    {
+        std::fclose(file);
+        std::remove(path.c_str());
+    }
+
+    void write(const void* data, size_t size)
+    {
+        if (std::fwrite(data, 1, size, file) != size)
+            throw std::runtime_error("packet spool write failed");
+    }
+
+    bool read(void* data, size_t size, bool allow_eof)
+    {
+        const size_t got = std::fread(data, 1, size, file);
+        if (got == size)
+            return true;
+        if (allow_eof && got == 0 && std::feof(file))
+            return false;
+        throw std::runtime_error("packet spool truncated");
+    }
+};
+
+struct SpoolHeader {
+    int64_t pts;
+    int64_t dts;
+    int64_t duration;
+    int32_t flags;
+    int32_t size;
+};
+
+std::vector<uint8_t> sei_nal(int payload_type, const std::vector<uint8_t>& payload)
+{
+    std::vector<uint8_t> body;
+    for (size_t value : {size_t(payload_type), payload.size()}) {
+        for (; value >= 255; value -= 255)
+            body.push_back(0xFF);
+        body.push_back(uint8_t(value));
+    }
+    body.insert(body.end(), payload.begin(), payload.end());
+    body.push_back(0x80);
+    std::vector<uint8_t> nal = {0x00, 0x00, 0x00, 0x01, 0x4e, 0x01};
+    int zeros = 0;
+    for (uint8_t byte : body) {
+        if (zeros >= 2 && byte <= 3) {
+            nal.push_back(3);
+            zeros = 0;
+        }
+        nal.push_back(byte);
+        zeros = byte == 0 ? zeros + 1 : 0;
+    }
+    return nal;
+}
+
+constexpr double kPrimaries[3][2] = {{0.708, 0.292}, {0.170, 0.797}, {0.131, 0.046}};
+constexpr double kWhite[2] = {0.3127, 0.3290};
+constexpr double kMaxNits = 1000.0;
+constexpr double kMinNits = 0.0001;
+
+std::vector<uint8_t> hdr10_sei(unsigned max_cll, unsigned max_fall)
+{
+    std::vector<uint8_t> mastering;
+    const auto put = [&](uint64_t value, int bytes) {
+        for (int i = bytes - 1; i >= 0; --i)
+            mastering.push_back(uint8_t(value >> (8 * i)));
+    };
+    const auto q = [](double v) { return uint64_t(std::llround(v * 50000)); };
+    for (int c : {1, 2, 0}) {
+        put(q(kPrimaries[c][0]), 2);
+        put(q(kPrimaries[c][1]), 2);
+    }
+    put(q(kWhite[0]), 2);
+    put(q(kWhite[1]), 2);
+    put(uint64_t(std::llround(kMaxNits * 10000)), 4);
+    put(uint64_t(std::llround(kMinNits * 10000)), 4);
+    const std::vector<uint8_t> light = {uint8_t(max_cll >> 8), uint8_t(max_cll), uint8_t(max_fall >> 8), uint8_t(max_fall)};
+    std::vector<uint8_t> out = sei_nal(137, mastering);
+    const std::vector<uint8_t> second = sei_nal(144, light);
+    out.insert(out.end(), second.begin(), second.end());
+    return out;
+}
+
+std::vector<uint8_t> insert_sei(const uint8_t* stream, size_t size, const std::vector<uint8_t>& sei)
+{
+    std::vector<uint8_t> out;
+    out.reserve(size + sei.size());
+    size_t previous = 0;
+    for (size_t i = 0; i + 3 < size; ++i) {
+        if (stream[i] || stream[i + 1] || stream[i + 2] != 1)
+            continue;
+        const size_t header = i + 3;
+        const int nal_type = (stream[header] >> 1) & 0x3F;
+        const bool first_slice = header + 2 < size && (stream[header + 2] & 0x80);
+        if (nal_type >= 16 && nal_type <= 21 && first_slice) {
+            const size_t begin = i > 0 && stream[i - 1] == 0 ? i - 1 : i;
+            out.insert(out.end(), stream + previous, stream + begin);
+            out.insert(out.end(), sei.begin(), sei.end());
+            previous = begin;
+        }
+    }
+    out.insert(out.end(), stream + previous, stream + size);
+    return out;
+}
+
+AVPixelFormat choose_cuda(AVCodecContext*, const AVPixelFormat* formats)
+{
+    for (const AVPixelFormat* format = formats; *format != AV_PIX_FMT_NONE; ++format) {
+        if (*format == AV_PIX_FMT_CUDA)
+            return *format;
+    }
+    std::fprintf(stderr, "decoder offers no CUDA output format for this stream (unsupported by NVDEC)\n");
+    return AV_PIX_FMT_NONE;
+}
+
+void chroma_position(AVChromaLocation location, int& hpos, int& vpos)
+{
+    switch (location) {
+    case AVCHROMA_LOC_CENTER: hpos = 128; vpos = 128; break;
+    case AVCHROMA_LOC_TOPLEFT: hpos = 0; vpos = 0; break;
+    case AVCHROMA_LOC_TOP: hpos = 128; vpos = 0; break;
+    case AVCHROMA_LOC_BOTTOMLEFT: hpos = 0; vpos = 256; break;
+    case AVCHROMA_LOC_BOTTOM: hpos = 128; vpos = 256; break;
+    default: hpos = 0; vpos = 128; break;
+    }
+}
+
+double seconds_between(Clock::time_point a, Clock::time_point b)
+{
+    return std::chrono::duration<double>(b - a).count();
+}
+
+int run(const Options& o, Clock::time_point started)
+{
+    const std::vector<std::string> stages = parse_order(o.order);
+    const float egain = 1.0f + (o.gain - 1.0f) * o.emult;
+
+    AVFormatContext* raw_input = nullptr;
+    check("cannot open input", avformat_open_input(&raw_input, o.input.c_str(), nullptr, nullptr));
+    std::unique_ptr<AVFormatContext, FormatDeleter> input(raw_input);
+    check("cannot read stream information", avformat_find_stream_info(raw_input, nullptr));
+    const int stream_index = av_find_best_stream(raw_input, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    check("no video stream", stream_index);
+    AVStream* in_stream = raw_input->streams[stream_index];
+    const AVCodecParameters* in_par = in_stream->codecpar;
+    if (in_par->color_trc == AVCOL_TRC_SMPTE2084 || in_par->color_trc == AVCOL_TRC_ARIB_STD_B67 ||
+        in_par->color_primaries == AVCOL_PRI_BT2020)
+        throw std::runtime_error("HDR/BT.2020 input is unsupported: SDR BT.709 sources only");
+    AVRational fps = in_stream->avg_frame_rate;
+    if (fps.num <= 0 || fps.den <= 0)
+        fps = in_stream->r_frame_rate;
+    if (fps.num <= 0 || fps.den <= 0)
+        throw std::runtime_error("input stream declares no frame rate");
+    const AVRational tb = in_stream->time_base;
+
+    const AVCodec* decoder_codec = avcodec_find_decoder(in_par->codec_id);
+    if (!decoder_codec)
+        throw std::runtime_error("no decoder for video stream");
+    std::unique_ptr<AVCodecContext, CodecDeleter> decoder(avcodec_alloc_context3(decoder_codec));
+    if (!decoder)
+        fail("decoder allocation failed", AVERROR(ENOMEM));
+    check("cannot copy codec parameters", avcodec_parameters_to_context(decoder.get(), in_par));
+
+    AVBufferRef* raw_device = nullptr;
+    check("cannot create CUDA device", av_hwdevice_ctx_create(&raw_device, AV_HWDEVICE_TYPE_CUDA, nullptr, nullptr, 0));
+    std::unique_ptr<AVBufferRef, BufferDeleter> device(raw_device);
+    g_cuda = static_cast<AVCUDADeviceContext*>(reinterpret_cast<AVHWDeviceContext*>(device->data)->hwctx);
+    const Driver driver;
+    const HalideCudaScope halide_scope;
+
+    decoder->hw_device_ctx = av_buffer_ref(device.get());
+    if (!decoder->hw_device_ctx)
+        fail("decode device reference failed", AVERROR(ENOMEM));
+    decoder->get_format = choose_cuda;
+    check("cannot open decoder", avcodec_open2(decoder.get(), decoder_codec, nullptr));
+
+    const int source_width = decoder->width, source_height = decoder->height;
+    const state_aware::GpuCrop crop = o.crop.value_or(state_aware::GpuCrop{0, 0, source_width, source_height});
+    if (crop.width <= 0 || crop.height <= 0 || crop.x < 0 || crop.y < 0 || crop.x + crop.width > source_width ||
+        crop.y + crop.height > source_height)
+        throw std::runtime_error("crop lies outside the decoded frame");
+    const int W = o.width;
+    const int H = int(std::lround(double(crop.height) * W / crop.width / 2)) * 2;
+    if (H <= 0)
+        throw std::runtime_error("output height is zero");
+
+    std::unique_ptr<AVBufferRef, BufferDeleter> frames(av_hwframe_ctx_alloc(device.get()));
+    if (!frames)
+        fail("output frames context allocation failed", AVERROR(ENOMEM));
+    auto* frames_ctx = reinterpret_cast<AVHWFramesContext*>(frames->data);
+    frames_ctx->format = AV_PIX_FMT_CUDA;
+    frames_ctx->sw_format = AV_PIX_FMT_P010;
+    frames_ctx->width = W;
+    frames_ctx->height = H;
+    check("cannot initialise output frames context", av_hwframe_ctx_init(frames.get()));
+
+    const AVCodec* encoder_codec = avcodec_find_encoder_by_name("hevc_nvenc");
+    if (!encoder_codec)
+        throw std::runtime_error("hevc_nvenc encoder unavailable");
+    std::unique_ptr<AVCodecContext, CodecDeleter> encoder(avcodec_alloc_context3(encoder_codec));
+    if (!encoder)
+        fail("encoder allocation failed", AVERROR(ENOMEM));
+    encoder->width = W;
+    encoder->height = H;
+    encoder->pix_fmt = AV_PIX_FMT_CUDA;
+    encoder->sw_pix_fmt = AV_PIX_FMT_P010;
+    encoder->time_base = tb;
+    encoder->framerate = fps;
+    encoder->sample_aspect_ratio = {1, 1};
+    encoder->bit_rate = 0;
+    encoder->max_b_frames = 0;
+    encoder->color_primaries = AVCOL_PRI_BT2020;
+    encoder->color_trc = AVCOL_TRC_SMPTE2084;
+    encoder->colorspace = AVCOL_SPC_BT2020_NCL;
+    encoder->color_range = AVCOL_RANGE_MPEG;
+    encoder->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+    encoder->hw_frames_ctx = av_buffer_ref(frames.get());
+    if (!encoder->hw_frames_ctx)
+        fail("encoder frames reference failed", AVERROR(ENOMEM));
+    check("cannot set preset", av_opt_set(encoder->priv_data, "preset", "p7", 0));
+    check("cannot set profile", av_opt_set(encoder->priv_data, "profile", "main10", 0));
+    check("cannot set rate control", av_opt_set(encoder->priv_data, "rc", "vbr", 0));
+    check("cannot set cq", av_opt_set(encoder->priv_data, "cq", "16", 0));
+    check("cannot open hevc_nvenc", avcodec_open2(encoder.get(), encoder_codec, nullptr));
+
+    const AVBitStreamFilter* metadata_filter = av_bsf_get_by_name("hevc_metadata");
+    if (!metadata_filter)
+        throw std::runtime_error("hevc_metadata bitstream filter unavailable");
+    AVBSFContext* raw_bsf = nullptr;
+    check("cannot allocate hevc_metadata", av_bsf_alloc(metadata_filter, &raw_bsf));
+    std::unique_ptr<AVBSFContext, BsfDeleter> bsf(raw_bsf);
+    check("cannot copy encoder parameters", avcodec_parameters_from_context(bsf->par_in, encoder.get()));
+    bsf->time_base_in = encoder->time_base;
+    check("cannot set colour_primaries", av_opt_set(bsf->priv_data, "colour_primaries", "9", 0));
+    check("cannot set transfer_characteristics", av_opt_set(bsf->priv_data, "transfer_characteristics", "16", 0));
+    check("cannot set matrix_coefficients", av_opt_set(bsf->priv_data, "matrix_coefficients", "9", 0));
+    check("cannot set video_full_range_flag", av_opt_set(bsf->priv_data, "video_full_range_flag", "0", 0));
+    check("cannot initialise hevc_metadata", av_bsf_init(bsf.get()));
+
+    Spool spool(o.output + ".spool.tmp");
+
+    const halide_device_interface_t* cuda = halide_cuda_device_interface();
+    Image x0(nullptr, W, H, 3), ping(nullptr, W, H, 3), pong(nullptr, W, H, 3), result(nullptr, W, H, 3);
+    for (Image* b : {&x0, &ping, &pong, &result})
+        check_halide("cannot allocate stage buffer", b->device_malloc(cuda));
+    Stats budget(1);
+    check_halide("cannot allocate budget", budget.device_malloc(cuda));
+    Stats stats_a(2), stats_b(2);
+    stats_a.fill(0.0f);
+    stats_a.set_host_dirty();
+    check_halide("cannot upload initial stats", stats_a.copy_to_device(cuda));
+    check_halide("cannot allocate stats", stats_b.device_malloc(cuda));
+    Stats* previous_stats = &stats_a;
+    Stats* next_stats = &stats_b;
+    Halide::Runtime::Buffer<float, 2> detail_map(1, 1);
+    detail_map.fill(0.0f);
+    std::optional<Halide::Runtime::Buffer<uint16_t, 3>> dump_planes;
+    FILE* dump = nullptr;
+    std::unique_ptr<FILE, int (*)(FILE*)> dump_owner(nullptr, std::fclose);
+    if (!o.dump_pq.empty()) {
+        dump = std::fopen(o.dump_pq.c_str(), "wb");
+        if (!dump)
+            throw std::runtime_error("cannot open --dump-pq output");
+        dump_owner.reset(dump);
+        dump_planes.emplace(W, H, 3);
+        check_halide("cannot allocate dump planes", dump_planes->device_malloc(cuda));
+    }
+    std::optional<state_aware::GpuScalePlan> plan;
+
+    Packet packet(av_packet_alloc()), encoded(av_packet_alloc()), filtered(av_packet_alloc());
+    Frame decoded(av_frame_alloc()), output(av_frame_alloc());
+    if (!packet || !encoded || !filtered || !decoded || !output)
+        fail("allocation failed", AVERROR(ENOMEM));
+
+    const int64_t base = in_stream->start_time == AV_NOPTS_VALUE ? 0 : in_stream->start_time;
+    const int64_t start_pts = base + av_rescale_q(int64_t(std::llround(o.start * AV_TIME_BASE)), AV_TIME_BASE_Q, tb);
+    const bool bounded = o.seconds > 0;
+    const int64_t end_pts =
+        bounded ? base + av_rescale_q(int64_t(std::llround((o.start + o.seconds) * AV_TIME_BASE)), AV_TIME_BASE_Q, tb) : 0;
+
+    const auto pipeline_started = Clock::now();
+    if (o.start > 0)
+        check("seek failed", av_seek_frame(raw_input, stream_index, start_pts, AVSEEK_FLAG_BACKWARD));
+
+    int64_t frames_out = 0, packets_spooled = 0, frame_host_transfers = 0;
+    int64_t first_pts = AV_NOPTS_VALUE;
+    std::string input_sw_format;
+    int source_pitch_y = 0, source_pitch_uv = 0, output_pitch_y = 0, output_pitch_uv = 0;
+    bool p010 = false;
+
+    const auto spool_filtered = [&] {
+        for (;;) {
+            const int r = av_bsf_receive_packet(bsf.get(), filtered.get());
+            if (r == AVERROR(EAGAIN) || r == AVERROR_EOF)
+                return;
+            check("hevc_metadata failed", r);
+            const SpoolHeader header{filtered->pts, filtered->dts, filtered->duration, filtered->flags, filtered->size};
+            spool.write(&header, sizeof(header));
+            spool.write(filtered->data, size_t(filtered->size));
+            ++packets_spooled;
+            av_packet_unref(filtered.get());
+        }
+    };
+    const auto drain_encoder = [&] {
+        for (;;) {
+            const int r = avcodec_receive_packet(encoder.get(), encoded.get());
+            if (r == AVERROR(EAGAIN) || r == AVERROR_EOF)
+                return;
+            check("encoding failed", r);
+            check("hevc_metadata send failed", av_bsf_send_packet(bsf.get(), encoded.get()));
+            spool_filtered();
+        }
+    };
+
+    const auto process = [&](AVFrame* frame) {
+        if (frame->format != AV_PIX_FMT_CUDA || !frame->hw_frames_ctx)
+            throw std::runtime_error("decoder returned a non-CUDA frame; software decoding is not supported");
+        const auto* source_frames = reinterpret_cast<const AVHWFramesContext*>(frame->hw_frames_ctx->data);
+        if (source_frames->sw_format != AV_PIX_FMT_NV12 && source_frames->sw_format != AV_PIX_FMT_P010) {
+            const char* name = av_get_pix_fmt_name(source_frames->sw_format);
+            throw std::runtime_error(std::string("unsupported decoded format ") + (name ? name : "unknown") +
+                                     ": only 4:2:0 NV12 and P010 are supported");
+        }
+        if (frame->width != source_width || frame->height != source_height)
+            throw std::runtime_error("decoded frame size changed mid-stream");
+        if (frame->color_trc == AVCOL_TRC_SMPTE2084 || frame->color_trc == AVCOL_TRC_ARIB_STD_B67)
+            throw std::runtime_error("HDR input is unsupported: SDR BT.709 sources only");
+        const bool frame_p010 = source_frames->sw_format == AV_PIX_FMT_P010;
+        const bool full_range = frame->color_range == AVCOL_RANGE_JPEG;
+        if (!plan) {
+            int hpos = 0, vpos = 128;
+            chroma_position(frame->chroma_location, hpos, vpos);
+            plan.emplace(source_width, source_height, crop, W, H, hpos, vpos);
+            p010 = frame_p010;
+            input_sw_format = av_get_pix_fmt_name(source_frames->sw_format);
+            source_pitch_y = frame->linesize[0];
+            source_pitch_uv = frame->linesize[1];
+        } else if (frame_p010 != p010)
+            throw std::runtime_error("decoded format changed mid-stream");
+
+        const halide_type_t element = p010 ? halide_type_of<uint16_t>() : halide_type_of<uint8_t>();
+        const int chroma_height = (source_height + 1) / 2;
+        DeviceView y(frame->data[0], element, source_width, source_height, frame->linesize[0], true);
+        DeviceView uv(frame->data[1], element, source_width, chroma_height, frame->linesize[1], true);
+        check_halide("linearize failed", plan->linearize(y.get(), uv.get(), p010, full_range, x0));
+        check_halide("budget failed", sa_budget(x0, budget));
+        Image* current = &x0;
+        for (const auto& s : stages) {
+            Image* next = current == &ping ? &pong : &ping;
+            if (s == "D") check_halide("deband failed", sa_deband(*current, 1.0f, o.deband_floor, *next));
+            else if (s == "E") check_halide("detail failed", sa_detail_pre(*current, o.gain, detail_map, *next));
+            else if (s == "J") check_halide("detail_jd4 failed", sa_detail_jd4(*current, x0, egain, 3.5f, *next));
+            else check_halide("formation failed", sa_formation(*current, budget, o.look, o.amp_max, *next));
+            current = next;
+        }
+        check_halide("project failed", sa_project(*current, budget, result));
+
+        av_frame_unref(output.get());
+        check("cannot get output frame", av_hwframe_get_buffer(frames.get(), output.get(), 0));
+        if (!output_pitch_y) {
+            output_pitch_y = output->linesize[0];
+            output_pitch_uv = output->linesize[1];
+        }
+        {
+            DeviceView y_out(output->data[0], halide_type_of<uint16_t>(), W, H, output->linesize[0], false);
+            DeviceView uv_out(output->data[1], halide_type_of<uint16_t>(), W, H / 2, output->linesize[1], false);
+            check_halide("pq_p010 failed", sa_pq_p010(result, *previous_stats, y_out.get(), uv_out.get(), *next_stats));
+            y_out.detach();
+            uv_out.detach();
+        }
+        y.detach();
+        uv.detach();
+        std::swap(previous_stats, next_stats);
+
+        if (dump) {
+            check_halide("encode_pq failed", sa_encode_pq(result, *dump_planes));
+            check_halide("dump download failed", dump_planes->copy_to_host());
+            ++frame_host_transfers;
+            const size_t bytes = size_t(W) * H * 3 * sizeof(uint16_t);
+            if (std::fwrite(dump_planes->data(), 1, bytes, dump) != bytes)
+                throw std::runtime_error("--dump-pq write failed");
+        }
+
+        output->pts = frame->best_effort_timestamp - first_pts;
+        output->duration = frame->duration;
+        output->color_primaries = AVCOL_PRI_BT2020;
+        output->color_trc = AVCOL_TRC_SMPTE2084;
+        output->colorspace = AVCOL_SPC_BT2020_NCL;
+        output->color_range = AVCOL_RANGE_MPEG;
+        for (;;) {
+            const int r = avcodec_send_frame(encoder.get(), output.get());
+            if (r == AVERROR(EAGAIN)) {
+                drain_encoder();
+                continue;
+            }
+            check("cannot send frame to encoder", r);
+            break;
+        }
+        drain_encoder();
+        ++frames_out;
+    };
+
+    bool draining = false, stop = false;
+    while (!stop) {
+        int r = avcodec_receive_frame(decoder.get(), decoded.get());
+        if (r >= 0) {
+            const int64_t pts = decoded->best_effort_timestamp;
+            if (pts == AV_NOPTS_VALUE)
+                throw std::runtime_error("decoded frame has no timestamp");
+            if (bounded && pts >= end_pts)
+                stop = true;
+            else if (pts >= start_pts) {
+                if (first_pts == AV_NOPTS_VALUE)
+                    first_pts = pts;
+                if (pts < first_pts)
+                    throw std::runtime_error("decoded timestamps went backwards");
+                process(decoded.get());
+            }
+            av_frame_unref(decoded.get());
+            continue;
+        }
+        if (r == AVERROR_EOF)
+            break;
+        if (r != AVERROR(EAGAIN) || draining)
+            fail("decoding failed", r);
+        r = av_read_frame(raw_input, packet.get());
+        if (r == AVERROR_EOF) {
+            check("decoder flush failed", avcodec_send_packet(decoder.get(), nullptr));
+            draining = true;
+            continue;
+        }
+        check("cannot read packet", r);
+        if (packet->stream_index == stream_index)
+            r = avcodec_send_packet(decoder.get(), packet.get());
+        av_packet_unref(packet.get());
+        check("decoding failed", r);
+    }
+    if (frames_out == 0)
+        throw std::runtime_error("no frames in the requested interval");
+
+    check("encoder flush failed", avcodec_send_frame(encoder.get(), nullptr));
+    drain_encoder();
+    check("hevc_metadata flush failed", av_bsf_send_packet(bsf.get(), nullptr));
+    spool_filtered();
+    if (packets_spooled != frames_out)
+        throw std::runtime_error("encoder produced " + std::to_string(packets_spooled) + " packets for " +
+                                 std::to_string(frames_out) + " frames");
+    check_halide("stats download failed", previous_stats->copy_to_host());
+    driver.synchronize(*g_cuda);
+    const auto pipeline_finished = Clock::now();
+
+    const unsigned max_cll = unsigned(std::min(65535.0, std::ceil(double((*previous_stats)(0)))));
+    const unsigned max_fall = unsigned(std::min(65535.0, std::ceil(double((*previous_stats)(1)))));
+    const std::vector<uint8_t> sei = hdr10_sei(max_cll, max_fall);
+
+    AVFormatContext* raw_output = nullptr;
+    check("cannot create Matroska muxer",
+          avformat_alloc_output_context2(&raw_output, nullptr, "matroska", o.output.c_str()));
+    std::unique_ptr<AVFormatContext, OutputDeleter> muxer(raw_output);
+    AVStream* out_stream = avformat_new_stream(raw_output, nullptr);
+    if (!out_stream)
+        fail("cannot create output stream", AVERROR(ENOMEM));
+    check("cannot copy filtered parameters", avcodec_parameters_copy(out_stream->codecpar, bsf->par_out));
+    out_stream->codecpar->codec_tag = 0;
+    out_stream->time_base = bsf->time_base_out;
+    out_stream->avg_frame_rate = fps;
+    out_stream->r_frame_rate = fps;
+
+    AVPacketSideData* mastering_data =
+        av_packet_side_data_new(&out_stream->codecpar->coded_side_data, &out_stream->codecpar->nb_coded_side_data,
+                                AV_PKT_DATA_MASTERING_DISPLAY_METADATA, sizeof(AVMasteringDisplayMetadata), 0);
+    if (!mastering_data)
+        fail("cannot attach mastering display metadata", AVERROR(ENOMEM));
+    auto* mastering = reinterpret_cast<AVMasteringDisplayMetadata*>(mastering_data->data);
+    std::memset(mastering, 0, sizeof(*mastering));
+    for (int c = 0; c < 3; ++c) {
+        mastering->display_primaries[c][0] = av_make_q(int(std::llround(kPrimaries[c][0] * 50000)), 50000);
+        mastering->display_primaries[c][1] = av_make_q(int(std::llround(kPrimaries[c][1] * 50000)), 50000);
+    }
+    mastering->white_point[0] = av_make_q(int(std::llround(kWhite[0] * 50000)), 50000);
+    mastering->white_point[1] = av_make_q(int(std::llround(kWhite[1] * 50000)), 50000);
+    mastering->max_luminance = av_make_q(int(std::llround(kMaxNits * 10000)), 10000);
+    mastering->min_luminance = av_make_q(int(std::llround(kMinNits * 10000)), 10000);
+    mastering->has_primaries = 1;
+    mastering->has_luminance = 1;
+    AVPacketSideData* light_data =
+        av_packet_side_data_new(&out_stream->codecpar->coded_side_data, &out_stream->codecpar->nb_coded_side_data,
+                                AV_PKT_DATA_CONTENT_LIGHT_LEVEL, sizeof(AVContentLightMetadata), 0);
+    if (!light_data)
+        fail("cannot attach content light metadata", AVERROR(ENOMEM));
+    auto* light = reinterpret_cast<AVContentLightMetadata*>(light_data->data);
+    light->MaxCLL = max_cll;
+    light->MaxFALL = max_fall;
+
+    if (!(raw_output->oformat->flags & AVFMT_NOFILE))
+        check("cannot open output", avio_open(&raw_output->pb, o.output.c_str(), AVIO_FLAG_WRITE));
+    check("cannot write Matroska header", avformat_write_header(raw_output, nullptr));
+
+    if (std::fflush(spool.file) || std::fseek(spool.file, 0, SEEK_SET))
+        throw std::runtime_error("cannot rewind packet spool");
+    std::vector<uint8_t> payload;
+    int64_t packets_muxed = 0;
+    for (SpoolHeader header{}; spool.read(&header, sizeof(header), true);) {
+        if (header.size <= 0)
+            throw std::runtime_error("packet spool corrupt");
+        payload.resize(size_t(header.size));
+        spool.read(payload.data(), payload.size(), false);
+        const std::vector<uint8_t> data = insert_sei(payload.data(), payload.size(), sei);
+        check("cannot allocate packet", av_new_packet(packet.get(), int(data.size())));
+        std::memcpy(packet->data, data.data(), data.size());
+        packet->pts = header.pts;
+        packet->dts = header.dts;
+        packet->duration = header.duration;
+        packet->flags = header.flags;
+        packet->stream_index = out_stream->index;
+        av_packet_rescale_ts(packet.get(), bsf->time_base_out, out_stream->time_base);
+        check("cannot mux packet", av_interleaved_write_frame(raw_output, packet.get()));
+        ++packets_muxed;
+    }
+    if (packets_muxed != packets_spooled)
+        throw std::runtime_error("packet spool lost packets");
+    check("cannot write Matroska trailer", av_write_trailer(raw_output));
+    check("cannot close output", avio_closep(&raw_output->pb));
+    const auto finished = Clock::now();
+
+    std::printf("{\"frames\": %lld, \"width\": %d, \"height\": %d, \"source_width\": %d, \"source_height\": %d, "
+                "\"crop\": [%d, %d, %d, %d], \"input_sw_format\": \"%s\", \"fps_num\": %d, \"fps_den\": %d, "
+                "\"first_input_pts\": %lld, \"timebase_num\": %d, \"timebase_den\": %d, \"order\": \"%s\", "
+                "\"pipeline_seconds\": %.6f, \"mux_seconds\": %.6f, \"total_seconds\": %.6f, "
+                "\"max_cll\": %u, \"max_fall\": %u, \"frame_host_transfers\": %lld, \"metadata_host_bytes\": 8, "
+                "\"source_pitch_y\": %d, \"source_pitch_uv\": %d, \"output_pitch_y\": %d, \"output_pitch_uv\": %d, "
+                "\"decode_surface\": \"cuda\", \"encode_surface\": \"cuda\", \"packets\": %lld}\n",
+                static_cast<long long>(frames_out), W, H, source_width, source_height, crop.width, crop.height, crop.x,
+                crop.y, input_sw_format.c_str(), fps.num, fps.den, static_cast<long long>(first_pts), tb.num, tb.den,
+                o.order.c_str(), seconds_between(pipeline_started, pipeline_finished),
+                seconds_between(pipeline_finished, finished), seconds_between(started, finished), max_cll, max_fall,
+                static_cast<long long>(frame_host_transfers), output_pitch_y, output_pitch_uv,
+                static_cast<long long>(packets_muxed));
+    std::fflush(stdout);
+    return 0;
+}
+
+}
+
+int main(int argc, char** argv)
+{
+    const auto started = Clock::now();
+    try {
+        return run(parse(argc, argv), started);
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "state_aware_gpu: %s\n", error.what());
+        return 1;
+    }
+}

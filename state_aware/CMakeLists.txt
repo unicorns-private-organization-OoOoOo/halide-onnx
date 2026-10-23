@@ -111,3 +111,28 @@ halide_onnx_stage_halide(features_probe)
 add_executable(cut_probe cut_probe.cpp)
 target_link_libraries(cut_probe PRIVATE halide_onnx_options sa_cutdetect sa_runtime Halide::Runtime)
 halide_onnx_stage_halide(cut_probe)
+
+option(HALIDE_ONNX_BUILD_GPU_STREAM "Build the GPU-resident FFmpeg stream (CUDA driver headers required)" OFF)
+if(HALIDE_ONNX_BUILD_GPU_STREAM)
+    target_sources(state_aware_generators PRIVATE generators/sa_gpu_io.cpp)
+    find_path(HALIDE_ONNX_CUDA_INCLUDE_DIR cuda.h
+        HINTS "$ENV{CUDA_PATH}/include"
+        DOC "CUDA driver API headers; no CUDA runtime library is linked"
+        REQUIRED)
+    foreach(_sa_gpu_io IN ITEMS sa_nv12_linearize sa_p010_linearize sa_pq_p010)
+        add_halide_library(${_sa_gpu_io} FROM state_aware_generators
+            GENERATOR ${_sa_gpu_io}
+            TARGETS ${sa_target}
+            USE_RUNTIME sa_runtime)
+    endforeach()
+    add_executable(state_aware_gpu gpu_main.cpp gpu_color.cpp)
+    target_include_directories(state_aware_gpu PRIVATE "${HALIDE_ONNX_CUDA_INCLUDE_DIR}")
+    target_link_libraries(state_aware_gpu PRIVATE
+        halide_onnx_options
+        sa_nv12_linearize sa_p010_linearize sa_pq_p010
+        sa_budget sa_deband sa_detail_pre sa_detail_jd4 sa_formation sa_project sa_encode_pq
+        sa_runtime Halide::Runtime FFmpeg::avformat FFmpeg::avcodec FFmpeg::avutil)
+    set_target_properties(state_aware_gpu PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
+    halide_onnx_stage_halide(state_aware_gpu)
+    halide_onnx_stage_ffmpeg(state_aware_gpu)
+endif()
