@@ -129,6 +129,7 @@ struct Args {
     int height = 0;
     std::string order = "F";
     float gain = 1.6f;
+    float look = 1.25f;
     float deband_floor = 2.0f;
     std::string output;
     std::string budget_from;
@@ -161,6 +162,9 @@ bool Parse(int argc, char **argv, Args &a) {
         } else if (k == "--gain") {
             if (!Need(i, argc, argv, v)) return false;
             a.gain = std::stof(v);
+        } else if (k == "--look") {
+            if (!Need(i, argc, argv, v)) return false;
+            a.look = std::stof(v);
         } else if (k == "--deband-floor") {
             if (!Need(i, argc, argv, v)) return false;
             a.deband_floor = std::stof(v);
@@ -204,7 +208,7 @@ int main(int argc, char **argv) {
     Args a;
     if (!Parse(argc, argv, a)) {
         std::cerr << "usage: state_aware_chain --input PATH --width W --height H "
-                     "--order F|E>F|F>E [--gain G] [--output PATH] [--iterations N]\n";
+                     "--order F|E>F|F>E [--gain G] [--look L] [--output PATH] [--iterations N]\n";
         return 2;
     }
     const int W = a.width, H = a.height;
@@ -310,7 +314,7 @@ int main(int argc, char **argv) {
             } else if (s == "J") {
                 e += Timed([&] { return sa_detail_jd4(*current, budgetSource, a.gain, 3.5f, *next); }, *next);
             } else {
-                f += Timed([&] { return sa_formation(*current, budget, 1.25f, 700.0f, *next); }, *next);
+                f += Timed([&] { return sa_formation(*current, budget, a.look, 700.0f, *next); }, *next);
                 formed = true;
             }
             current = next;

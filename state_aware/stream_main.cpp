@@ -1,6 +1,7 @@
 #include <fcntl.h>
 #include <io.h>
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -24,7 +25,7 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "usage: state_aware_stream WIDTH HEIGHT ORDER [GAIN] [DEBAND_FLOOR] [E_MULT] [LOOK] [AMP_MAX]\n"
                              "stdin: gbrp16le full-range BT.709 R'G'B' frames; stdout: gbrp16le PQ BT.2020 (10-bit << 6)\n"
                              "ORDER: stages D, E, J, F separated by '>', e.g. F or D>J>F\n"
-                             "E_MULT: excess-gain multiplier in [0,1], scales (gain-1); 1 = unchanged\n"
+                             "E_MULT: excess-gain multiplier in [0,1.5], scales (gain-1); 1 = unchanged\n"
                              "LOOK/AMP_MAX: formation look and amplitude ceiling; defaults 1.25/700\n");
         return 2;
     }
@@ -33,6 +34,10 @@ int main(int argc, char **argv) {
     const float gain = argc > 4 ? std::stof(argv[4]) : 1.6f;
     const float floor = argc > 5 ? std::stof(argv[5]) : 4.0f;
     const float emult = argc > 6 ? std::stof(argv[6]) : 1.0f;
+    if (!std::isfinite(emult) || emult < 0.0f || emult > 1.5f) {
+        std::fprintf(stderr, "E_MULT must be finite and in [0,1.5]\n");
+        return 2;
+    }
     const float egain = 1.0f + (gain - 1.0f) * emult;
     const float look = argc > 7 ? std::stof(argv[7]) : 1.25f;
     const float amp_max = argc > 8 ? std::stof(argv[8]) : 700.0f;

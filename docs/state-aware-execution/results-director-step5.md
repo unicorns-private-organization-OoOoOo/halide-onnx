@@ -60,3 +60,63 @@ look 1.25 -> 1.15, out709 0.0514 -> 0.0091 (under threshold, loop stops after
 
 Observer speed note: subsample-first rewrite + hoisted float32 matrices
 (kept Y-based gamut tol); current ms/frame not re-measured this step.
+
+## 6. Calibration 2: stronger look and detail controls
+
+The first calibration favoured the default look/detail over the weaker rule outputs.
+No relabelling or training was performed in response; a second blind calibration
+tests higher settings instead. V3 formation mathematics and its hard budget remain
+unchanged. `state_aware_stream` now explicitly accepts finite E_MULT in `[0, 1.5]`.
+For gain 1.6 and E_MULT 1.3, the J target gain is `1 + (1.6 - 1) * 1.3 = 1.78`;
+the existing per-pixel `g_max=3.5` cap is unchanged. Five captured frames produced
+byte-identical default PQ output with the old and rebuilt stream executables.
+On one bright and one dark frame, E_MULT 1.3 was byte-identical to an explicit
+J target gain of 1.78, and differed from the default output on 0.285% and 14.568%
+of channel samples respectively.
+
+`state_aware_chain --look` exposes the existing formation input for unquantised
+native-float preflight. `calib2_preflight.py` evaluated 15 frames at 1920 pixels
+wide (five windows, offsets 0/2/5 seconds) at each of 1.25, 1.4 and 1.55.
+Metrics use native BT.2020-nit arrays before PQ encoding, cast to float64 for
+analysis. Source-frame and native-output SHA-256 values, commands and all
+per-frame measurements are recorded in
+`G:/state-aware/director/calib2-evidence/preflight.json`.
+
+| Look | Largest APL ratio | Outside-P3 range | Outside-BT.2020 | Largest per-frame hue-direction p95 vs 1.25 |
+|---|---:|---:|---:|---:|
+| 1.25 | 1.100000112 | 0–65.625% | 0% | 0 degrees |
+| 1.4 | 1.100000114 | 0–72.789% | 0% | 0.738 degrees |
+| 1.55 | 1.100000115 | 0–76.875% | 0% | 0.852 degrees |
+
+No nonfinite, negative or over-1000-nit components were observed. The largest
+component was 691.87 nits. Hue-direction angles use the formation's weighted
+linear-RGB chromatic coordinates, with a fixed source/baseline chromatic mask;
+near-neutrals are counted as excluded, not assigned arbitrary hue. No chromatic
+pixels were lost. At look 1.55 the largest per-frame direction p99 was 1.645
+degrees and the largest single-pixel change was 4.233 degrees. CIE u'v' hue
+diagnostics are recorded separately (largest per-frame p95: 1.112 degrees).
+These observations support retaining 1.55 for this calibration, not a universal
+hue-preservation guarantee or a preference claim. P3 occupancy intentionally
+increases, while the native BT.2020 gamut and 1.1 APL budget remain respected.
+The skin-heavy window was selected by eye from the Civil War TLR-1 thumbnails:
+a close-up of a woman seated in a car at approximately 13.2 seconds.
+
+The blind renderer is `render_calib2.py`; it uses explicit source records, decodes
+once per pair, checks child exit statuses and complete-frame counts, and uses
+the existing `render_ab` encoder and pair-max HDR10 metadata helpers. Evidence
+and the render plan stay outside the review directory; A/B settings stay in
+`key.json`, not the README. Calibration-1 files are unchanged.
+
+Calibration-2 render completed and all 16 files passed the pinned ffprobe
+verification: HEVC Main 10, PQ/BT.2020/BT.2020nc limited range, mastering-display
+and pair-max CLL/FALL SEI on the first frame and every key frame. Each pair has
+identical dimensions, frame rate, frame count, duration and first PTS (zero).
+Nominal six-second windows contain 143–144 frames (5.959–6.006 seconds, depending
+on source rate/start alignment); paired sides match exactly. The control files
+are byte-identical. Files are `G:/state-aware/calib2/pair01_{A,B}.mkv` through
+`pair08_{A,B}.mkv`; the README uses `A / B / same` plus optional reason tags.
+The machine-readable verification is kept in
+`G:/state-aware/director/calib2-evidence/verification.json`, outside the blind
+review directory. No calibration labels or training data were changed.
+
+
