@@ -10,6 +10,7 @@ add_halide_generator(state_aware_generators
         generators/sa_features.cpp
         generators/sa_formation.cpp
         generators/sa_io.cpp
+        generators/sa_cutdetect.cpp
         generators/sa_observe.cpp
         generators/sa_project.cpp)
 
@@ -77,6 +78,10 @@ add_halide_library(sa_observe FROM state_aware_generators
     GENERATOR sa_observe
     TARGETS ${sa_target}
     USE_RUNTIME sa_runtime)
+add_halide_library(sa_cutdetect FROM state_aware_generators
+    GENERATOR sa_cutdetect
+    TARGETS ${sa_target}
+    USE_RUNTIME sa_runtime)
 
 add_executable(state_aware_chain chain_main.cpp)
 target_link_libraries(state_aware_chain PRIVATE
@@ -102,3 +107,7 @@ halide_onnx_stage_halide(observe_probe)
 add_executable(features_probe features_probe.cpp)
 target_link_libraries(features_probe PRIVATE halide_onnx_options sa_features sa_runtime Halide::Runtime)
 halide_onnx_stage_halide(features_probe)
+
+add_executable(cut_probe cut_probe.cpp)
+target_link_libraries(cut_probe PRIVATE halide_onnx_options sa_cutdetect sa_runtime Halide::Runtime)
+halide_onnx_stage_halide(cut_probe)

@@ -49,29 +49,24 @@ public:
         Expr edark = ewin_(x, y)[2] / 25.0f < 5.0f;
         Expr eedge = edark && (ewin_(x, y)[0] - ewin_(x, y)[1]) >= 12.0f;
         Expr eflm = edark && (ewin_(x, y)[0] - ewin_(x, y)[1]) < 12.0f;
-        Expr erc = ec(x, y)[0], eoc = ec(x, y)[2];
+        Expr erc = ec(x, y)[0];
         Expr ebR = gk0e * (ec(x - 1, y - 1)[0] + ec(x + 1, y - 1)[0] + ec(x - 1, y + 1)[0] + ec(x + 1, y + 1)[0]) +
                    gk1e * (ec(x, y - 1)[0] + ec(x, y + 1)[0] + ec(x - 1, y)[0] + ec(x + 1, y)[0]) + gk2e * erc;
         Expr ehR = erc - ebR;
+        Expr eoc = ec(x, y)[2];
         Expr ebO = gk0e * (ec(x - 1, y - 1)[2] + ec(x + 1, y - 1)[2] + ec(x - 1, y + 1)[2] + ec(x + 1, y + 1)[2]) +
                    gk1e * (ec(x, y - 1)[2] + ec(x, y + 1)[2] + ec(x - 1, y)[2] + ec(x + 1, y)[2]) + gk2e * eoc;
         Expr ehO = eoc - ebO;
         epx_(x, y) = Tuple(select(eedge, ehO * ehO, 0.0f), select(eedge, ehR * ehR, 0.0f),
-                           select(eedge, 1.0f, 0.0f), select(eflm, ehO * ehO, 0.0f),
-                           select(eflm, ehR * ehR, 0.0f), select(eflm, 1.0f, 0.0f));
+                           select(eedge, 1.0f, 0.0f));
         RDom erx(0, HW2, "obs_erx");
         RDom ery(0, HH2, "obs_ery");
-        eprow_(bx, y) = Tuple(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        eprow_(bx, y) = Tuple(0.0f, 0.0f, 0.0f);
         RDom eck(0, 128, "obs_eck");
         Expr exx = bx * 128 + eck.x;
         Expr exxOk = exx < HW2;
-        eprow_(bx, y) += Tuple(select(exxOk, epx_(min(exx, HW2 - 1), y)[0], 0.0f),
-                               select(exxOk, epx_(min(exx, HW2 - 1), y)[1], 0.0f),
-                               select(exxOk, epx_(min(exx, HW2 - 1), y)[2], 0.0f),
-                               select(exxOk, epx_(min(exx, HW2 - 1), y)[3], 0.0f),
-                               select(exxOk, epx_(min(exx, HW2 - 1), y)[4], 0.0f),
-                               select(exxOk, epx_(min(exx, HW2 - 1), y)[5], 0.0f));
-        etot_() = Tuple(sum(eprow_(0, ery.x)[0] + eprow_(1, ery.x)[0] + eprow_(2, ery.x)[0] + eprow_(3, ery.x)[0] + eprow_(4, ery.x)[0] + eprow_(5, ery.x)[0] + eprow_(6, ery.x)[0] + eprow_(7, ery.x)[0]), sum(eprow_(0, ery.x)[1] + eprow_(1, ery.x)[1] + eprow_(2, ery.x)[1] + eprow_(3, ery.x)[1] + eprow_(4, ery.x)[1] + eprow_(5, ery.x)[1] + eprow_(6, ery.x)[1] + eprow_(7, ery.x)[1]), sum(eprow_(0, ery.x)[2] + eprow_(1, ery.x)[2] + eprow_(2, ery.x)[2] + eprow_(3, ery.x)[2] + eprow_(4, ery.x)[2] + eprow_(5, ery.x)[2] + eprow_(6, ery.x)[2] + eprow_(7, ery.x)[2]), sum(eprow_(0, ery.x)[3] + eprow_(1, ery.x)[3] + eprow_(2, ery.x)[3] + eprow_(3, ery.x)[3] + eprow_(4, ery.x)[3] + eprow_(5, ery.x)[3] + eprow_(6, ery.x)[3] + eprow_(7, ery.x)[3]), sum(eprow_(0, ery.x)[4] + eprow_(1, ery.x)[4] + eprow_(2, ery.x)[4] + eprow_(3, ery.x)[4] + eprow_(4, ery.x)[4] + eprow_(5, ery.x)[4] + eprow_(6, ery.x)[4] + eprow_(7, ery.x)[4]), sum(eprow_(0, ery.x)[5] + eprow_(1, ery.x)[5] + eprow_(2, ery.x)[5] + eprow_(3, ery.x)[5] + eprow_(4, ery.x)[5] + eprow_(5, ery.x)[5] + eprow_(6, ery.x)[5] + eprow_(7, ery.x)[5]));
+        eprow_(bx, y) += Tuple(select(exxOk, epx_(min(exx, HW2 - 1), y)[0], 0.0f), select(exxOk, epx_(min(exx, HW2 - 1), y)[1], 0.0f), select(exxOk, epx_(min(exx, HW2 - 1), y)[2], 0.0f));
+        etot_() = Tuple(sum(eprow_(0, ery.x)[0] + eprow_(1, ery.x)[0] + eprow_(2, ery.x)[0] + eprow_(3, ery.x)[0] + eprow_(4, ery.x)[0] + eprow_(5, ery.x)[0] + eprow_(6, ery.x)[0] + eprow_(7, ery.x)[0]), sum(eprow_(0, ery.x)[1] + eprow_(1, ery.x)[1] + eprow_(2, ery.x)[1] + eprow_(3, ery.x)[1] + eprow_(4, ery.x)[1] + eprow_(5, ery.x)[1] + eprow_(6, ery.x)[1] + eprow_(7, ery.x)[1]), sum(eprow_(0, ery.x)[2] + eprow_(1, ery.x)[2] + eprow_(2, ery.x)[2] + eprow_(3, ery.x)[2] + eprow_(4, ery.x)[2] + eprow_(5, ery.x)[2] + eprow_(6, ery.x)[2] + eprow_(7, ery.x)[2]));
         cc_(x, y) = Tuple(
             pqEnc(203.0f * (0.21264f * pow(max(s(4 * x, 4 * y, 0), 0.0f), 2.4f) +
                             0.715145f * pow(max(s(4 * x, 4 * y, 1), 0.0f), 2.4f) +
@@ -115,22 +110,17 @@ public:
         Expr p2 = 0.002824f * fr - 0.019565f * fg + 1.016836f * fb;
         Expr oP3 = oy > 0.05f && (p0 < -1e-3f * oy || p1 < -1e-3f * oy || p2 < -1e-3f * oy);
         Expr a600 = oy > 600.0f;
-        px_(x, y) = Tuple(select(edge, hr * hr, 0.0f), select(edge, hrr * hrr, 0.0f),
-                          select(edge, 1.0f, 0.0f), select(flatm, hr * hr, 0.0f),
-                          select(flatm, hrr * hrr, 0.0f), select(flatm, 1.0f, 0.0f),
-                          select(o709, 1.0f, 0.0f), select(oP3, 1.0f, 0.0f), select(a600, 1.0f, 0.0f),
+        px_(x, y) = Tuple(select(o709, 1.0f, 0.0f), select(oP3, 1.0f, 0.0f), select(a600, 1.0f, 0.0f),
                           select(dark, 1.0f, 0.0f), oy, ry);
         rx = RDom(0, HW, "obs_rx"); ry2 = RDom(0, HH, "obs_ry");
-        prow_(bx, y) = Tuple(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        prow_(bx, y) = Tuple(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
         RDom ck(0, 128, "obs_ck");
         Expr pxx = bx * 128 + ck.x;
         Expr pxxOk = pxx < HW;
-        prow_(bx, y) += Tuple(select(pxxOk, px_(min(pxx, HW - 1), y)[0], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[1], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[2], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[3], 0.0f),
-select(pxxOk, px_(min(pxx, HW - 1), y)[4], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[5], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[6], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[7], 0.0f),
-select(pxxOk, px_(min(pxx, HW - 1), y)[8], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[9], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[10], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[11], 0.0f));
-        tot_() = Tuple(sum(prow_(0, ry2.x)[0] + prow_(1, ry2.x)[0] + prow_(2, ry2.x)[0] + prow_(3, ry2.x)[0] + prow_(4, ry2.x)[0] + prow_(5, ry2.x)[0] + prow_(6, ry2.x)[0] + prow_(7, ry2.x)[0]), sum(prow_(0, ry2.x)[1] + prow_(1, ry2.x)[1] + prow_(2, ry2.x)[1] + prow_(3, ry2.x)[1] + prow_(4, ry2.x)[1] + prow_(5, ry2.x)[1] + prow_(6, ry2.x)[1] + prow_(7, ry2.x)[1]), sum(prow_(0, ry2.x)[2] + prow_(1, ry2.x)[2] + prow_(2, ry2.x)[2] + prow_(3, ry2.x)[2] + prow_(4, ry2.x)[2] + prow_(5, ry2.x)[2] + prow_(6, ry2.x)[2] + prow_(7, ry2.x)[2]), sum(prow_(0, ry2.x)[3] + prow_(1, ry2.x)[3] + prow_(2, ry2.x)[3] + prow_(3, ry2.x)[3] + prow_(4, ry2.x)[3] + prow_(5, ry2.x)[3] + prow_(6, ry2.x)[3] + prow_(7, ry2.x)[3]), sum(prow_(0, ry2.x)[4] + prow_(1, ry2.x)[4] + prow_(2, ry2.x)[4] + prow_(3, ry2.x)[4] + prow_(4, ry2.x)[4] + prow_(5, ry2.x)[4] + prow_(6, ry2.x)[4] + prow_(7, ry2.x)[4]), sum(prow_(0, ry2.x)[5] + prow_(1, ry2.x)[5] + prow_(2, ry2.x)[5] + prow_(3, ry2.x)[5] + prow_(4, ry2.x)[5] + prow_(5, ry2.x)[5] + prow_(6, ry2.x)[5] + prow_(7, ry2.x)[5]), sum(prow_(0, ry2.x)[6] + prow_(1, ry2.x)[6] + prow_(2, ry2.x)[6] + prow_(3, ry2.x)[6] + prow_(4, ry2.x)[6] + prow_(5, ry2.x)[6] + prow_(6, ry2.x)[6] + prow_(7, ry2.x)[6]), sum(prow_(0, ry2.x)[7] + prow_(1, ry2.x)[7] + prow_(2, ry2.x)[7] + prow_(3, ry2.x)[7] + prow_(4, ry2.x)[7] + prow_(5, ry2.x)[7] + prow_(6, ry2.x)[7] + prow_(7, ry2.x)[7]), sum(prow_(0, ry2.x)[8] + prow_(1, ry2.x)[8] + prow_(2, ry2.x)[8] + prow_(3, ry2.x)[8] + prow_(4, ry2.x)[8] + prow_(5, ry2.x)[8] + prow_(6, ry2.x)[8] + prow_(7, ry2.x)[8]), sum(prow_(0, ry2.x)[9] + prow_(1, ry2.x)[9] + prow_(2, ry2.x)[9] + prow_(3, ry2.x)[9] + prow_(4, ry2.x)[9] + prow_(5, ry2.x)[9] + prow_(6, ry2.x)[9] + prow_(7, ry2.x)[9]), sum(prow_(0, ry2.x)[10] + prow_(1, ry2.x)[10] + prow_(2, ry2.x)[10] + prow_(3, ry2.x)[10] + prow_(4, ry2.x)[10] + prow_(5, ry2.x)[10] + prow_(6, ry2.x)[10] + prow_(7, ry2.x)[10]), sum(prow_(0, ry2.x)[11] + prow_(1, ry2.x)[11] + prow_(2, ry2.x)[11] + prow_(3, ry2.x)[11] + prow_(4, ry2.x)[11] + prow_(5, ry2.x)[11] + prow_(6, ry2.x)[11] + prow_(7, ry2.x)[11]));
+        prow_(bx, y) += Tuple(select(pxxOk, px_(min(pxx, HW - 1), y)[0], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[1], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[2], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[3], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[4], 0.0f), select(pxxOk, px_(min(pxx, HW - 1), y)[5], 0.0f));
+        tot_() = Tuple(sum(prow_(0, ry2.x)[0] + prow_(1, ry2.x)[0] + prow_(2, ry2.x)[0] + prow_(3, ry2.x)[0] + prow_(4, ry2.x)[0] + prow_(5, ry2.x)[0] + prow_(6, ry2.x)[0] + prow_(7, ry2.x)[0]), sum(prow_(0, ry2.x)[1] + prow_(1, ry2.x)[1] + prow_(2, ry2.x)[1] + prow_(3, ry2.x)[1] + prow_(4, ry2.x)[1] + prow_(5, ry2.x)[1] + prow_(6, ry2.x)[1] + prow_(7, ry2.x)[1]), sum(prow_(0, ry2.x)[2] + prow_(1, ry2.x)[2] + prow_(2, ry2.x)[2] + prow_(3, ry2.x)[2] + prow_(4, ry2.x)[2] + prow_(5, ry2.x)[2] + prow_(6, ry2.x)[2] + prow_(7, ry2.x)[2]), sum(prow_(0, ry2.x)[3] + prow_(1, ry2.x)[3] + prow_(2, ry2.x)[3] + prow_(3, ry2.x)[3] + prow_(4, ry2.x)[3] + prow_(5, ry2.x)[3] + prow_(6, ry2.x)[3] + prow_(7, ry2.x)[3]), sum(prow_(0, ry2.x)[4] + prow_(1, ry2.x)[4] + prow_(2, ry2.x)[4] + prow_(3, ry2.x)[4] + prow_(4, ry2.x)[4] + prow_(5, ry2.x)[4] + prow_(6, ry2.x)[4] + prow_(7, ry2.x)[4]), sum(prow_(0, ry2.x)[5] + prow_(1, ry2.x)[5] + prow_(2, ry2.x)[5] + prow_(3, ry2.x)[5] + prow_(4, ry2.x)[5] + prow_(5, ry2.x)[5] + prow_(6, ry2.x)[5] + prow_(7, ry2.x)[5]));
         mrow_(bx, y) = -1e30f;
-        mrow_(bx, y) = max(mrow_(bx, y), select(pxxOk, px_(min(pxx, HW - 1), y)[10], -1e30f));
+        mrow_(bx, y) = max(mrow_(bx, y), select(pxxOk, px_(min(pxx, HW - 1), y)[4], -1e30f));
         mx_() = maximum(max(max(max(mrow_(0, ry2.x), mrow_(1, ry2.x)), max(mrow_(2, ry2.x), mrow_(3, ry2.x))), max(max(mrow_(4, ry2.x), mrow_(5, ry2.x)), max(mrow_(6, ry2.x), mrow_(7, ry2.x)))));
         Expr n = max(cast<float>(HW * HH), 1.0f);
         Expr n2 = max(cast<float>(HW2 * HH2), 1.0f);
@@ -138,9 +128,9 @@ select(pxxOk, px_(min(pxx, HW - 1), y)[8], 0.0f), select(pxxOk, px_(min(pxx, HW 
         Expr heRef = etot_()[1] / max(etot_()[2], 1.0f);
         summary(i) =
             select(i == 0, sqrt(max(heOut, 0.0f)) / max(sqrt(max(heRef, 0.0f)), 0.4f),
-                   i == 1, etot_()[2] / n2, i == 2, tot_()[6] / n,
-                   i == 3, tot_()[7] / n, i == 4, (tot_()[10] / n) / max(tot_()[11] / n, 0.5f), i == 5,
-                   tot_()[8] / n, i == 6, mx_(), i == 7, mx_(), 0.0f);
+                   i == 1, etot_()[2] / n2, i == 2, tot_()[0] / n,
+                   i == 3, tot_()[1] / n, i == 4, (tot_()[4] / n) / max(tot_()[5] / n, 0.5f), i == 5,
+                   tot_()[2] / n, i == 6, mx_(), i == 7, mx_(), 0.0f);
         summary.bound(i, 0, 8);
     }
 
