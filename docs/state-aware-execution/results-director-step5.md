@@ -192,3 +192,35 @@ Evidence is `G:/state-aware/director/calib3-evidence/feature-proof.json`.
 No earlier preferences, labels, training data or review videos were changed.
 Calibration 3 remains unscored; no relabelling or model training was performed.
 
+
+## 8. Calibration 4: skin-limit downward comparison
+
+`G:/state-aware/calib4/` contains six numbered blind pairs, six seconds nominal
+per window: five compare look 1.25 against 1.1, and one is an identical control.
+Detail remains at E_MULT 1.0 throughout. Neither historical director rule is
+applied. This is preference-data collection, not a new fitted director.
+
+All sources belong to the training split. The categories are Civil War 19.52 s
+(the opening shot reported cooked even at 1.25), one Oppenheimer face shot, one
+brown/dark-skin face window, one warm/tungsten-lit face window, and one cool
+daylight face window, plus the control. The explicit source records, starts and
+categories are in `G:/state-aware/director/calib4-evidence/plan.json`
+(seed 20261026).
+
+The existing `render_calib2.py`/`render_ab` path rendered serially and verified
+all 12 files: HEVC Main 10, PQ, BT.2020/BT.2020nc limited range, mastering-display
+and pair-max CLL/FALL SEI on every key frame. Within every pair, dimensions,
+frame rate, frame count, duration and timestamps match; first PTS is zero.
+Verification reported zero problems; rendering plus verification took 215.99
+seconds. Files are `pair01_{A,B}.mkv` through `pair06_{A,B}.mkv`. The README
+gives only the `A / B / same` response format; the answer mapping is in
+`key.json`, to be opened after scoring. Verification stays outside the review
+folder at `G:/state-aware/director/calib4-evidence/verification.json`.
+
+The shared feature table now covers all four rounds: **34 pairs, 27 unique
+windows, 324 sampled frames**. The four new calib4 windows were measured with
+the same fixed-look full-detail counterfactuals and YuNet face convention as
+section 7; two calib4 windows shared payloads with earlier windows. Collection
+of the additions completed in 35.46 seconds. Calibration 4 remains unscored; no
+relabelling or model training was performed.
+
