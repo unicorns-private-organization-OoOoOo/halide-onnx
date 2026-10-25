@@ -6,6 +6,7 @@ build/
 __pycache__/
 /ext/*
 !/ext/samples/
+!/ext/maths
 !/ext/pycode/
 /ext/pycode/*
 !/ext/pycode/models/
