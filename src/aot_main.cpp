@@ -3,6 +3,7 @@
 #include <Halide.h>
 #include <halide_onnx/detail/windows_job.h>
 
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -10,6 +11,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#endif
 
 #include <cstdio>
 #include <algorithm>
@@ -21,6 +23,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -33,10 +36,19 @@ constexpr const char* usage =
     "CPU model generation rejects them. --profile adds Halide's sampling profiler and\n"
     "writes NAME_BACKEND.funcs.tsv mapping Halide Func names to ONNX nodes.\n";
 
+#ifndef _WIN32
+std::string utf8(std::string_view text) {
+    return std::string(text);
+}
+#endif
+
 std::string utf8(std::wstring_view text) {
     if (text.empty()) {
         return {};
     }
+#ifndef _WIN32
+    return std::filesystem::path(std::wstring(text)).string();
+#else
     const int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
                                            static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
     if (length <= 0) {
@@ -46,6 +58,7 @@ std::string utf8(std::wstring_view text) {
     WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()),
                         result.data(), length, nullptr, nullptr);
     return result;
+#endif
 }
 
 int parse_capability(std::wstring_view value) {
@@ -256,3 +269,17 @@ int wmain(int argc, wchar_t** argv) {
         return 1;
     }
 }
+
+#ifndef _WIN32
+int main(int argc, char** argv) {
+    std::vector<std::wstring> arguments;
+    for (int i = 0; i < argc; ++i) {
+        arguments.push_back(std::filesystem::path(argv[i]).wstring());
+    }
+    std::vector<wchar_t*> pointers;
+    for (auto& argument : arguments) {
+        pointers.push_back(argument.data());
+    }
+    return wmain(argc, pointers.data());
+}
+#endif

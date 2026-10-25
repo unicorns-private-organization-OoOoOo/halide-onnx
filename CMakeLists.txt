@@ -37,10 +37,31 @@ file(DOWNLOAD
 )
 include("${CPM_DOWNLOAD_LOCATION}")
 
-if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
+if(NOT WIN32)
+    option(HALIDE_ONNX_CUDA "Run the CUDA device tests" OFF)
+    find_package(Halide 21.0.0 EXACT CONFIG REQUIRED COMPONENTS shared)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    CPMAddPackage(
+        NAME FFmpegSDK
+        VERSION 8.1.3
+        URL "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-linux64-lgpl-shared-8.1.tar.xz"
+        URL_HASH SHA256=d4d7b6936f492c0b866b1cb4a29a1bbae09d6a064b4ec4eb90c95bed7969535a
+        DOWNLOAD_ONLY YES
+    )
+    foreach(_ffmpeg_component IN ITEMS avutil swresample avcodec avformat swscale)
+        add_library(FFmpeg::${_ffmpeg_component} SHARED IMPORTED GLOBAL)
+        set_target_properties(FFmpeg::${_ffmpeg_component} PROPERTIES
+            IMPORTED_LOCATION "${FFmpegSDK_SOURCE_DIR}/lib/lib${_ffmpeg_component}.so"
+            INTERFACE_INCLUDE_DIRECTORIES "${FFmpegSDK_SOURCE_DIR}/include")
+    endforeach()
+    list(APPEND CMAKE_BUILD_RPATH "${FFmpegSDK_SOURCE_DIR}/lib")
+    add_link_options(LINKER:--disable-new-dtags)
+    function(halide_onnx_stage_ffmpeg target)
+    endfunction()
+elseif(NOT MSVC OR NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
     message(FATAL_ERROR "The pinned Halide SDK requires a Windows x64 MSVC toolchain.")
-endif()
-
+else()
+set(HALIDE_ONNX_CUDA ON)
 CPMAddPackage(
     NAME HalideSDK
     VERSION 21.0.0
@@ -53,6 +74,7 @@ find_package(Halide 21.0.0 EXACT CONFIG REQUIRED COMPONENTS shared
     PATHS "${HalideSDK_SOURCE_DIR}" NO_DEFAULT_PATH)
 
 include(cmake/FFmpeg.cmake)
+endif()
 include(cmake/CompileOnnx.cmake)
 include(CTest)
 
@@ -67,10 +89,16 @@ function(halide_onnx_stage_halide target)
         VERBATIM)
 endfunction()
 
+if(WIN32)
 add_library(halide_onnx_sha256 STATIC src/platform/sha256.cpp)
 target_link_libraries(halide_onnx_sha256 PUBLIC halide_onnx_options PRIVATE bcrypt)
 
 add_library(halide_onnx_windows_job STATIC src/platform/windows_job.cpp)
+else()
+add_library(halide_onnx_sha256 STATIC src/platform/sha256_openssl.cpp)
+target_link_libraries(halide_onnx_sha256 PUBLIC halide_onnx_options PRIVATE OpenSSL::Crypto)
+add_library(halide_onnx_windows_job STATIC src/platform/posix_job.cpp)
+endif()
 target_link_libraries(halide_onnx_windows_job PUBLIC halide_onnx_options)
 add_executable(halide_onnx_bounded_run src/bounded_run_main.cpp)
 target_link_libraries(halide_onnx_bounded_run PRIVATE halide_onnx_windows_job)
@@ -114,6 +142,7 @@ target_link_libraries(halide_onnx_media
 add_library(halide_onnx_yunet STATIC src/image.cpp src/yunet.cpp)
 target_link_libraries(halide_onnx_yunet PUBLIC halide_onnx_runtime halide_onnx_media)
 
+if(WIN32)
 add_executable(halide_onnx_demo main.cpp)
 target_link_libraries(halide_onnx_demo PRIVATE
     halide_onnx_runtime halide_onnx_media halide_onnx_yunet yunet_cpu_model yunet_cuda_model)
@@ -125,8 +154,14 @@ halide_onnx_stage_ffmpeg(halide_onnx_demo)
 
 add_subdirectory(benchmark)
 add_subdirectory(state_aware)
+endif()
 
 
 if(BUILD_TESTING)
     add_subdirectory(tests)
+endif()
+
+if(NOT WIN32)
+    find_package(Threads REQUIRED)
+    include(cmake/LinuxPackage.cmake)
 endif()

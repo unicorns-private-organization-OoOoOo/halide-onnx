@@ -513,7 +513,11 @@ void expect_exact(std::string_view name, const std::vector<float>& actual, const
 
 void require_target(const Halide::Target& target, const RunOptions& options) {
     const auto text = target.to_string();
+#ifdef _WIN32
     require(target.os == Halide::Target::Windows && target.arch == Halide::Target::X86 && target.bits == 64, text);
+#else
+    require(target.os == Halide::Target::Linux && target.arch == Halide::Target::X86 && target.bits == 64, text);
+#endif
     require(target.has_feature(Halide::Target::SSE41), text);
     require(target.has_feature(Halide::Target::AVX), text);
     require(target.has_feature(Halide::Target::AVX2), text);

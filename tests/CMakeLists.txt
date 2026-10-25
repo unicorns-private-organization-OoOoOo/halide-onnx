@@ -31,16 +31,25 @@ add_executable(halide_onnx_test_yunet test_yunet.cpp)
 target_link_libraries(halide_onnx_test_yunet PRIVATE halide_onnx_test_support halide_onnx_yunet)
 halide_onnx_stage_ffmpeg(halide_onnx_test_yunet)
 
+if(WIN32)
 add_executable(halide_onnx_test_bounded_run test_bounded_run.cpp)
 target_link_libraries(halide_onnx_test_bounded_run PRIVATE
     halide_onnx_test_support halide_onnx_windows_job)
 add_dependencies(halide_onnx_test_bounded_run halide_onnx_aot halide_onnx_bounded_run)
+endif()
 
+if(HALIDE_ONNX_CUDA)
 add_executable(halide_onnx_test_cuda_target test_cuda_target.cpp)
 target_link_libraries(halide_onnx_test_cuda_target PRIVATE
     halide_onnx_test_support halide_onnx_runtime branching_cuda_model)
+endif()
 
 function(halide_onnx_guarded_test name target)
+    if(NOT TARGET ${target} OR (NOT HALIDE_ONNX_CUDA AND name MATCHES "cuda"))
+        add_test(NAME ${name} COMMAND "${CMAKE_COMMAND}" -E false)
+        set_tests_properties(${name} PROPERTIES DISABLED TRUE)
+        return()
+    endif()
     add_test(NAME ${name} COMMAND "$<TARGET_FILE:halide_onnx_bounded_run>" --
         "$<TARGET_FILE:${target}>" ${ARGN})
     set_tests_properties(${name} PROPERTIES TIMEOUT 920)
