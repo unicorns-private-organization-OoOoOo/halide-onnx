@@ -218,9 +218,13 @@ gives only the `A / B / same` response format; the answer mapping is in
 folder at `G:/state-aware/director/calib4-evidence/verification.json`.
 
 The shared feature table now covers all four rounds: **34 pairs, 27 unique
-windows, 324 sampled frames**. The four new calib4 windows were measured with
-the same fixed-look full-detail counterfactuals and YuNet face convention as
-section 7; two calib4 windows shared payloads with earlier windows. Collection
-of the additions completed in 35.46 seconds. Calibration 4 remains unscored; no
-relabelling or model training was performed.
+windows, 324 sampled frames**. Every window is measured with fixed-look
+full-detail counterfactuals at looks 1.1, 1.25 and 1.5, so the downward
+calib4 labels have a matching 1.1 counterfactual and earlier rounds keep
+cross-round comparability. The signature covers the look set, so the look-set
+change invalidated the earlier windows and they were re-measured; four calib4
+windows were newly measured and two shared earlier payloads. Collection of the
+three-look table completed in 208.11 seconds. Calibration 4 remains unscored;
+no relabelling or model training was performed.
+
 

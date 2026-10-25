@@ -20,7 +20,7 @@ import numpy as np
 
 import render_ab as R
 
-LOOKS = (1.25, 1.5)
+LOOKS = (1.1, 1.25, 1.5)
 FIELDS = ("edge_gain", "dark_edge_fraction", "outside_709", "outside_p3", "apl_ratio", "above_600",
           "peak_luma_sampled", "source_chroma_mean", "output_chroma_mean", "chroma_ratio",
           "source_chromatic_fraction", "neutralized_fraction", "output_chroma_rms")
@@ -32,7 +32,7 @@ DETECTOR = {"input_size": [640, 640], "score_threshold": 0.6, "nms_threshold": 0
             "input": "gbrp16le/65280 clamp, floor(x*255+0.5) BGR8, cv2.resize 640x640 INTER_LINEAR (stretch)",
             "boxes": "x,y,w,h scaled independently by W/640 and H/640, clipped to frame",
             "backend": "OpenCV CPU default"}
-CONVENTION = ("fixed-look counterfactual: every window measured at detail multiplier 1 with looks 1.25 and 1.5 "
+CONVENTION = ("fixed-look counterfactual: every window measured at detail multiplier 1 with looks 1.1, 1.25 and 1.5 "
               "regardless of the settings rendered for review")
 LEGACY_SECONDS = 6.0
 
@@ -139,12 +139,12 @@ def native_readings(native, raw, height, frames, uid, work):
     out = work / "native.jsonl"
     run([native, str(R.WIDTH), str(height), str(raw), str(out)], f"{uid}: native helper")
     rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines() if line.strip()]
-    if len(rows) != 2 * frames:
-        raise Failure(f"{uid}: native wrote {len(rows)} rows for {frames} samples")
-    readings = {}
+    if len(rows) != len(LOOKS) * frames:
+        raise Failure(f"{uid}: native wrote {len(rows)} rows for {frames} samples at {len(LOOKS)} looks")
+    readings, labels = {}, {float(np.float32(look)): look for look in LOOKS}
     for row in rows:
-        key = (int(row["frame"]), float(row["look"]))
-        if key[1] not in LOOKS or key in readings or not 0 <= key[0] < frames:
+        key = (int(row["frame"]), labels.get(float(np.float32(row["look"]))))
+        if key[1] is None or key in readings or not 0 <= key[0] < frames:
             raise Failure(f"{uid}: unexpected native row frame={row['frame']} look={row['look']}")
         for field in FIELDS:
             value = row.get(field, "missing")

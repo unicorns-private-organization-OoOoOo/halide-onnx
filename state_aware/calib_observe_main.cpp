@@ -62,7 +62,7 @@ int main(int argc, char **argv) {
         std::fclose(in);
         return 1;
     }
-    const float looks[2] = {1.25f, 1.5f};
+    const float looks[3] = {1.1f, 1.25f, 1.5f};
     halide_device_interface_t *cuda = const_cast<halide_device_interface_t *>(halide_cuda_device_interface());
     Planes planes(W, H, 3);
     Image x0(nullptr, W, H, 3), debanded(nullptr, W, H, 3), detailed(nullptr, W, H, 3);
