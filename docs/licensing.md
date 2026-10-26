@@ -18,8 +18,12 @@
 
 ## Phase 2: licence-bound model keys
 The goal is that a model only decrypts on a machine with a valid licence:
-- The server never ships the master key. For each activated licence + HWID, it returns that release's model key (`key_id` ≥ 1), **wrapped** under a key derived from licence key + HWID + a server secret.
-- The backend's `LicensedKeys : ModelKeys` unwraps it in memory at load. `Session` and `YunetDetector` already accept a `ModelKeys`, so no API change is needed.
+- The server never ships the master key. It returns that release's model key (`key_id` ≥ 1) **wrapped to this machine**, using a per-machine key pair:
+  1. At activation, the app generates an ECDH P-256 key pair (Windows CNG). It stores the private key DPAPI-protected and sends the public key with the licence key and HWID hash.
+  2. The server records the public key against the activation. Per model key, it derives `wrap = HKDF(ECDH(server_ephemeral, machine_public), "hxm-wrap" || licence_id || key_id)` and returns `AES-256-GCM(wrap, model_key)` together with its ephemeral public key.
+  3. The client recomputes the same ECDH secret with its private key and unwraps. Nothing the client needs is a server secret, and nothing a copied cache needs is portable: the private key is bound to this Windows user and machine by DPAPI.
+  - A simpler fallback, deliberately weaker: `wrap = HKDF(licence_key, HWID hash || key_id)`. The server can compute it because it stores the licence key, and so can the client. But anyone holding the licence key and a matching HWID can unwrap. Prefer ECDH.
+- The backend's `LicensedKeys : ModelKeys` unwraps in memory at load. `Session` and `YunetDetector` already accept a `ModelKeys`, so no API change is needed.
 - Models for phase 2 are sealed under `key_id` ≥ 1 masters that live **only on the server and the release build machine**, never in the binary.
 - **This gives real enforcement:** a copied binary without activation can't load the models. A patched binary still can't, because the key isn't in it.
 - **Limitation:** once decrypted, the weights live in process memory. A determined attacker on an activated machine can still extract them.
