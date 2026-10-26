@@ -150,16 +150,14 @@ Session::Session(const CompiledModel& model, const std::filesystem::path& weight
         }
         weights_ = std::make_unique_for_overwrite<float[]>(model.weight_bytes / sizeof(float));
         const std::span<std::byte> plain(reinterpret_cast<std::byte*>(weights_.get()), model.weight_bytes);
-        if (detail::is_hxm(bytes)) {
+        if (bytes.size() == model.weight_bytes) {
+            std::copy(bytes.begin(), bytes.end(), plain.begin());
+        } else {
             try {
                 detail::hxm_open(bytes, model.model_sha256, keys, plain);
             } catch (const std::exception& error) {
                 invalid(model, "weights file '" + weights_path.string() + "': " + error.what());
             }
-        } else if (bytes.size() == model.weight_bytes) {
-            std::copy(bytes.begin(), bytes.end(), plain.begin());
-        } else {
-            invalid(model, "weights file '" + weights_path.string() + "' has the wrong length");
         }
         if (detail::sha256(plain) != model.weights_sha256) {
             invalid(model, "weights file '" + weights_path.string() + "' does not match the descriptor hash");
