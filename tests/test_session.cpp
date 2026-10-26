@@ -1,3 +1,4 @@
+#include "halide_onnx/detail/hxm.h"
 #include "halide_onnx/detail/sha256.h"
 #include "halide_onnx/session.h"
 #include "halide_onnx/yunet.h"
@@ -219,17 +220,41 @@ void check_invalid_inputs(Session& session, const CompiledModel& model, const Fi
     require_throws([&] { session.run({}); }, "no inputs");
 }
 
+struct WrongKeys final : halide_onnx::ModelKeys {
+    halide_onnx::MasterKey master(std::uint32_t) const override { return halide_onnx::MasterKey{}; }
+};
+
 void check_blobs(const CompiledModel& model, const CompiledModel& other, const fs::path& weights_dir,
                  bool require_distinct) {
     const fs::path good = weights_dir / text(model.weights_filename);
-    require(halide_onnx::detail::sha256_file(good) == model.weights_sha256, "staged blob matches descriptor SHA-256");
+    auto bytes = halide_onnx::tests::read_binary(good);
+    const bool sealed = halide_onnx::detail::is_hxm(bytes);
+    if (sealed) {
+        require(bytes.size() == halide_onnx::detail::hxm_header_bytes + model.weight_bytes + halide_onnx::detail::hxm_tag_bytes,
+                "sealed blob size");
+        require(halide_onnx::detail::sha256(bytes) != model.weights_sha256, "sealed blob is not the plaintext");
+    } else {
+        require(halide_onnx::detail::sha256_file(good) == model.weights_sha256, "staged blob matches descriptor SHA-256");
+        require(bytes.size() == model.weight_bytes, "staged blob size");
+    }
     halide_onnx::tests::TempDirectory temp("session_blobs");
     require_throws([&] { Session session(model, temp.file("missing.weights.bin")); }, "missing blob");
-    auto bytes = halide_onnx::tests::read_binary(good);
-    require(bytes.size() == model.weight_bytes, "staged blob size");
     const auto truncated = temp.file("truncated.weights.bin");
     halide_onnx::tests::write_binary(truncated, std::span(bytes).first(bytes.size() - sizeof(float)));
     require_throws([&] { Session session(model, truncated); }, "truncated blob");
+    if (sealed) {
+        require_throws([&] { Session session(model, good, WrongKeys{}); }, "wrong master key");
+        auto header = bytes;
+        header[20] ^= std::byte{0x01};
+        const auto relabelled = temp.file("relabelled.hxm");
+        halide_onnx::tests::write_binary(relabelled, header);
+        require_throws([&] { Session session(model, relabelled); }, "altered model fingerprint");
+        auto tag = bytes;
+        tag.back() ^= std::byte{0x01};
+        const auto retagged = temp.file("retagged.hxm");
+        halide_onnx::tests::write_binary(retagged, tag);
+        require_throws([&] { Session session(model, retagged); }, "altered tag");
+    }
     bytes[bytes.size() / 2] ^= std::byte{0x01};
     const auto altered = temp.file("altered.weights.bin");
     halide_onnx::tests::write_binary(altered, bytes);

@@ -1,5 +1,6 @@
 #include "halide_onnx/session.h"
 
+#include "halide_onnx/detail/hxm.h"
 #include "halide_onnx/detail/sha256.h"
 
 #include <HalideRuntime.h>
@@ -88,7 +89,7 @@ TensorView OwnedTensor::view() const noexcept
     return {spec, {storage.get(), storage ? element_count : 0}};
 }
 
-Session::Session(const CompiledModel& model, const std::filesystem::path& weights_path)
+Session::Session(const CompiledModel& model, const std::filesystem::path& weights_path, const ModelKeys& keys)
     : model_(model)
 {
     install_error_handler();
@@ -138,17 +139,27 @@ Session::Session(const CompiledModel& model, const std::filesystem::path& weight
             invalid(model, "cannot open weights file '" + weights_path.string() + "'");
         }
         std::streamoff const size = file.tellg();
-        if (size < 0 || static_cast<std::uintmax_t>(size) != model.weight_bytes) {
+        std::uintmax_t const sealed = detail::hxm_header_bytes + model.weight_bytes + detail::hxm_tag_bytes;
+        if (size < 0 || (static_cast<std::uintmax_t>(size) != model.weight_bytes && static_cast<std::uintmax_t>(size) != sealed)) {
             invalid(model, "weights file '" + weights_path.string() + "' has the wrong length");
         }
+        std::vector<std::byte> bytes(static_cast<std::size_t>(size));
         file.seekg(0);
-        weights_ = std::make_unique_for_overwrite<float[]>(model.weight_bytes / sizeof(float));
-        if (!file.read(reinterpret_cast<char*>(weights_.get()), static_cast<std::streamsize>(model.weight_bytes))
-            || file.peek() != std::ifstream::traits_type::eof()) {
+        if (!file.read(reinterpret_cast<char*>(bytes.data()), size) || file.peek() != std::ifstream::traits_type::eof()) {
             invalid(model, "failed to read weights file '" + weights_path.string() + "' exactly");
         }
-        if (detail::sha256(std::as_bytes(std::span(weights_.get(), model.weight_bytes / sizeof(float))))
-            != model.weights_sha256) {
+        weights_ = std::make_unique_for_overwrite<float[]>(model.weight_bytes / sizeof(float));
+        const std::span<std::byte> plain(reinterpret_cast<std::byte*>(weights_.get()), model.weight_bytes);
+        if (bytes.size() == model.weight_bytes) {
+            std::copy(bytes.begin(), bytes.end(), plain.begin());
+        } else {
+            try {
+                detail::hxm_open(bytes, model.model_sha256, keys, plain);
+            } catch (const std::exception& error) {
+                invalid(model, "weights file '" + weights_path.string() + "': " + error.what());
+            }
+        }
+        if (detail::sha256(plain) != model.weights_sha256) {
             invalid(model, "weights file '" + weights_path.string() + "' does not match the descriptor hash");
         }
     }

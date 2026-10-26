@@ -1,6 +1,7 @@
 #pragma once
 
 #include "halide_onnx/compiled_model.h"
+#include "halide_onnx/model_keys.h"
 
 #include <cstddef>
 #include <string>
@@ -34,7 +35,8 @@ struct RunTimings {
 
 class Session {
 public:
-    Session(const CompiledModel& model, const std::filesystem::path& weights_path);
+    Session(const CompiledModel& model, const std::filesystem::path& weights_path,
+            const ModelKeys& keys = embedded_keys());
     ~Session() noexcept;
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;

@@ -76,6 +76,7 @@ find_package(Halide 21.0.0 EXACT CONFIG REQUIRED COMPONENTS shared
 include(cmake/FFmpeg.cmake)
 endif()
 include(cmake/CompileOnnx.cmake)
+include(cmake/MasterKey.cmake)
 include(CTest)
 
 add_library(halide_onnx_options INTERFACE)
@@ -92,6 +93,11 @@ endfunction()
 if(WIN32)
 add_library(halide_onnx_sha256 STATIC src/platform/sha256.cpp)
 target_link_libraries(halide_onnx_sha256 PUBLIC halide_onnx_options PRIVATE bcrypt)
+
+halide_onnx_master_key_header("${CMAKE_BINARY_DIR}/generated/keys/hxm_master_key.h")
+add_library(halide_onnx_hxm STATIC src/platform/hxm.cpp)
+target_include_directories(halide_onnx_hxm PRIVATE "${CMAKE_BINARY_DIR}/generated/keys")
+target_link_libraries(halide_onnx_hxm PUBLIC halide_onnx_options PRIVATE bcrypt)
 
 add_library(halide_onnx_windows_job STATIC src/platform/windows_job.cpp)
 else()
@@ -120,7 +126,7 @@ add_library(halide_onnx_compiler STATIC
     src/emitters/transpose.cpp)
 target_link_libraries(halide_onnx_compiler
     PUBLIC halide_onnx_options Halide::Halide
-    PRIVATE halide_onnx_windows_job halide_onnx_sha256)
+    PRIVATE halide_onnx_windows_job halide_onnx_sha256 halide_onnx_hxm)
 
 add_executable(halide_onnx_aot src/aot_main.cpp)
 target_link_libraries(halide_onnx_aot PRIVATE halide_onnx_compiler)
@@ -129,10 +135,10 @@ halide_onnx_stage_halide(halide_onnx_aot)
 halide_onnx_add_runtime()
 add_library(halide_onnx_runtime STATIC src/session.cpp)
 target_link_libraries(halide_onnx_runtime
-    PUBLIC halide_onnx_options Halide::Runtime halide_onnx_aot_runtime
+    PUBLIC halide_onnx_options Halide::Runtime halide_onnx_aot_runtime halide_onnx_hxm
     PRIVATE halide_onnx_sha256)
 
-halide_onnx_add_model(NAME yunet MODEL ext/pycode/models/face_detection_yunet_2023mar.onnx)
+halide_onnx_add_model(NAME yunet MODEL ext/pycode/models/face_detection_yunet_2023mar.onnx ENCRYPT)
 
 add_library(halide_onnx_media STATIC src/media/ffmpeg_image.cpp)
 target_link_libraries(halide_onnx_media

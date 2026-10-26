@@ -30,11 +30,12 @@ namespace {
 constexpr const char* usage =
     "Usage:\n"
     "  halide_onnx_aot --model PATH --name NAME --backend cpu|cuda --output-dir DIR\n"
-    "                  [--autoscheduler-plugin PATH --cuda-capability CAP] [--profile]\n"
+    "                  [--autoscheduler-plugin PATH --cuda-capability CAP] [--profile] [--encrypt]\n"
     "  halide_onnx_aot --emit-runtime --cuda-capability CAP --output-dir DIR\n"
     "CUDA model generation requires --autoscheduler-plugin and --cuda-capability;\n"
     "CPU model generation rejects them. --profile adds Halide's sampling profiler and\n"
-    "writes NAME_BACKEND.funcs.tsv mapping Halide Func names to ONNX nodes.\n";
+    "writes NAME_BACKEND.funcs.tsv mapping Halide Func names to ONNX nodes. --encrypt\n"
+    "writes the weights as NAME_BACKEND.hxm under the embedded master key.\n";
 
 #ifndef _WIN32
 std::string utf8(std::string_view text) {
@@ -144,6 +145,7 @@ void write_func_labels(halide_onnx::compiler::BuiltPipeline& built, const std::f
 struct Arguments {
     bool emit_runtime = false;
     bool profile = false;
+    bool encrypt = false;
     std::optional<std::wstring_view> model;
     std::optional<std::wstring_view> name;
     std::optional<std::wstring_view> backend;
@@ -164,8 +166,10 @@ Arguments parse(int argc, wchar_t** argv) {
     };
     for (int position = 1; position < argc; ++position) {
         const std::wstring_view option(argv[position]);
-        if (option == L"--emit-runtime" || option == L"--profile") {
-            bool& flag = option == L"--profile" ? arguments.profile : arguments.emit_runtime;
+        if (option == L"--emit-runtime" || option == L"--profile" || option == L"--encrypt") {
+            bool& flag = option == L"--profile" ? arguments.profile
+                       : option == L"--encrypt" ? arguments.encrypt
+                                                : arguments.emit_runtime;
             if (flag) {
                 throw std::invalid_argument(utf8(option) + " given more than once");
             }
@@ -192,7 +196,8 @@ Arguments parse(int argc, wchar_t** argv) {
 }
 
 void run_runtime(const Arguments& arguments) {
-    if (arguments.model || arguments.name || arguments.backend || arguments.plugin || arguments.profile) {
+    if (arguments.model || arguments.name || arguments.backend || arguments.plugin || arguments.profile ||
+        arguments.encrypt) {
         throw std::invalid_argument(
             "--emit-runtime accepts only --cuda-capability and --output-dir");
     }
@@ -238,7 +243,7 @@ void run_model(const Arguments& arguments) {
         built.target = built.target.with_feature(Halide::Target::Profile);
         write_func_labels(built, directory / (name + "_" + utf8(*arguments.backend) + ".funcs.tsv"));
     }
-    halide_onnx::compiler::export_model(built, name, directory);
+    halide_onnx::compiler::export_model(built, name, directory, arguments.encrypt);
 }
 
 }
