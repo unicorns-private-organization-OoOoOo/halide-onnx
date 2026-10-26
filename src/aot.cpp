@@ -1,5 +1,6 @@
 #include "halide_onnx/compiler/aot.h"
 
+#include "halide_onnx/detail/hxm.h"
 #include "halide_onnx/detail/sha256.h"
 #include "halide_onnx/detail/windows_job.h"
 
@@ -258,7 +259,8 @@ void validate_model_name(std::string_view name) {
     }
 }
 
-void export_model(BuiltPipeline& built, std::string_view name, const std::filesystem::path& output_directory) {
+void export_model(BuiltPipeline& built, std::string_view name, const std::filesystem::path& output_directory,
+                  bool encrypt) {
     detail::verify_compiler_job();
     validate_model_name(name);
     if (!built.builder) {
@@ -376,7 +378,7 @@ void export_model(BuiltPipeline& built, std::string_view name, const std::filesy
 
     const auto library_file = stem + ".lib";
     const auto header_file = stem + ".h";
-    const auto weights_file = stem + ".weights.bin";
+    const auto weights_file = stem + (encrypt ? ".hxm" : ".weights.bin");
     const auto model_header_file = stem + ".model.h";
     const auto model_source_file = stem + ".model.cpp";
     std::vector<std::string> files{library_file, header_file, weights_file, model_header_file, model_source_file};
@@ -403,7 +405,12 @@ void export_model(BuiltPipeline& built, std::string_view name, const std::filesy
         write_text(staging.directory / files.back(), built.schedule_text);
     }
 
-    write_segments(staging.directory / weights_file, serialized.segments);
+    if (encrypt) {
+        const auto sealed = detail::hxm_seal(serialized.segments, *graph.model_sha256, 0, embedded_keys());
+        write_file(staging.directory / weights_file, sealed);
+    } else {
+        write_segments(staging.directory / weights_file, serialized.segments);
+    }
 
     std::ostringstream header;
     header << "#pragma once\n\n#include \"halide_onnx/compiled_model.h\"\n\nnamespace halide_onnx::models {\n\n"

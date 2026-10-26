@@ -1,20 +1,30 @@
-# Encrypted model format (`.hxm`): design, not implemented
+# Encrypted model format (`.hxm`)
 
 ## Why
-AOT compilation already turns the ONNX graph into native code. What still ships in the clear is the weights blob `<stem>.weights.bin` (`src/aot.cpp`), described by `WeightSpec` (`include/halide_onnx/compiled_model.h`) and validated in `src/session.cpp`. `.hxm` replaces that blob. The compiled code, the `CompiledModel` API and the runtime behaviour stay the same; only the weight loader changes.
+AOT compilation already turns the ONNX graph into native code. What would otherwise ship in the clear is the weights blob `<stem>.weights.bin`. With `ENCRYPT` on `halide_onnx_add_model` (or `halide_onnx_aot --encrypt`), the compiler writes `<stem>.hxm` instead, and the descriptor's `weights_filename` points at it.
 
-## Container
-| Field | Content |
-|---|---|
-| magic, version | `HXM1`, u16 |
-| model fingerprint | `Graph::model_sha256` (32 bytes) of the source ONNX |
-| key id | u32: which key decrypts it (rotation, and licensed keys later) |
-| nonce | 16 bytes, random per file |
-| weight table | `WeightSpec` offsets and counts (inside the ciphertext) |
-| payload | AES-256-CTR ciphertext of the table + weights |
-| tag | HMAC-SHA-256 over everything above |
+The `CompiledModel` API is unchanged:
+- `Session` and `YunetDetector` take an optional `const ModelKeys&`, defaulting to `embedded_keys()`.
+- They accept either format, detected by the magic bytes.
+- Either way, the decrypted bytes must still match the descriptor's `weights_sha256`.
 
-Crypto comes from FFmpeg's libavutil (`av_aes_ctr_*`, `av_hmac_*`), so Halide and FFmpeg remain the only native dependencies.
+YuNet (`yunet`, `yunet_profile`) ships encrypted. The test fixtures and `sa_controller` stay plaintext.
+
+## Container (`src/platform/hxm.cpp`)
+| Offset | Field | Content |
+|---|---|---|
+| 0 | magic | `HXM1` |
+| 4 | version, reserved | u16 = 1, u16 = 0 |
+| 8 | key id | u32 BE: which master key (0 = embedded; licensed keys later) |
+| 12 | model fingerprint | `Graph::model_sha256` (32 bytes) of the source ONNX |
+| 44 | nonce | 16 bytes from the system RNG, the AES-CTR initial counter |
+| 60 | length | u64 BE plaintext byte count (must equal `weight_bytes`) |
+| 68 | payload | AES-256-CTR ciphertext of the serialized weights |
+| end − 32 | tag | HMAC-SHA-256 over bytes 0 … end − 33 |
+
+The weight table stays in the compiled descriptor and is not duplicated in the file.
+
+Crypto uses Windows CNG (`bcrypt`): AES-ECB keystream for CTR, HMAC-SHA-256 and `BCryptGenRandom`. It's the same OS library the SHA-256 code already uses, so it adds no third-party dependency.
 
 ## Key derivation
 Two domain-separated 32-byte keys, from one context `ctx = key_id || model_fingerprint`:
@@ -23,12 +33,16 @@ Two domain-separated 32-byte keys, from one context `ctx = key_id || model_finge
 
 "File key" below means this pair.
 - **The fingerprint binds weights to their compiled code:** a `.hxm` only loads in the binary compiled from the same ONNX.
-- **Load:** verify the tag first, decrypt straight into the session's weight buffer, then wipe the keys and the plaintext staging.
-- **Failure modes:** a wrong file, a wrong binary, tampering or a wrong key all give the same clean load error. Never partial weights.
+- **Load:** check length and fingerprint, verify the tag in constant time, decrypt straight into the session's weight buffer, then wipe the derived and master keys.
+- **Failure modes:** a wrong file, a wrong binary, tampering or a wrong key all give one clean load error. Weights are never partially used.
 
 ## Phase 1 (now): master key in the binary
-- The master key is embedded in the runtime, split and XOR-masked so it isn't a plain string. This deters casual copying, model swapping and tampering.
-- **Not protection against a determined reverse engineer:** the decrypted weights live in process memory.
+- CMake (`cmake/MasterKey.cmake`) generates `hxm_master_key.h`, holding the key XOR-split with a random mask, so neither the key nor the mask appears as a plain string.
+- **Release builds set `HALIDE_ONNX_MASTER_KEY_FILE`** to a 64-hex-digit key kept outside the repo.
+- Without it, each build directory generates its own development key (`hxm-development.key`, not cryptographically random). Never ship that.
+- The key is compiled into both `halide_onnx_aot` (sealing) and the runtime (opening). Changing it rebuilds every encrypted model.
+- This deters casual copying, model swapping and tampering.
+- **Not protection against a determined reverse engineer:** the key is in the binary, and the decrypted weights live in process memory.
 
 ## Phase 2 (later): licence-bound keys
 Planned licensing flow, not built yet:
