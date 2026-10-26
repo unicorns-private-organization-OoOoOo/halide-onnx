@@ -37,11 +37,12 @@ constexpr double kPeakNits = 1000.0;
 constexpr double kTheta0Degrees = 89.038;
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kLaneCount = 128;
-constexpr int kRowsPerPartial = 2;
+constexpr int kBandRows = 30;
 constexpr int kTermsPerLane = 256;
 constexpr int kCoarseBins = 1024;
 constexpr int kFineBins = 1024;
 constexpr int kWhiteSlots = 16;
+constexpr int kPremapChannels = 5;
 constexpr float kHistLoLog2 = -16.0f;
 constexpr float kHistHiLog2 = 8.0f;
 
@@ -109,17 +110,42 @@ Exprs3 jzLms(const Exprs3 &xyz) {
     return lms;
 }
 
+Expr hwLog2(const Expr &x) {
+    return Internal::Call::make(Float(32), "__nv_fast_log2f", {x}, Internal::Call::PureExtern);
+}
+
+Expr hwExp2(const Expr &x) {
+    return Internal::Call::make(Float(32), "__nv_exp2f", {x}, Internal::Call::PureExtern);
+}
+
+Expr hwRcp(const Expr &x) {
+    return Internal::Call::make(Float(32), "__nv_fast_fdividef", {Expr(1.0f), x}, Internal::Call::PureExtern);
+}
+
+Expr hwLog(const Expr &x) { return hwLog2(x) * static_cast<float>(std::log(2.0)); }
+
+Expr hwExp(const Expr &u) { return hwExp2(u * static_cast<float>(1.0 / std::log(2.0))); }
+
 Expr pqBase(const Expr &yp) {
-    return (static_cast<float>(kPqC1) + static_cast<float>(kPqC2) * yp) * fast_inverse(static_cast<float>(kPqC3) * yp + 1.0f);
+    return (static_cast<float>(kPqC1) + static_cast<float>(kPqC2) * yp) * hwRcp(static_cast<float>(kPqC3) * yp + 1.0f);
 }
 
-Expr expm1Accurate(const Expr &u) {
-    const Expr t = tanh(0.5f * u);
-    return select(abs(u) < 0.5f, 2.0f * t * fast_inverse(1.0f - t), exp(u) - 1.0f);
+Expr expm1Small(const Expr &u) {
+    double factorial = 40320.0;
+    Expr p = static_cast<float>(1.0 / factorial);
+    for (int k = 7; k >= 2; --k) {
+        factorial /= k + 1;
+        p = static_cast<float>(1.0 / factorial) + u * p;
+    }
+    return u + u * u * p;
 }
 
-Expr log1pAccurate(const Expr &r) {
-    return select(abs(r) < 0.5f, 2.0f * atanh(r * fast_inverse(2.0f + r)), log(1.0f + r));
+Expr log1pSmall(const Expr &r) {
+    const Expr s = r * hwRcp(2.0f + r);
+    const Expr s2 = s * s;
+    Expr p = 1.0f / 13.0f;
+    for (int k = 11; k >= 1; k -= 2) p = 1.0f / static_cast<float>(k) + s2 * p;
+    return 2.0f * s * p;
 }
 
 struct OpponentWhite {
@@ -147,13 +173,22 @@ std::array<Expr, 2> opponentDelta(const Exprs3 &xyz, const OpponentWhite &w) {
     const Exprs3 lms = jzLms(xyz);
     Exprs3 d;
     for (int i = 0; i < 3; ++i) {
-        const Expr direct = signedPow(pqBase(signedPow(lms[i] * 1e-4f, kPqM1)), kPqM2) - w.lp[i];
+        const Expr a = lms[i] * 1e-4f;
         const Expr valid = lms[i] > 0.0f && w.lms[i] > 0.0f;
         const Expr ratio = select(valid, lms[i] * w.invLms[i], 1.0f);
-        const Expr dy = w.yp[i] * expm1Accurate(static_cast<float>(kPqM1) * log(ratio));
+        const Expr near = valid && abs(ratio - 1.0f) < 0.5f;
+        const Expr u1 = static_cast<float>(kPqM1) *
+                        select(near, log1pSmall(ratio - 1.0f), hwLog(select(valid, ratio, abs(a))));
+        const Expr e1 = hwExp(u1);
+        const Expr dy = w.yp[i] * select(abs(u1) < 0.5f, expm1Small(u1), e1 - 1.0f);
+        const Expr baseDirect = pqBase(select(a < 0.0f, -e1, e1));
         const Expr r =
-            spread * dy * w.invBase[i] * fast_inverse(static_cast<float>(kPqC3) * (w.yp[i] + dy) + 1.0f);
-        d[i] = select(valid, w.lp[i] * expm1Accurate(static_cast<float>(kPqM2) * log1pAccurate(r)), direct);
+            spread * dy * w.invBase[i] * hwRcp(static_cast<float>(kPqC3) * (w.yp[i] + dy) + 1.0f);
+        const Expr l2 = hwLog(select(valid, 1.0f + r, abs(baseDirect)));
+        const Expr u2 = static_cast<float>(kPqM2) * select(valid && abs(r) < 0.5f, log1pSmall(r), l2);
+        const Expr e2 = hwExp(u2);
+        d[i] = select(valid, w.lp[i] * select(abs(u2) < 0.5f, expm1Small(u2), e2 - 1.0f),
+                      select(baseDirect < 0.0f, -e2, e2) - w.lp[i]);
     }
     return {static_cast<float>(kIz[1][0]) * d[0] + static_cast<float>(kIz[1][1]) * d[1] +
                 static_cast<float>(kIz[1][2]) * d[2],
@@ -226,6 +261,20 @@ Expr smooth(const Expr &e0, const Expr &e1, const Expr &v) {
     return t * t * (3.0f - 2.0f * t);
 }
 
+Expr skyPastelWeight(const Exprs3 &z, const Expr &y) {
+    const double w0 = kLuma[0], w1 = kLuma[1], w2 = kLuma[2];
+    const double d = std::sqrt(w0 * w1 * (w0 + w1));
+    const double q = std::sqrt(w0 * w1 * w2) / d;
+    const Expr p1 = static_cast<float>(w0 * w1 / d) * z[0] + static_cast<float>(-w1 * w0 / d) * z[1];
+    const Expr p2 = static_cast<float>(w0 * q) * z[0] + static_cast<float>(w1 * q) * z[1] +
+                    static_cast<float>(-(w0 + w1) * q) * z[2];
+    const Expr cosSkin =
+        (0.9199004885904384f * p1 + 0.3921518724819161f * p2) / max(sqrt(p1 * p1 + p2 * p2), 1e-8f);
+    const Expr s0 = sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+    return smooth(0.01f, 0.05f, s0) * (1.0f - smooth(0.12f, 0.30f, s0)) * smooth(0.35f, 0.60f, y) *
+           (1.0f - smooth(0.75f, 0.92f, cosSkin));
+}
+
 std::array<Expr, 2> uv(const Exprs3 &xyz) {
     const Expr s = xyz[0] + 15.0f * xyz[1] + 3.0f * xyz[2] + 1e-12f;
     return {4.0f * xyz[0] / s, 9.0f * xyz[1] / s};
@@ -278,11 +327,12 @@ public:
         const Expr thresholdHist = binEdge(clamp(coarseBin_()[1], 0, kCoarseBins - 1));
 
         RDom rowPixels(0, width, "scene_white_fine_row_pixels");
-        const Expr fineY = sceneY(x0 + rowPixels.x, y0 + r_);
+        const Expr fineY = sceneY(x0 + rowPixels.x, y0 + min(r_, height - 1));
         const Expr fineIndex =
             clamp(Halide::cast<int>((fineY - binLo) / binWidth * static_cast<float>(kFineBins)), 0, kFineBins - 1);
+        rowPixels.where(coarseIndex(fineY) == bin);
         fineRows_(b_, r_) = 0;
-        fineRows_(fineIndex, r_) += select(coarseIndex(fineY) == bin, 1, 0);
+        fineRows_(fineIndex, r_) += 1;
         RDom rows(0, height, "scene_white_fine_rows");
         fine_(b_) = 0;
         fine_(b_) += fineRows_(b_, rows.x);
@@ -294,6 +344,7 @@ public:
         const Expr fbin = clamp(fineBin_(), 0, kFineBins - 1);
         const Expr threshold = binLo + binWidth * (Halide::cast<float>(fbin) / static_cast<float>(kFineBins));
         const Expr thresholdBinCount = Halide::cast<float>(fine_(fbin));
+        candidateY_ = threshold;
 
         const auto candidate = [&](const Pixel &p) {
             return p.y >= threshold && p.chroma < 0.08f && p.y > 0.05f;
@@ -311,7 +362,7 @@ public:
             const Expr lum2 = lum * lum;
             return std::vector<Expr>{select(m, 1.0f, 0.0f), select(m, p.weight, 0.0f), select(m, p.weight * p.la, 0.0f),
                                      select(m, p.weight * p.lb, 0.0f), lum, lum2 * lum2 * lum};
-        });
+        }, Func(), &candidateLanes_);
         const Expr count0 = pass0_()[0];
         const Expr weight0 = max(pass0_()[1], 1e-30f);
         const Expr mu0a = pass0_()[2] / weight0;
@@ -321,7 +372,7 @@ public:
             const Pixel p = pixel(x, y);
             const Expr m = candidate(p);
             return std::vector<Expr>{select(m, 1.0f, 0.0f), select(m, p.weight * distance(p, mu0a, mu0b), 0.0f)};
-        });
+        }, candidateLanes_, nullptr);
         const Expr trim0 = max(2.5f * (pass1_()[1] / weight0), 1e-3f);
 
         pass2_ = frameSum("scene_white_pass2", 4, [&](const Expr &x, const Expr &y) {
@@ -329,7 +380,7 @@ public:
             const Expr keep = candidate(p) && distance(p, mu0a, mu0b) <= trim0;
             return std::vector<Expr>{select(keep, 1.0f, 0.0f), select(keep, p.weight, 0.0f),
                                      select(keep, p.weight * p.la, 0.0f), select(keep, p.weight * p.lb, 0.0f)};
-        });
+        }, candidateLanes_, nullptr);
         const Expr weight1 = max(pass2_()[1], 1e-30f);
         const Expr mu1a = pass2_()[2] / weight1;
         const Expr mu1b = pass2_()[3] / weight1;
@@ -338,7 +389,7 @@ public:
             const Pixel p = pixel(x, y);
             const Expr keep = candidate(p) && distance(p, mu0a, mu0b) <= trim0;
             return std::vector<Expr>{select(keep, 1.0f, 0.0f), select(keep, p.weight * distance(p, mu1a, mu1b), 0.0f)};
-        });
+        }, candidateLanes_, nullptr);
         const Expr trim1 = max(2.5f * (pass3_()[1] / weight1), 1e-3f);
 
         pass4_ = frameSum("scene_white_pass4", 6, [&](const Expr &x, const Expr &y) {
@@ -348,7 +399,7 @@ public:
                                      select(keep, p.weight * p.la, 0.0f), select(keep, p.weight * p.lb, 0.0f),
                                      select(keep, p.weight * p.y, 0.0f),
                                      select(keep, p.weight * (p.la * p.la + p.lb * p.lb), 0.0f)};
-        });
+        }, candidateLanes_, nullptr);
         const Expr keepCount = pass4_()[0];
         const Expr weight2 = max(pass4_()[1], 1e-30f);
         const Expr mu2a = pass4_()[2] / weight2;
@@ -388,7 +439,7 @@ public:
         coarse_.compute_root().bound(b_, 0, kCoarseBins).gpu_tile(b_, block, lane, 256);
         coarse_.update().atomic().gpu_tile(coarsePixels_.x, coarsePixels_.y, rxo, ryo, rxi, ryi, 32, 8,
                                            TailStrategy::GuardWithIf);
-        coarseCum_.compute_root().bound(b_, 0, kCoarseBins).gpu_single_thread();
+        coarseCum_.compute_root().bound(b_, 0, kCoarseBins).gpu_tile(b_, block, lane, 256);
         coarseCum_.update().gpu_single_thread();
         coarseBin_.compute_root().gpu_single_thread();
         fineRows_.compute_root()
@@ -398,7 +449,7 @@ public:
         fineRows_.update().gpu_tile(r_, block, lane, 64, TailStrategy::GuardWithIf);
         fine_.compute_root().bound(b_, 0, kFineBins).gpu_tile(b_, block, lane, 256);
         fine_.update().gpu_tile(b_, block, lane, 256);
-        fineCum_.compute_root().bound(b_, 0, kFineBins).gpu_single_thread();
+        fineCum_.compute_root().bound(b_, 0, kFineBins).gpu_tile(b_, block, lane, 256);
         fineCum_.update().gpu_single_thread();
         fineBin_.compute_root().gpu_single_thread();
         white.compute_root().gpu_single_thread();
@@ -419,8 +470,9 @@ private:
     Func coarse_{"scene_white_coarse"}, coarseCum_{"scene_white_coarse_cum"}, coarseBin_{"scene_white_coarse_find"};
     Func fineRows_{"scene_white_fine_rows"};
     Func fine_{"scene_white_fine"}, fineCum_{"scene_white_fine_cum"}, fineBin_{"scene_white_fine_find"};
-    Func pass0_, pass1_, pass2_, pass3_, pass4_;
     RDom coarsePixels_;
+    Func pass0_, pass1_, pass2_, pass3_, pass4_, candidateLanes_;
+    Expr candidateY_;
 
     Expr sceneY(const Expr &x, const Expr &y) {
         return static_cast<float>(kM2020Xyz[1][0]) * input(x, y, 0) + static_cast<float>(kM2020Xyz[1][1]) * input(x, y, 1) +
@@ -432,7 +484,7 @@ private:
         const Exprs3 xyz = mul3(kM2020Xyz, rgb);
         const Exprs3 ok = mul3(kOk1, Exprs3{max(xyz[0], 0.0f), max(xyz[1], 0.0f), max(xyz[2], 0.0f)});
         Exprs3 root;
-        for (int i = 0; i < 3; ++i) root[i] = select(ok[i] > 0.0f, pow(ok[i], 1.0f / 3.0f), 0.0f);
+        for (int i = 0; i < 3; ++i) root[i] = select(ok[i] > 0.0f, exp(log(ok[i]) * (1.0f / 3.0f)), 0.0f);
         const Exprs3 lab = mul3(kOk2, root);
         const Exprs3 lms = mul3(kM16, xyz);
         Exprs3 logLms;
@@ -468,21 +520,29 @@ private:
     }
 
     Func frameSum(const std::string &name, int n,
-                  const std::function<std::vector<Expr>(const Expr &, const Expr &)> &values) {
+                  const std::function<std::vector<Expr>(const Expr &, const Expr &)> &values, const Func &gate,
+                  Func *lanesOut) {
         const Expr width = input.dim(0).extent();
         const Expr height = input.dim(1).extent();
-        const Expr laneCount = Halide::cast<int32_t>(((height + kRowsPerPartial - 1) / kRowsPerPartial) * kLaneCount);
-        RDom pixels(0, (width + kLaneCount - 1) / kLaneCount, 0, kRowsPerPartial, name + "_pixels");
-        const Expr sx = i_ % kLaneCount + pixels.x * kLaneCount;
-        const Expr sy = (i_ / kLaneCount) * kRowsPerPartial + pixels.y;
-        pixels.where(sx < width && sy < height);
-        const std::vector<Expr> v =
-            values(input.dim(0).min() + clamp(sx, 0, width - 1), input.dim(1).min() + clamp(sy, 0, height - 1));
-        Func lanes(name + "_lanes");
-        lanes(i_) = zeros(n);
+        const Expr rowLanes = ((width + kLaneCount - 1) / kLaneCount) * kLaneCount;
+        const Expr laneCount = Halide::cast<int32_t>(((height + kBandRows - 1) / kBandRows) * rowLanes);
+        RDom pixels(0, kBandRows, name + "_pixels");
+        const Expr sx = i_ % rowLanes;
+        const Expr sy = (i_ / rowLanes) * kBandRows + pixels.x;
+        const Expr px = input.dim(0).min() + clamp(sx, 0, width - 1);
+        const Expr py = input.dim(1).min() + clamp(sy, 0, height - 1);
+        pixels.where(gate.defined()
+                         ? sx < width && sy < height && gate(i_)[0] > 0.0f && sceneY(px, py) >= candidateY_
+                         : sx < width && sy < height);
+        const std::vector<Expr> v = values(px, py);
+        Func acc(name + "_acc");
+        acc(i_) = zeros(n);
         std::vector<Expr> next(n);
-        for (int j = 0; j < n; ++j) next[j] = lanes(i_)[j] + v[j];
-        lanes(i_) = Tuple(next);
+        for (int j = 0; j < n; ++j) next[j] = acc(i_)[j] + v[j];
+        acc(i_) = Tuple(next);
+        Func lanes(name + "_lanes");
+        lanes(i_) = acc(i_);
+        if (lanesOut) *lanesOut = lanes;
         const Expr groupCount = partialCount(laneCount);
         const Expr superCount = partialCount(groupCount);
         Func group = collapse(lanes, laneCount, n, name + "_group");
@@ -496,7 +556,7 @@ private:
 
         Var block("block"), lane("lane");
         lanes.compute_root().bound(i_, 0, laneCount).gpu_tile(i_, block, lane, kLaneCount, TailStrategy::GuardWithIf);
-        lanes.update().gpu_tile(i_, block, lane, kLaneCount, TailStrategy::GuardWithIf);
+        acc.compute_at(lanes, lane);
         group.compute_root().bound(i_, 0, groupCount).gpu_tile(i_, block, lane, kLaneCount, TailStrategy::GuardWithIf);
         group.update().gpu_tile(i_, block, lane, kLaneCount, TailStrategy::GuardWithIf);
         super.compute_root().bound(i_, 0, superCount).gpu_tile(i_, block, lane, kLaneCount, TailStrategy::GuardWithIf);
@@ -592,7 +652,8 @@ public:
             castScale * smooth(0.0f, 0.5f, castCos) + (1.0f - castScale) * smooth(0.8f, 0.95f, yRel);
         const Expr rho = tNorm / (castNorm + 0.004f);
         const Expr sky = 1.0f - smooth(2.0f, 3.0f, rho);
-        const Expr gate = lightGate * castGate * sky;
+        const Expr skyPastel = skyPastelWeight(z, y);
+        const Expr gate = lightGate * castGate * sky * (1.0f - smooth(0.0f, 0.5f, skyPastel));
         const Expr fade = 4.0f + (fadeFrame - 4.0f) * (1.0f - smooth(1.0f, 2.0f, rho));
 
         const Exprs3 whiteXyz{target * static_cast<float>(k.d65[0]), target * static_cast<float>(k.d65[1]),
@@ -600,31 +661,47 @@ public:
         const OpponentWhite whiteOpp = opponentWhite(whiteXyz);
         const Expr scale = select(yp > 0.0f, target / max(yp, 1e-12f), 0.0f);
         const float invAJ = static_cast<float>(1.0 / k.aJ);
-        const float invEJ = static_cast<float>(1.0 / k.eJ);
+        const float log2InvEJ = static_cast<float>(-std::log2(k.eJ));
         const float cos0 = static_cast<float>(k.cosTheta0);
         const float sin0 = static_cast<float>(k.sinTheta0);
-        const auto tint = [&](const Expr &mu) {
-            Exprs3 src;
-            for (int c = 0; c < 3; ++c) src[c] = yp * (1.0f + zn[c] + mu * (zp[c] - zn[c]));
-            const Exprs3 xyz = mul3(formM, src);
-            const Exprs3 scaled{max(xyz[0] * scale, 0.0f), max(xyz[1] * scale, 0.0f), max(xyz[2] * scale, 0.0f)};
+        Exprs3 srcBase, srcSlope;
+        for (int c = 0; c < 3; ++c) {
+            srcBase[c] = yp * (1.0f + zn[c]);
+            srcSlope[c] = yp * (zp[c] - zn[c]);
+        }
+        const Exprs3 xyzBase = mul3(formM, srcBase);
+        const Exprs3 xyzSlope = mul3(formM, srcSlope);
+        Exprs3 scaledBase, scaledSlope;
+        for (int c = 0; c < 3; ++c) {
+            scaledBase[c] = xyzBase[c] * scale;
+            scaledSlope[c] = xyzSlope[c] * scale;
+        }
+        const auto log2Tint = [&](const Expr &mu) {
+            const Exprs3 scaled{max(scaledBase[0] + mu * scaledSlope[0], 0.0f),
+                                max(scaledBase[1] + mu * scaledSlope[1], 0.0f),
+                                max(scaledBase[2] + mu * scaledSlope[2], 0.0f)};
             const auto o = opponentDelta(scaled, whiteOpp);
             const Expr v0 = o[0];
             const Expr v1 = o[1];
             const Expr n = sqrt(v0 * v0 + v1 * v1);
-            const Expr hc = select(n > 0.0f, (cos0 * v0 - sin0 * v1) * fast_inverse(select(n > 0.0f, n, 1.0f)), 0.0f);
-            return pow(n * invAJ, 0.74f) * pow(1.015f + hc, 0.068f) * invEJ;
+            const Expr hc = select(n > 0.0f, (cos0 * v0 - sin0 * v1) * hwRcp(select(n > 0.0f, n, 1.0f)), 0.0f);
+            return 0.74f * hwLog2(n * invAJ) + 0.068f * hwLog2(1.015f + hc) + log2InvEJ;
         };
-        const Expr m0 = tint(Expr(1.0f));
+        RDom tinted(0, 1, "ptw_tinted");
+        tinted.where(gate > 0.0f);
+        m0_(x_, y_) = 0.0f;
+        m0_(x_, y_) += hwExp2(log2Tint(Expr(1.0f))) + Halide::cast<float>(tinted.x);
+        const Expr m0 = m0_(x_, y_);
         const Expr shrink = 1.0f - strength * (1.0f - smooth(Expr(0.0f), fade, m0));
         const Expr goal = m0 * shrink;
-        const Expr seed = pow(shrink, 1.0f / 0.74f);
-        const Expr seedOk = tint(seed) <= goal;
+        const Expr log2Goal = hwLog2(goal);
+        const Expr seed = hwExp2(hwLog2(shrink) * (1.0f / 0.74f));
+        const Expr seedOk = log2Tint(seed) <= log2Goal;
         Expr lo = select(seedOk, seed, 0.0f);
         Expr hi = select(seedOk, 1.0f, seed);
         for (int step = 0; step < 6; ++step) {
             const Expr mid = (lo + hi) * 0.5f;
-            const Expr ok = tint(mid) <= goal;
+            const Expr ok = log2Tint(mid) <= log2Goal;
             lo = select(ok, mid, lo);
             hi = select(ok, hi, mid);
         }
@@ -632,22 +709,32 @@ public:
         const Expr handoff = smooth(fade, 2.0f * fade, m0);
         const Expr pull = gate * (1.0f - handoff) * (1.0f - mu);
         const Expr requestScale = gate * handoff + (1.0f - gate);
-        premap_(x_, y_) = Tuple(y * (1.0f + z[0] + pull * (zn[0] - z[0])), y * (1.0f + z[1] + pull * (zn[1] - z[1])),
-                                y * (1.0f + z[2] + pull * (zn[2] - z[2])), requestScale);
+        RDom solved(0, 1, "ptw_solved");
+        solved.where(gate > 0.0f);
+        pull_(x_, y_) = 0.0f;
+        pull_(x_, y_) += pull + Halide::cast<float>(solved.x);
+        const Expr p = pull_(x_, y_);
+        premap_(x_, y_) = Tuple(y * (1.0f + z[0] + p * (zn[0] - z[0])), y * (1.0f + z[1] + p * (zn[1] - z[1])),
+                                y * (1.0f + z[2] + p * (zn[2] - z[2])), requestScale, skyPastel);
         output(x_, y_, c_) = select(c_ == 0, premap_(x_, y_)[0], c_ == 1, premap_(x_, y_)[1], c_ == 2,
-                                    premap_(x_, y_)[2], premap_(x_, y_)[3]);
+                                    premap_(x_, y_)[2], c_ == 3, premap_(x_, y_)[3], premap_(x_, y_)[4]);
     }
 
     void schedule() {
         Var xo("xo"), yo("yo"), xi("xi"), yi("yi");
-        output.compute_root().bound(c_, 0, 4).reorder(c_, x_, y_).unroll(c_).gpu_tile(x_, y_, xo, yo, xi, yi, 32, 8,
-                                                                                      TailStrategy::GuardWithIf);
-        premap_.compute_at(output, xo).gpu_threads(x_, y_);
+        output.compute_root()
+            .bound(c_, 0, kPremapChannels)
+            .reorder(c_, x_, y_)
+            .unroll(c_)
+            .gpu_tile(x_, y_, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
+        premap_.compute_at(output, xi);
+        m0_.compute_at(premap_, x_);
+        pull_.compute_at(premap_, x_);
     }
 
 private:
     Var x_{"x"}, y_{"y"}, c_{"c"};
-    Func premap_{"ptw_premap"};
+    Func premap_{"ptw_premap"}, m0_{"ptw_m0"}, pull_{"ptw_pull"};
 
     static Expr lumaOf(const Exprs3 &v) {
         return static_cast<float>(kLuma[0]) * v[0] + static_cast<float>(kLuma[1]) * v[1] +

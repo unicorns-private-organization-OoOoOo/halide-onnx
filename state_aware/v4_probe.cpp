@@ -81,7 +81,7 @@ int main(int argc, char **argv) {
     const bool taper = fixes.find("taper") != std::string::npos;
     const bool sky = fixes.find("sky") != std::string::npos;
     halide_device_interface_t *cuda = const_cast<halide_device_interface_t *>(halide_cuda_device_interface());
-    Image x0(W, H, 3), premap(W, H, 4), v3(W, H, 3), v4(W, H, 3);
+    Image x0(W, H, 3), premap(W, H, 5), v3(W, H, 3), v4(W, H, 3);
     Vec budget(1), white(16);
     if (!Load(argv[3], x0)) {
         std::fprintf(stderr, "cannot read input\n");

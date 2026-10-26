@@ -273,7 +273,7 @@ int main(int argc, char **argv) {
     const bool ptw = a.v4_fixes.find("ptw") != std::string::npos;
     const bool taper = a.v4_fixes.find("taper") != std::string::npos;
     const bool sky = a.v4_fixes.find("sky") != std::string::npos;
-    Halide::Runtime::Buffer<float, 3> premap(W, H, 4);
+    Halide::Runtime::Buffer<float, 3> premap(W, H, 5);
     Halide::Runtime::Buffer<float, 1> white(16);
     premap.device_malloc(const_cast<halide_device_interface_t *>(cuda));
     white.device_malloc(const_cast<halide_device_interface_t *>(cuda));

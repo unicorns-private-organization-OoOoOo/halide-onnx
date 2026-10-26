@@ -179,8 +179,10 @@ public:
         const Expr wcos = (p1u * u1 + p2u * u2) / max(wmag, 1e-8f);
         const Expr wide = smoothFrom(0.75f, invWide, wcos);
         const Expr chroma0 = sqrt(zr * zr + zg * zg + zb * zb);
-        const Expr protect = (1.0f - smoothFrom(0.12f, 1.0f / 0.18f, chroma0)) * smoothFrom(0.35f, 1.0f / 0.25f, y0) *
-                             (1.0f - wide);
+        const Expr protect =
+            ptw ? Expr(input(x_, y_, 4))
+                : smoothFrom(0.01f, 1.0f / 0.04f, chroma0) * (1.0f - smoothFrom(0.12f, 1.0f / 0.18f, chroma0)) *
+                      smoothFrom(0.35f, 1.0f / 0.25f, y0) * (1.0f - wide);
         const Expr rpxW =
             select(Expr(sky) && protect > 0.0f, 1.0f + (rpxTaper - 1.0f) * (1.0f - 0.6f * protect), rpxTaper);
         const Expr hTheta = clamp((rpxW - 1.0f) * 4.0f, 0.0f, 1.2f);

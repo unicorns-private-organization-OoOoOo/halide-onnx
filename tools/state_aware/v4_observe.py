@@ -84,7 +84,9 @@ def masks(x):
     wide = v3ref.wide_sector(p1, p2)
     nw = P.gated.smoothstep(0.6, 0.9, y) * (1 - P.gated.smoothstep(0.02, 0.08, s))
     sky = (1 - P.gated.smoothstep(0.12, 0.30, s0)) * P.gated.smoothstep(0.35, 0.60, y) * (1 - wide)
-    return {"nw": (nw > 0.5)[::2, ::2], "sky": (sky > 0.5)[::2, ::2], "z": z[::2, ::2]}
+    core = v3ref.sky_pastel_weight(x)
+    return {"nw": (nw > 0.5)[::2, ::2], "sky": (sky > 0.5)[::2, ::2], "core": (core >= 0.5)[::2, ::2],
+            "z": z[::2, ::2]}
 
 
 def luma(o):
@@ -106,7 +108,9 @@ def chroma_hue(o, z_in):
 def clip_metrics(srcs, out):
     m = {}
     for v in ORDERS:
-        lift, nwt, gain, hue = [], {lk: [] for lk in LOOKS}, {lk: [] for lk in LOOKS}, {lk: [] for lk in LOOKS}
+        lift, nwt = [], {lk: [] for lk in LOOKS}
+        gain, hue = {lk: [] for lk in LOOKS}, {lk: [] for lk in LOOKS}
+        core_gain, core_hue = {lk: [] for lk in LOOKS}, {lk: [] for lk in LOOKS}
         for k, src in enumerate(srcs):
             o125, o15 = out[(v, 1.25)][k], out[(v, 1.5)][k]
             band = luma(out[("v3", 1.25)][k]) < 5.0
@@ -120,6 +124,10 @@ def clip_metrics(srcs, out):
                     g, h = chroma_hue(o, src["z"])
                     gain[lk].append(g[src["sky"]])
                     hue[lk].append(h[src["sky"]])
+                if src["core"].sum() > 100:
+                    g, h = chroma_hue(o, src["z"])
+                    core_gain[lk].append(g[src["core"]])
+                    core_hue[lk].append(h[src["core"]])
         cat = lambda a: np.concatenate(a) if a else np.array([np.nan])
         lift = cat(lift)
         m[v] = {"shadow_dmaxch_mean": float(np.nanmean(lift)), "shadow_dmaxch_p95": float(np.nanpercentile(lift, 95)),
@@ -128,6 +136,8 @@ def clip_metrics(srcs, out):
             m[v][f"nearwhite_tint_{lk}"] = float(np.nanmean(cat(nwt[lk])))
             m[v][f"sky_gain_median_{lk}"] = float(np.nanmedian(cat(gain[lk])))
             m[v][f"sky_hue_p95_{lk}"] = float(np.nanpercentile(cat(hue[lk]), 95))
+            m[v][f"sky_core_gain_median_{lk}"] = float(np.nanmedian(cat(core_gain[lk])))
+            m[v][f"sky_core_hue_p95_{lk}"] = float(np.nanpercentile(cat(core_hue[lk]), 95))
             diffs = [np.abs(out[("v4", lk)][k] - out[("v3", lk)][k]).max(-1) for k in range(len(srcs))]
             m[v][f"v4_minus_v3_mean_nits_{lk}"] = float(np.mean([d.mean() for d in diffs]))
             m[v][f"apl_{lk}"] = float(np.mean([luma(out[(v, lk)][k]).mean() for k in range(len(srcs))]))

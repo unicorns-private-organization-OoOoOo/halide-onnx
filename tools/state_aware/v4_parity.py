@@ -52,7 +52,7 @@ def probe(exe, x, work, look, config, iterations=1):
            "white": np.fromfile(work / "white.f32", np.float32).astype(np.float64),
            "budget": float(np.fromfile(work / "budget.f32", np.float32)[0]), "ms": {k: float(v) for k, v in ms.items()}}
     if "ptw" in config:
-        res["premap"] = read_planar(work / "premap.f32", h, w, 4)
+        res["premap"] = read_planar(work / "premap.f32", h, w, 5)
     return res
 
 
@@ -91,7 +91,7 @@ def ref_combined(x, look, A, white):
     if look > shadow_taper.LOOK_REF:
         rr = np.minimum(1.0 + (v3ref.render(xp, look=shadow_taper.LOOK_REF, A=A)["r_px"] - 1.0) * hh, r1)
         r = rr + (r1 - rr) * gated.smoothstep(shadow_taper.T_LO, shadow_taper.T_HI, base["T"])
-    r = 1.0 + (r - 1.0) * (1.0 - spp.ALPHA * spp.protect_weight(base, xp))
+    r = 1.0 + (r - 1.0) * (1.0 - spp.ALPHA * v3ref.sky_pastel_weight(x))
     hd = v3ref.hold(xp, r, base["skin_gate"], np.float64, 1.2, True)
     _, out = v3ref._allocate(base["T"], hd["z_held"], np.broadcast_to(r, np.shape(base["y"])), P, np.float64)
     return {"out_nits": np.where((base["y"] > 0)[..., None], out, 0.0), "xp": xp, "hh": hh}
@@ -156,6 +156,7 @@ def run_fixture(exe, name, x, work):
                 ref = ref_combined(x, look, A, nw)
                 row["v4_vs_ref_native_white"] = diff(res["v4"], ref["out_nits"])
                 row["hh_vs_ref"] = diff(res["premap"][..., 3], ref["hh"])
+                row["sky_p_vs_ref"] = diff(res["premap"][..., 4], v3ref.sky_pastel_weight(x))
             rows.append(row)
             print(json.dumps(row), flush=True)
     return rows

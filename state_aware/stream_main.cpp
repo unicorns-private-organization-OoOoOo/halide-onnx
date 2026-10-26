@@ -104,14 +104,14 @@ void ShotWhite::write(Vec &white) const {
 
 int main(int argc, char **argv) {
     if (argc < 4) {
-        std::fprintf(stderr, "usage: state_aware_stream WIDTH HEIGHT ORDER [GAIN] [DEBAND_FLOOR] [E_MULT] [LOOK] [AMP_MAX] [V4_FIXES] [WHITE] [WHITE_LOG]\n"
-                             "stdin: gbrp16le full-range BT.709 R'G'B' frames; stdout: gbrp16le PQ BT.2020 (10-bit << 6)\n"
+        std::fprintf(stderr, "usage: state_aware_stream WIDTH HEIGHT ORDER [GAIN] [DEBAND_FLOOR] [E_MULT] [LOOK] [AMP_MAX] [V4_FIXES] [WHITE] [WHITE_LOG] [DUMP DUMP_EVERY]\n"
                              "ORDER: stages D, E, J, F, V separated by '>', e.g. F or D>J>F; V is the v4 formation\n"
                              "E_MULT: excess-gain multiplier in [0,1.5], scales (gain-1); 1 = unchanged\n"
                              "LOOK/AMP_MAX: formation look and amplitude ceiling; defaults 1.25/700\n"
                              "V4_FIXES: comma list of ptw,taper,sky (default all) or none\n"
                              "WHITE: shot (ShotWhite EMA, reset on sa_cutdetect cuts; default) or frame (current-frame white)\n"
-                             "WHITE_LOG: optional text file, one line per frame: frame cut raw[lms c Y] used[lms c Y]\n");
+                             "WHITE_LOG: optional text file, one line per frame: frame cut raw[lms c Y] used[lms c Y]\n"
+                             "DUMP DUMP_EVERY: optional float32 file; every DUMP_EVERY-th frame appends planar x0 then the V input\n");
         return 2;
     }
     const int W = std::stoi(argv[1]), H = std::stoi(argv[2]);
@@ -141,6 +141,12 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "cannot open %s\n", argv[11]);
         return 2;
     }
+    FILE *dump = argc > 12 ? std::fopen(argv[12], "wb") : nullptr;
+    const long dumpEvery = argc > 13 ? std::stol(argv[13]) : 1;
+    if ((argc > 12 && !dump) || dumpEvery <= 0) {
+        std::fprintf(stderr, "cannot open dump %s\n", argc > 12 ? argv[12] : "");
+        return 2;
+    }
     std::vector<std::string> stages;
     for (size_t start = 0; start <= order.size();) {
         size_t end = order.find('>', start);
@@ -153,7 +159,7 @@ int main(int argc, char **argv) {
     _setmode(_fileno(stdout), _O_BINARY);
     halide_device_interface_t *cuda = const_cast<halide_device_interface_t *>(halide_cuda_device_interface());
     Planes in(W, H, 3), out(W, H, 3);
-    Image x0(W, H, 3), ping(W, H, 3), pong(W, H, 3), result(W, H, 3), premap(W, H, 4), previous(W, H, 3);
+    Image x0(W, H, 3), ping(W, H, 3), pong(W, H, 3), result(W, H, 3), premap(W, H, 5), previous(W, H, 3);
     Halide::Runtime::Buffer<float, 1> budget(1);
     Vec white(16), cut(66), previousHist(64);
     for (auto *b : {&x0, &ping, &pong, &result}) b->device_malloc(cuda);
@@ -195,6 +201,14 @@ int main(int argc, char **argv) {
                 status = status ? status : sa_formation(*current, budget, look, amp_max, *next);
                 formed = true;
             } else if (s == "V") {
+                if (dump && frames % dumpEvery == 0 && !status) {
+                    x0.copy_to_host();
+                    current->copy_to_host();
+                    const size_t count = size_t(W) * H * 3;
+                    if (std::fwrite(x0.data(), sizeof(float), count, dump) != count ||
+                        std::fwrite(current->data(), sizeof(float), count, dump) != count)
+                        return 1;
+                }
                 if (ptw) {
                     status = status ? status : sa_scene_white(*current, white);
                     if (!status && (shotWhite || whiteLog)) {
@@ -239,6 +253,7 @@ int main(int argc, char **argv) {
     }
     std::fflush(stdout);
     if (whiteLog) std::fclose(whiteLog);
+    if (dump) std::fclose(dump);
     std::fprintf(stderr, "done: %ld frames\n", frames);
     return 0;
 }
