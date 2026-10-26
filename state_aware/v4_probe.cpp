@@ -1,0 +1,128 @@
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "HalideBuffer.h"
+#include "HalideRuntimeCuda.h"
+#include "sa_budget.h"
+#include "sa_formation.h"
+#include "sa_formation_v4.h"
+#include "sa_formation_v4_noptw.h"
+#include "sa_ptw_premap.h"
+#include "sa_scene_white.h"
+
+namespace {
+
+using Image = Halide::Runtime::Buffer<float, 3>;
+using Vec = Halide::Runtime::Buffer<float, 1>;
+
+bool Load(const std::string &path, Image &image) {
+    const int W = image.width(), H = image.height(), C = image.channels();
+    std::vector<float> host(size_t(W) * H * C);
+    std::ifstream in(path, std::ios::binary);
+    in.read(reinterpret_cast<char *>(host.data()), static_cast<std::streamsize>(host.size() * sizeof(float)));
+    if (!in) return false;
+    for (int c = 0; c < C; ++c)
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) image(x, y, c) = host[(size_t(c) * H + y) * W + x];
+    image.set_host_dirty();
+    return true;
+}
+
+bool Save(const std::string &path, Image &image) {
+    image.copy_to_host();
+    const int W = image.width(), H = image.height(), C = image.channels();
+    std::vector<float> host(size_t(W) * H * C);
+    for (int c = 0; c < C; ++c)
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) host[(size_t(c) * H + y) * W + x] = image(x, y, c);
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char *>(host.data()), static_cast<std::streamsize>(host.size() * sizeof(float)));
+    return static_cast<bool>(out);
+}
+
+bool SaveVec(const std::string &path, Vec &v) {
+    v.copy_to_host();
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char *>(v.data()), static_cast<std::streamsize>(v.width() * sizeof(float)));
+    return static_cast<bool>(out);
+}
+
+template <typename F>
+double Timed(F &&fn, Halide::Runtime::Buffer<> probe) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const int err = fn();
+    probe.device_sync();
+    const auto t1 = std::chrono::steady_clock::now();
+    if (err) {
+        std::fprintf(stderr, "halide error %d\n", err);
+        std::exit(1);
+    }
+    return std::chrono::duration<double, std::milli>(t1 - t0).count();
+}
+
+}  // namespace
+
+int main(int argc, char **argv) {
+    if (argc < 7) {
+        std::fprintf(stderr, "usage: v4_probe W H INPUT.f32 OUTDIR LOOK FIXES [ITERATIONS]\n"
+                             "INPUT/outputs: planar float32 CHW; FIXES: comma list of ptw,taper,sky or none\n");
+        return 2;
+    }
+    const int W = std::stoi(argv[1]), H = std::stoi(argv[2]);
+    const std::string outdir = argv[4];
+    const float look = std::stof(argv[5]);
+    const std::string fixes = argv[6];
+    const int iterations = argc > 7 ? std::stoi(argv[7]) : 1;
+    const bool ptw = fixes.find("ptw") != std::string::npos;
+    const bool taper = fixes.find("taper") != std::string::npos;
+    const bool sky = fixes.find("sky") != std::string::npos;
+    halide_device_interface_t *cuda = const_cast<halide_device_interface_t *>(halide_cuda_device_interface());
+    Image x0(W, H, 3), premap(W, H, 4), v3(W, H, 3), v4(W, H, 3);
+    Vec budget(1), white(16);
+    if (!Load(argv[3], x0)) {
+        std::fprintf(stderr, "cannot read input\n");
+        return 1;
+    }
+    x0.copy_to_device(cuda);
+    premap.device_malloc(cuda);
+    v3.device_malloc(cuda);
+    v4.device_malloc(cuda);
+    budget.device_malloc(cuda);
+    white.device_malloc(cuda);
+    double tBudget = 0, tWhite = 0, tPremap = 0, tV4 = 0, tV3 = 0;
+    int counted = 0;
+    for (int it = 0; it < iterations; ++it) {
+        const double b = Timed([&] { return sa_budget(x0, budget); }, budget);
+        const double w = Timed([&] { return sa_scene_white(x0, white); }, white);
+        double p = 0, f4 = 0;
+        if (ptw) {
+            p = Timed([&] { return sa_ptw_premap(x0, budget, white, look, 700.0f, premap); }, premap);
+            f4 = Timed([&] { return sa_formation_v4(premap, budget, look, 700.0f, taper, sky, v4); }, v4);
+        } else {
+            f4 = Timed([&] { return sa_formation_v4_noptw(x0, budget, look, 700.0f, taper, sky, v4); }, v4);
+        }
+        const double f3 = Timed([&] { return sa_formation(x0, budget, look, 700.0f, v3); }, v3);
+        if (iterations == 1 || it > 0) {
+            tBudget += b;
+            tWhite += w;
+            tPremap += p;
+            tV4 += f4;
+            tV3 += f3;
+            ++counted;
+        }
+    }
+    const bool saved = Save(outdir + "/v3.f32", v3) && Save(outdir + "/v4.f32", v4) &&
+                       (!ptw || Save(outdir + "/premap.f32", premap)) && SaveVec(outdir + "/white.f32", white) &&
+                       SaveVec(outdir + "/budget.f32", budget);
+    if (!saved) {
+        std::fprintf(stderr, "cannot write outputs\n");
+        return 1;
+    }
+    std::printf("budget_ms=%.4f scene_white_ms=%.4f premap_ms=%.4f formation_v4_ms=%.4f formation_v3_ms=%.4f iters=%d\n",
+                tBudget / counted, tWhite / counted, tPremap / counted, tV4 / counted, tV3 / counted, counted);
+    return 0;
+}

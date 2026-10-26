@@ -9,11 +9,13 @@ add_halide_generator(state_aware_generators
         generators/sa_detail_jd4.cpp
         generators/sa_features.cpp
         generators/sa_formation.cpp
+        generators/sa_formation_v4.cpp
         generators/sa_io.cpp
         generators/sa_cutdetect.cpp
         generators/sa_observe.cpp
         generators/sa_calib_observe.cpp
-        generators/sa_project.cpp)
+        generators/sa_project.cpp
+        generators/sa_ptw.cpp)
 
 add_halide_runtime(sa_runtime TARGETS ${sa_target})
 
@@ -63,6 +65,24 @@ add_halide_library(sa_formation FROM state_aware_generators
     GENERATOR sa_formation
     TARGETS ${sa_target}
     USE_RUNTIME sa_runtime)
+add_halide_library(sa_formation_v4 FROM state_aware_generators
+    GENERATOR sa_formation_v4
+    TARGETS ${sa_target}
+    PARAMS ptw=true
+    USE_RUNTIME sa_runtime)
+add_halide_library(sa_formation_v4_noptw FROM state_aware_generators
+    GENERATOR sa_formation_v4
+    TARGETS ${sa_target}
+    PARAMS ptw=false
+    USE_RUNTIME sa_runtime)
+add_halide_library(sa_scene_white FROM state_aware_generators
+    GENERATOR sa_scene_white
+    TARGETS ${sa_target}
+    USE_RUNTIME sa_runtime)
+add_halide_library(sa_ptw_premap FROM state_aware_generators
+    GENERATOR sa_ptw_premap
+    TARGETS ${sa_target}
+    USE_RUNTIME sa_runtime)
 add_halide_library(sa_project FROM state_aware_generators
     GENERATOR sa_project
     TARGETS ${sa_target}
@@ -96,7 +116,8 @@ add_executable(state_aware_chain chain_main.cpp)
 target_link_libraries(state_aware_chain PRIVATE
     halide_onnx_options
     sa_apply_control sa_budget sa_deband sa_deband_grain sa_detail_pre sa_detail_post sa_detail_pre_mapped sa_detail_jd4
-    sa_features sa_formation sa_project sa_controller_cuda_model
+    sa_features sa_formation sa_formation_v4 sa_formation_v4_noptw sa_scene_white sa_ptw_premap sa_project
+    sa_controller_cuda_model
     sa_runtime Halide::Runtime)
 set_target_properties(state_aware_chain PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
 halide_onnx_stage_halide(state_aware_chain)
@@ -104,10 +125,17 @@ halide_onnx_stage_halide(state_aware_chain)
 add_executable(state_aware_stream stream_main.cpp)
 target_link_libraries(state_aware_stream PRIVATE
     halide_onnx_options
-    sa_budget sa_deband sa_detail_pre sa_detail_jd4 sa_formation sa_project sa_linearize sa_encode_pq
+    sa_budget sa_deband sa_detail_pre sa_detail_jd4 sa_formation sa_formation_v4 sa_formation_v4_noptw
+    sa_scene_white sa_ptw_premap sa_cutdetect sa_project sa_linearize sa_encode_pq
     sa_runtime Halide::Runtime)
 set_target_properties(state_aware_stream PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
 halide_onnx_stage_halide(state_aware_stream)
+
+add_executable(v4_probe v4_probe.cpp)
+target_link_libraries(v4_probe PRIVATE halide_onnx_options
+    sa_budget sa_formation sa_formation_v4 sa_formation_v4_noptw sa_scene_white sa_ptw_premap
+    sa_runtime Halide::Runtime)
+halide_onnx_stage_halide(v4_probe)
 
 add_executable(observe_probe observe_probe.cpp)
 target_link_libraries(observe_probe PRIVATE halide_onnx_options sa_observe sa_runtime Halide::Runtime)
