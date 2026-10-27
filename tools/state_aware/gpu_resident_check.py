@@ -230,10 +230,10 @@ def benchmark(args, cases):
             samples = []
             for seconds in (args.short_seconds, args.long_seconds):
                 output_path = args.output / f"{name}_{seconds:g}s_r{repeat}.mkv"
-                native = resident(args, source, start, seconds, "D>J>F", output_path)
+                native = resident(args, source, start, seconds, "D>J>V", output_path)
                 metadata = inspect_output(args, output_path, native)
                 with tempfile.TemporaryDirectory(prefix="gpu-benchmark-") as temporary:
-                    _, old = legacy(source, start, seconds, "D>J>F", Path(temporary), args.stream,
+                    _, old = legacy(source, start, seconds, "D>J>V", Path(temporary), args.stream,
                                     frames=native["frames"])
                 if native["frames"] != old["frames"]:
                     raise RuntimeError(f"{name}: benchmark frame counts differ: GPU {native['frames']} vs stream {old['frames']}")

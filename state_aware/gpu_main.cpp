@@ -40,6 +40,7 @@ extern "C" {
 #include "sa_project.h"
 #include "sa_ptw_premap.h"
 #include "sa_scene_white.h"
+#include "sa_scene_white_frame.h"
 #include "shot_white.h"
 
 namespace {
@@ -554,13 +555,19 @@ int run(const Options& o, Clock::time_point started)
     Stats budget(1);
     check_halide("cannot allocate budget", budget.device_malloc(cuda));
     Image premap(nullptr, W, H, 5), previous(nullptr, W, H, 3);
-    Stats white(16), cut(66), previous_hist(64);
+    Stats white(16), cut(66), previous_hist(64), hist_next(64), held_state(7), held_next(7);
+    int64_t device_syncs = 0;
     if (v4) {
         check_halide("cannot allocate premap", premap.device_malloc(cuda));
         check_halide("cannot allocate previous frame", previous.device_malloc(cuda));
         check_halide("cannot allocate white", white.device_malloc(cuda));
         check_halide("cannot allocate cut", cut.device_malloc(cuda));
+        check_halide("cannot allocate hist-next", hist_next.device_malloc(cuda));
+        check_halide("cannot allocate held-next", held_next.device_malloc(cuda));
         previous_hist.fill(0.0f);
+        held_state.fill(0.0f);
+        held_state.set_host_dirty();
+        check_halide("cannot upload held state", held_state.copy_to_device(cuda));
     }
     state_aware::ShotWhite shot;
     int64_t v4_frames = 0;
@@ -678,14 +685,11 @@ int run(const Options& o, Clock::time_point started)
         DeviceView uv(frame->data[1], element, source_width, chroma_height, frame->linesize[1], true);
         check_halide("linearize failed", plan->linearize(y.get(), uv.get(), p010, full_range, x0));
         check_halide("budget failed", sa_budget(x0, budget));
-        bool cut_here = v4_frames == 0;
         if (v4 && ptw && shot_white) {
-            check_halide("cutdetect failed", sa_cutdetect(x0, v4_frames == 0 ? x0 : previous, previous_hist, cut));
-            check_halide("cut download failed", cut.copy_to_host());
-            cut_here = cut_here || std::max(cut(0), cut(1)) > state_aware::kCutThreshold;
-            for (int k = 0; k < 64; ++k)
-                previous_hist(k) = cut(k + 2);
-            previous_hist.set_host_dirty();
+            Stats &hist_in = (v4_frames & 1) ? hist_next : previous_hist;
+            Stats &hist_out = (v4_frames & 1) ? previous_hist : hist_next;
+            check_halide("cutdetect failed",
+                         sa_cutdetect(x0, v4_frames == 0 ? x0 : previous, hist_in, cut, hist_out));
             check_halide("previous frame copy failed",
                          halide_buffer_copy(nullptr, x0.raw_buffer(), cuda, previous.raw_buffer()));
         }
@@ -697,14 +701,12 @@ int run(const Options& o, Clock::time_point started)
             else if (s == "J") check_halide("detail_jd4 failed", sa_detail_jd4(*current, x0, egain, 3.5f, *next));
             else if (s == "F") check_halide("formation failed", sa_formation(*current, budget, o.look, o.amp_max, *next));
             else if (ptw) {
-                check_halide("scene_white failed", sa_scene_white(*current, white));
-                if (shot_white) {
-                    check_halide("white download failed", white.copy_to_host());
-                    const double raw[3] = {white(0), white(1), white(2)};
-                    shot.update(raw, white(3), white(4), cut_here);
-                    shot.write(white);
-                    white.set_host_dirty();
-                }
+                Stats &held_in = (v4_frames & 1) ? held_next : held_state;
+                Stats &held_out = (v4_frames & 1) ? held_state : held_next;
+                if (shot_white)
+                    check_halide("scene_white failed", sa_scene_white(*current, cut, held_in, white, held_out));
+                else
+                    check_halide("scene_white failed", sa_scene_white_frame(*current, cut, held_in, white, held_out));
                 check_halide("premap failed", sa_ptw_premap(*current, budget, white, o.look, o.amp_max, premap));
                 check_halide("formation_v4 failed",
                              sa_formation_v4(premap, budget, o.look, o.amp_max, taper, sky, *next));
@@ -902,7 +904,7 @@ int run(const Options& o, Clock::time_point started)
                 "\"crop\": [%d, %d, %d, %d], \"input_sw_format\": \"%s\", \"fps_num\": %d, \"fps_den\": %d, "
                 "\"first_input_pts\": %lld, \"timebase_num\": %d, \"timebase_den\": %d, \"order\": \"%s\", "
                 "\"pipeline_seconds\": %.6f, \"mux_seconds\": %.6f, \"total_seconds\": %.6f, "
-                "\"max_cll\": %u, \"max_fall\": %u, \"frame_host_transfers\": %lld, \"metadata_host_bytes\": 8, "
+                "\"max_cll\": %u, \"max_fall\": %u, \"frame_host_transfers\": %lld, \"device_syncs\": %lld, \"metadata_host_bytes\": 8, "
                 "\"source_pitch_y\": %d, \"source_pitch_uv\": %d, \"output_pitch_y\": %d, \"output_pitch_uv\": %d, "
                 "\"resample_chroma_hpos\": 128, \"resample_chroma_vpos\": 128, \"shared_cuda_context\": true, "
                 "\"initial_stats_upload_bytes\": 8, \"direct_nvdec_surface\": true, "
@@ -911,7 +913,7 @@ int run(const Options& o, Clock::time_point started)
                 crop.y, input_sw_format.c_str(), fps.num, fps.den, static_cast<long long>(first_pts), tb.num, tb.den,
                 o.order.c_str(), seconds_between(pipeline_started, pipeline_finished),
                 seconds_between(pipeline_finished, finished), seconds_between(started, finished), max_cll, max_fall,
-                static_cast<long long>(frame_host_transfers), source_pitch_y, source_pitch_uv,
+                static_cast<long long>(frame_host_transfers), static_cast<long long>(device_syncs), source_pitch_y, source_pitch_uv,
                 output_pitch_y, output_pitch_uv, static_cast<long long>(packets_muxed));
     std::fflush(stdout);
     return 0;

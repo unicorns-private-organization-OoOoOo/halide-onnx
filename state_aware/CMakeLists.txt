@@ -78,6 +78,12 @@ add_halide_library(sa_formation_v4_noptw FROM state_aware_generators
 add_halide_library(sa_scene_white FROM state_aware_generators
     GENERATOR sa_scene_white
     TARGETS ${sa_target}
+    PARAMS device_ema=true
+    USE_RUNTIME sa_runtime)
+add_halide_library(sa_scene_white_frame FROM state_aware_generators
+    GENERATOR sa_scene_white
+    TARGETS ${sa_target}
+    PARAMS device_ema=false
     USE_RUNTIME sa_runtime)
 add_halide_library(sa_ptw_premap FROM state_aware_generators
     GENERATOR sa_ptw_premap
@@ -116,7 +122,7 @@ add_executable(state_aware_chain chain_main.cpp)
 target_link_libraries(state_aware_chain PRIVATE
     halide_onnx_options
     sa_apply_control sa_budget sa_deband sa_deband_grain sa_detail_pre sa_detail_post sa_detail_pre_mapped sa_detail_jd4
-    sa_features sa_formation sa_formation_v4 sa_formation_v4_noptw sa_scene_white sa_ptw_premap sa_project
+    sa_features sa_formation sa_formation_v4 sa_formation_v4_noptw sa_scene_white sa_scene_white_frame sa_ptw_premap sa_project
     sa_controller_cuda_model
     sa_runtime Halide::Runtime)
 set_target_properties(state_aware_chain PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
@@ -126,14 +132,14 @@ add_executable(state_aware_stream stream_main.cpp shot_white.cpp)
 target_link_libraries(state_aware_stream PRIVATE
     halide_onnx_options
     sa_budget sa_deband sa_detail_pre sa_detail_jd4 sa_formation sa_formation_v4 sa_formation_v4_noptw
-    sa_scene_white sa_ptw_premap sa_cutdetect sa_project sa_linearize sa_encode_pq
+    sa_scene_white sa_scene_white_frame sa_ptw_premap sa_cutdetect sa_project sa_linearize sa_encode_pq
     sa_runtime Halide::Runtime)
 set_target_properties(state_aware_stream PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
 halide_onnx_stage_halide(state_aware_stream)
 
 add_executable(v4_probe v4_probe.cpp)
 target_link_libraries(v4_probe PRIVATE halide_onnx_options
-    sa_budget sa_formation sa_formation_v4 sa_formation_v4_noptw sa_scene_white sa_ptw_premap
+    sa_budget sa_formation sa_formation_v4 sa_formation_v4_noptw sa_scene_white sa_scene_white_frame sa_ptw_premap
     sa_runtime Halide::Runtime)
 halide_onnx_stage_halide(v4_probe)
 
@@ -152,7 +158,7 @@ halide_onnx_stage_halide(cut_probe)
 add_executable(calib_observe calib_observe_main.cpp)
 target_link_libraries(calib_observe PRIVATE halide_onnx_options
     sa_linearize sa_gamma_reference sa_budget sa_deband sa_detail_jd4
-    sa_formation sa_formation_v4 sa_scene_white sa_ptw_premap sa_project sa_observe sa_chroma_observe
+    sa_formation sa_formation_v4 sa_scene_white sa_scene_white_frame sa_ptw_premap sa_project sa_observe sa_chroma_observe
     sa_runtime Halide::Runtime)
 halide_onnx_stage_halide(calib_observe)
 
@@ -175,7 +181,7 @@ if(HALIDE_ONNX_BUILD_GPU_STREAM)
         halide_onnx_options
         sa_nv12_linearize sa_p010_linearize sa_pq_p010
         sa_budget sa_deband sa_detail_pre sa_detail_jd4 sa_formation sa_formation_v4 sa_formation_v4_noptw
-        sa_scene_white sa_ptw_premap sa_cutdetect sa_project sa_encode_pq
+        sa_scene_white sa_scene_white_frame sa_ptw_premap sa_cutdetect sa_project sa_encode_pq
         sa_runtime Halide::Runtime FFmpeg::avformat FFmpeg::avcodec FFmpeg::avutil)
     set_target_properties(state_aware_gpu PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
     halide_onnx_stage_halide(state_aware_gpu)

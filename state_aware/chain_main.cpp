@@ -23,6 +23,7 @@
 #include "sa_formation_v4_noptw.h"
 #include "sa_ptw_premap.h"
 #include "sa_scene_white.h"
+#include "sa_scene_white_frame.h"
 #include "sa_project.h"
 
 namespace {
@@ -274,9 +275,14 @@ int main(int argc, char **argv) {
     const bool taper = a.v4_fixes.find("taper") != std::string::npos;
     const bool sky = a.v4_fixes.find("sky") != std::string::npos;
     Halide::Runtime::Buffer<float, 3> premap(W, H, 5);
-    Halide::Runtime::Buffer<float, 1> white(16);
+    Halide::Runtime::Buffer<float, 1> white(16), cut(66), heldState(7), heldNext(7);
     premap.device_malloc(const_cast<halide_device_interface_t *>(cuda));
     white.device_malloc(const_cast<halide_device_interface_t *>(cuda));
+    cut.device_malloc(const_cast<halide_device_interface_t *>(cuda));
+    heldState.fill(0.0f);
+    heldState.set_host_dirty();
+    heldState.copy_to_device(const_cast<halide_device_interface_t *>(cuda));
+    heldNext.device_malloc(const_cast<halide_device_interface_t *>(cuda));
     Halide::Runtime::Buffer<float, 3> ping(W, H, 3), pong(W, H, 3);
     ping.device_malloc(const_cast<halide_device_interface_t *>(cuda));
     pong.device_malloc(const_cast<halide_device_interface_t *>(cuda));
@@ -330,7 +336,10 @@ int main(int argc, char **argv) {
                 e += Timed([&] { return sa_detail_jd4(*current, budgetSource, a.gain, 3.5f, *next); }, *next);
             } else if (s == "V") {
                 if (ptw) {
-                    w = Timed([&] { return sa_scene_white(*current, white); }, white);
+                    Halide::Runtime::Buffer<float, 1> &heldIn = (it & 1) ? heldNext : heldState;
+                    Halide::Runtime::Buffer<float, 1> &heldOut = (it & 1) ? heldState : heldNext;
+                    w = Timed([&] { return sa_scene_white_frame(*current, cut, heldIn, white, heldOut); }, white);
+                    std::swap(heldState, heldNext);
                     pm = Timed([&] { return sa_ptw_premap(*current, budget, white, a.look, 700.0f, premap); }, premap);
                     f += Timed([&] { return sa_formation_v4(premap, budget, a.look, 700.0f, taper, sky, *next); },
                                *next);

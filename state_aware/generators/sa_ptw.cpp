@@ -289,7 +289,11 @@ Expr frameAmplitude(const Expr &limit, const Expr &meanY, const Expr &meanY5, co
 class SaSceneWhite : public Generator<SaSceneWhite> {
 public:
     Input<Buffer<float, 3>> input{"input"};
+    Input<Buffer<float, 1>> cut{"cut"};
+    Input<Buffer<float, 1>> held{"held"};
+    GeneratorParam<bool> device_ema{"device_ema", true};
     Output<Buffer<float, 1>> white{"white"};
+    Output<Buffer<float, 1>> state{"state"};
 
     void generate() {
         const PtwConstants k = ptwConstants();
@@ -413,11 +417,64 @@ public:
         const Expr fallback = count0 < 50.0f;
         const Expr total = max(Halide::cast<float>(pixelCount), 1.0f);
 
-        white(i_) = select(i_ == 0, select(fallback, static_cast<float>(k.lms65[0]), lms[0] / lmsY),
-                           i_ == 1, select(fallback, static_cast<float>(k.lms65[1]), lms[1] / lmsY),
-                           i_ == 2, select(fallback, static_cast<float>(k.lms65[2]), lms[2] / lmsY),
-                           i_ == 3, select(fallback, 0.0f, confidence),
-                           i_ == 4, select(fallback, 0.0f, yBar),
+        const Expr rawR = lms[0] / lmsY, rawG = lms[1] / lmsY, rawB = lms[2] / lmsY;
+        const Expr rawC = confidence, rawY = yBar;
+        const Expr wasValid = held(6) > 0.5f;
+        const Expr hLogR = held(0), hLogG = held(1), hLogB = held(2);
+        const Expr hConf = held(3), hLogY = held(4);
+        const Expr hCount = held(5);
+        const Expr cutFlag = clamp(cut(0) + cut(1), 0.0f, 1e30f);
+        const Expr cutHere = select(cutFlag > 0.45f, 1.0f, select(hCount < 0.5f, 1.0f, 0.0f));
+        const Expr frameIdx = hCount + 1.0f;
+        const Expr notReady = select(wasValid < 0.5f, 1.0f, select(cutHere > 0.5f, 1.0f, 0.0f));
+        const Expr doHold = select(notReady > 0.5f, 0.0f, select(rawY > 0.0f, 1.0f, 0.0f));
+        const Expr reset = notReady;
+        const Expr ySafe = select(rawY > 0.0f, max(rawY, 1e-3f), 1.0f);
+        const Expr logRawR = log(max(rawR, 1e-30f)), logRawG = log(max(rawG, 1e-30f)), logRawB = log(max(rawB, 1e-30f));
+        const Expr cEff = max(rawC, 0.05f);
+        const Expr hEff = max(hConf, 0.05f);
+        const Expr aEma = 0.15f * cEff / max(cEff, max(hEff, 0.05f));
+        const Expr dR = aEma * (logRawR - hLogR), dG = aEma * (logRawG - hLogG), dB = aEma * (logRawB - hLogB);
+        const Expr m16r = 0.3875265432361372f, m16g = 0.6214474419314753f, m16b = -0.00897398516761252f;
+        const Expr yBase = exp(hLogR) * m16r + exp(hLogG) * m16g + exp(hLogB) * m16b;
+        const auto slewAt = [&](const Expr &tt) {
+            const Expr yT = exp(hLogR + tt * dR) * m16r + exp(hLogG + tt * dG) * m16g + exp(hLogB + tt * dB) * m16b;
+            const Expr shift = log(max(yT, 1e-30f)) - log(max(yBase, 1e-30f));
+            const Expr sR = abs(tt * dR - shift), sG = abs(tt * dG - shift), sB = abs(tt * dB - shift);
+            return max(sR, max(sG, sB));
+        };
+        Expr tSlew = 1.0f, loSlew = 0.0f, hiSlew = 1.0f;
+        for (int k = 0; k < 24; ++k) {
+            const Expr mid = (loSlew + hiSlew) * 0.5f;
+            const Expr ok = slewAt(mid) <= 0.005f;
+            loSlew = select(ok, mid, loSlew);
+            hiSlew = select(!ok, mid, hiSlew);
+        }
+        tSlew = select(slewAt(1.0f) > 0.005f, loSlew, 1.0f);
+        const Expr nLogR = select(reset > 0.5f, logRawR, select(doHold > 0.5f, hLogR, hLogR + tSlew * dR));
+        const Expr nLogG = select(reset > 0.5f, logRawG, select(doHold > 0.5f, hLogG, hLogG + tSlew * dG));
+        const Expr nLogB = select(reset > 0.5f, logRawB, select(doHold > 0.5f, hLogB, hLogB + tSlew * dB));
+        const Expr nConf = select(reset > 0.5f, rawC, select(doHold > 0.5f, hConf, (1.0f - 0.15f) * hConf + 0.15f * rawC));
+        const Expr nLogY = select(reset > 0.5f, log(max(ySafe, 1e-30f)),
+                                  select(doHold > 0.5f, hLogY, hLogY + aEma * (log(max(ySafe, 1e-30f)) - hLogY)));
+        const Expr eR = exp(nLogR), eG = exp(nLogG), eB = exp(nLogB);
+        const Expr yHeld = eR * m16r + eG * m16g + eB * m16b;
+        const Expr heldR = eR / yHeld, heldG = eG / yHeld, heldBd = eB / yHeld;
+        const Expr heldY = exp(nLogY);
+
+        const Expr useHeld = device_ema ? select(wasValid > 0.5f, select(cutHere < 0.5f, 1.0f, 0.0f), 0.0f)
+                                             : 0.0f;
+        const Expr oR = select(useHeld > 0.5f, heldR, lms[0] / lmsY);
+        const Expr oG = select(useHeld > 0.5f, heldG, lms[1] / lmsY);
+        const Expr oB = select(useHeld > 0.5f, heldBd, lms[2] / lmsY);
+        const Expr oC = select(useHeld > 0.5f, nConf, confidence);
+        const Expr oY = select(useHeld > 0.5f, heldY, yBar);
+
+        white(i_) = select(i_ == 0, select(fallback, static_cast<float>(k.lms65[0]), oR),
+                           i_ == 1, select(fallback, static_cast<float>(k.lms65[1]), oG),
+                           i_ == 2, select(fallback, static_cast<float>(k.lms65[2]), oB),
+                           i_ == 3, select(fallback, 0.0f, oC),
+                           i_ == 4, select(fallback, 0.0f, oY),
                            i_ == 5, count0,
                            i_ == 6, select(fallback, 0.0f, keepCount),
                            i_ == 7, threshold,
@@ -429,6 +486,9 @@ public:
                            i_ == 13, thresholdHist,
                            0.0f);
         white.bound(i_, 0, kWhiteSlots);
+        state(i_) = select(i_ == 0, nLogR, i_ == 1, nLogG, i_ == 2, nLogB, i_ == 3, nConf, i_ == 4, nLogY,
+                           i_ == 5, frameIdx, i_ == 6, select(wasValid, 1.0f, 1.0f), 0.0f);
+        state.bound(i_, 0, 7);
     }
 
     void schedule() {
@@ -447,6 +507,7 @@ public:
         fineCum_.update().gpu_single_thread();
         fineBin_.compute_root().gpu_single_thread();
         white.compute_root().gpu_single_thread();
+        state.compute_root().gpu_single_thread();
     }
 
 private:

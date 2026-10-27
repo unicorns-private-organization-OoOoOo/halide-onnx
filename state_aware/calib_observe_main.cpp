@@ -16,6 +16,7 @@
 #include "sa_project.h"
 #include "sa_ptw_premap.h"
 #include "sa_scene_white.h"
+#include "sa_scene_white_frame.h"
 
 using Image = Halide::Runtime::Buffer<float, 3>;
 using Planes = Halide::Runtime::Buffer<uint16_t, 3>;
@@ -77,7 +78,7 @@ int main(int argc, char **argv) {
     Planes planes(W, H, 3);
     Image x0(nullptr, W, H, 3), debanded(nullptr, W, H, 3), detailed(nullptr, W, H, 3);
     Image shaped(nullptr, W, H, 3), formed(nullptr, W, H, 3), gamma(nullptr, W, H, 3);
-    Summary budget(nullptr, 1), observed(8), chroma(6), white(16);
+    Summary budget(nullptr, 1), observed(8), chroma(6), white(16), cut(66), heldState(7), heldNext(7);
     Image premap(nullptr, W, H, 5);
     int status = planes.device_malloc(cuda);
     for (auto *b : {&x0, &debanded, &detailed, &shaped, &formed, &gamma}) status = status ? status : b->device_malloc(cuda);
@@ -85,6 +86,11 @@ int main(int argc, char **argv) {
     if (v4) {
         status = status ? status : premap.device_malloc(cuda);
         status = status ? status : white.device_malloc(cuda);
+        status = status ? status : cut.device_malloc(cuda);
+        heldState.fill(0.0f);
+        heldState.set_host_dirty();
+        status = status ? status : heldState.copy_to_device(cuda);
+        status = status ? status : heldNext.device_malloc(cuda);
     }
     long frame = 0;
     int result = 0;
@@ -96,7 +102,11 @@ int main(int argc, char **argv) {
         status = status ? status : sa_budget(x0, budget);
         status = status ? status : sa_deband(x0, 1.0f, 4.0f, debanded);
         status = status ? status : sa_detail_jd4(debanded, x0, 1.6f, 3.5f, detailed);
-        if (v4) status = status ? status : sa_scene_white(detailed, white);
+        if (v4) {
+            Halide::Runtime::Buffer<float, 1> &heldIn = (frame & 1) ? heldNext : heldState;
+            Halide::Runtime::Buffer<float, 1> &heldOut = (frame & 1) ? heldState : heldNext;
+            status = status ? status : sa_scene_white_frame(detailed, cut, heldIn, white, heldOut);
+        }
         for (float look : looks) {
             if (v4) {
                 status = status ? status : sa_ptw_premap(detailed, budget, white, look, 700.0f, premap);

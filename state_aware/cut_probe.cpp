@@ -19,10 +19,11 @@ int main(int argc, char **argv) {
     const int iters = argc > 5 ? std::stoi(argv[5]) : 1;
     halide_device_interface_t *cuda = const_cast<halide_device_interface_t *>(halide_cuda_device_interface());
     Image frame(W, H, 3), prev(W, H, 3);
-    Vec phist(64), out(66);
+    Vec phist(64), phistNext(64), out(66);
     frame.device_malloc(cuda);
     prev.device_malloc(cuda);
     phist.device_malloc(cuda);
+    phistNext.device_malloc(cuda);
     out.device_malloc(cuda);
     FILE *f = std::fopen(argv[3], "rb");
     if (!f) return 1;
@@ -46,7 +47,7 @@ int main(int argc, char **argv) {
     while (load(frame)) {
         auto t0 = std::chrono::steady_clock::now();
         for (int k = 0; k < iters; ++k)
-            if (int s = sa_cutdetect(frame, first ? frame : prev, phist, out)) return s;
+            if (int s = sa_cutdetect(frame, first ? frame : prev, phist, out, phistNext)) return s;
         out.copy_to_host();
         auto t1 = std::chrono::steady_clock::now();
         total += std::chrono::duration<double, std::milli>(t1 - t0).count() / iters;

@@ -22,6 +22,7 @@
 #include "sa_project.h"
 #include "sa_ptw_premap.h"
 #include "sa_scene_white.h"
+#include "sa_scene_white_frame.h"
 #include "shot_white.h"
 
 using Image = Halide::Runtime::Buffer<float, 3>;
@@ -90,7 +91,7 @@ int main(int argc, char **argv) {
     Planes in(W, H, 3), out(W, H, 3);
     Image x0(W, H, 3), ping(W, H, 3), pong(W, H, 3), result(W, H, 3), premap(W, H, 5), previous(W, H, 3);
     Halide::Runtime::Buffer<float, 1> budget(1);
-    Vec white(16), cut(66), previousHist(64);
+    Vec white(16), cut(66), previousHist(64), histNext(64), heldState(7), heldNext(7);
     for (auto *b : {&x0, &ping, &pong, &result}) b->device_malloc(cuda);
     budget.device_malloc(cuda);
     out.device_malloc(cuda);
@@ -99,7 +100,12 @@ int main(int argc, char **argv) {
         previous.device_malloc(cuda);
         white.device_malloc(cuda);
         cut.device_malloc(cuda);
+        histNext.device_malloc(cuda);
         previousHist.fill(0.0f);
+        heldState.fill(0.0f);
+        heldState.set_host_dirty();
+        heldState.copy_to_device(cuda);
+        heldNext.device_malloc(cuda);
     }
     ShotWhite shot;
     const size_t bytes = size_t(W) * H * 3 * sizeof(uint16_t);
@@ -112,12 +118,12 @@ int main(int argc, char **argv) {
         bool formed = false;
         bool cutHere = frames == 0;
         if (v4 && shotWhite && !status) {
-            status = sa_cutdetect(x0, frames == 0 ? x0 : previous, previousHist, cut);
+            Halide::Runtime::Buffer<float, 1> &histIn = (frames & 1) ? histNext : previousHist;
+            Halide::Runtime::Buffer<float, 1> &histOut = (frames & 1) ? previousHist : histNext;
+            status = sa_cutdetect(x0, frames == 0 ? x0 : previous, histIn, cut, histOut);
             if (!status) {
                 cut.copy_to_host();
                 cutHere = cutHere || std::max(cut(0), cut(1)) > kCutThreshold;
-                for (int k = 0; k < 64; ++k) previousHist(k) = cut(k + 2);
-                previousHist.set_host_dirty();
                 status = halide_buffer_copy(nullptr, x0.raw_buffer(), cuda, previous.raw_buffer());
             }
         }
@@ -139,7 +145,14 @@ int main(int argc, char **argv) {
                         return 1;
                 }
                 if (ptw) {
-                    status = status ? status : sa_scene_white(*current, white);
+                    if (shotWhite) {
+                        Halide::Runtime::Buffer<float, 1> &heldIn = (frames & 1) ? heldNext : heldState;
+                        Halide::Runtime::Buffer<float, 1> &heldOut = (frames & 1) ? heldState : heldNext;
+                        status = status ? status : sa_scene_white_frame(*current, cut, heldIn, white, heldOut);
+                    } else {
+                        status = status ? status : sa_scene_white_frame(*current, cut, heldState, white, heldNext);
+                        std::swap(heldState, heldNext);
+                    }
                     if (!status && (shotWhite || whiteLog)) {
                         white.copy_to_host();
                         const double raw[3] = {white(0), white(1), white(2)};

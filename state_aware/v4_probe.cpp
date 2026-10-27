@@ -13,6 +13,7 @@
 #include "sa_formation_v4_noptw.h"
 #include "sa_ptw_premap.h"
 #include "sa_scene_white.h"
+#include "sa_scene_white_frame.h"
 
 namespace {
 
@@ -82,7 +83,7 @@ int main(int argc, char **argv) {
     const bool sky = fixes.find("sky") != std::string::npos;
     halide_device_interface_t *cuda = const_cast<halide_device_interface_t *>(halide_cuda_device_interface());
     Image x0(W, H, 3), premap(W, H, 5), v3(W, H, 3), v4(W, H, 3);
-    Vec budget(1), white(16);
+    Vec budget(1), white(16), cut(66), heldState(7), heldNext(7);
     if (!Load(argv[3], x0)) {
         std::fprintf(stderr, "cannot read input\n");
         return 1;
@@ -93,11 +94,19 @@ int main(int argc, char **argv) {
     v4.device_malloc(cuda);
     budget.device_malloc(cuda);
     white.device_malloc(cuda);
+    cut.device_malloc(cuda);
+    heldState.device_malloc(cuda);
+    heldNext.device_malloc(cuda);
+    heldState.fill(0.0f);
+    heldState.set_host_dirty();
+    heldState.copy_to_device(cuda);
     double tBudget = 0, tWhite = 0, tPremap = 0, tV4 = 0, tV3 = 0;
     int counted = 0;
     for (int it = 0; it < iterations; ++it) {
         const double b = Timed([&] { return sa_budget(x0, budget); }, budget);
-        const double w = Timed([&] { return sa_scene_white(x0, white); }, white);
+        Halide::Runtime::Buffer<float, 1> &heldIn = (it & 1) ? heldNext : heldState;
+        Halide::Runtime::Buffer<float, 1> &heldOut = (it & 1) ? heldState : heldNext;
+        const double w = Timed([&] { return sa_scene_white_frame(x0, cut, heldIn, white, heldOut); }, white);
         double p = 0, f4 = 0;
         if (ptw) {
             p = Timed([&] { return sa_ptw_premap(x0, budget, white, look, 700.0f, premap); }, premap);
