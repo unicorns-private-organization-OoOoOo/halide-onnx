@@ -89,7 +89,9 @@ int main(int argc, char **argv) {
     _setmode(_fileno(stdout), _O_BINARY);
     halide_device_interface_t *cuda = const_cast<halide_device_interface_t *>(halide_cuda_device_interface());
     Planes in(W, H, 3), out(W, H, 3);
-    Image x0(W, H, 3), ping(W, H, 3), pong(W, H, 3), result(W, H, 3), premap(W, H, 5), previous(W, H, 3);
+    Image x0(W, H, 3), ping(W, H, 3), pong(W, H, 3), result(W, H, 3), premap(W, H, 5);
+    const int gridW = (W + 15) / 16, gridH = (H + 15) / 16;
+    Halide::Runtime::Buffer<float, 2> prevGridA(gridW, gridH), prevGridB(gridW, gridH);
     Halide::Runtime::Buffer<float, 1> budget(1);
     Vec white(16), cut(66), previousHist(64), histNext(64), heldState(7), heldNext(7);
     for (auto *b : {&x0, &ping, &pong, &result}) b->device_malloc(cuda);
@@ -97,7 +99,8 @@ int main(int argc, char **argv) {
     out.device_malloc(cuda);
     if (v4) {
         premap.device_malloc(cuda);
-        previous.device_malloc(cuda);
+        prevGridA.device_malloc(cuda);
+        prevGridB.device_malloc(cuda);
         white.device_malloc(cuda);
         cut.device_malloc(cuda);
         histNext.device_malloc(cuda);
@@ -120,11 +123,12 @@ int main(int argc, char **argv) {
         if (v4 && shotWhite && !status) {
             Halide::Runtime::Buffer<float, 1> &histIn = (frames & 1) ? histNext : previousHist;
             Halide::Runtime::Buffer<float, 1> &histOut = (frames & 1) ? previousHist : histNext;
-            status = sa_cutdetect(x0, frames == 0 ? x0 : previous, histIn, cut, histOut);
+            Halide::Runtime::Buffer<float, 2> &gridIn = (frames & 1) ? prevGridB : prevGridA;
+            Halide::Runtime::Buffer<float, 2> &gridOut = (frames & 1) ? prevGridA : prevGridB;
+            status = sa_cutdetect(x0, gridIn, histIn, cut, histOut, gridOut);
             if (!status) {
                 cut.copy_to_host();
                 cutHere = cutHere || std::max(cut(0), cut(1)) > kCutThreshold;
-                status = halide_buffer_copy(nullptr, x0.raw_buffer(), cuda, previous.raw_buffer());
             }
         }
         for (const auto &s : stages) {

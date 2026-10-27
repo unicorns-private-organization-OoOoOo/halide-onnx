@@ -76,3 +76,49 @@ work), scene_white five-pass reductions 1.5 ms, cutdetect 0.8 ms.
 
 The harness (`tools/state_aware/gpu_resident_check.py`) now benchmarks
 D>J>V for both native and legacy paths — no temporary patch needed.
+
+## Appendix: nsys device timeline (4 s Barbie ×2, cutdetect on in both)
+
+`G:/state-aware/director/gpu-resident/nsys_{f2,v2}.nsys-rep` (+`.sqlite`).
+Single stream does all compute; memcpy now trivial in V (15 ops,
+0.0 ms — the 22 MB/frame D2D `x0 → previous` copy is gone, replaced by
+the 31 KB grid carry; device `new_grid` kernel costs 0.001 ms/frame).
+Cut flags verified identical by construction (same arithmetic on the
+same sample values; repeat_edge never engages at the 1/16 grid) plus a
+probe check: identical frames → (0, 0), shifted frame → cut fires.
+`cut = max(c0, c1)` now matches the host `std::max` (the device sum
+form could false-fire when both sides sit at ~0.3).
+
+Device truth (96 frames each, totals include one-time init):
+
+| | F | V | Delta |
+|---|---|---|---|
+| Kernel total / frame | 17.81 ms | 23.51 ms | **+5.70** |
+| GPU busy | 79.6% | 58.5% | V is NOT compute-saturated |
+| Idle gaps / frame | 5.59 ms | 11.09 ms | **+5.5** |
+| Large gaps (>1 ms) | 79 | 220 | host handoff stalls |
+
+Steady V-only device costs (medians, per frame): premap output stage
+≈0.7 ms (fused solve included — the old 2.1 ms probe number counted
+sync overhead), scene_white ≈1.1 ms (fine hist 0.13, coarse hist
+0.35, five lanes passes ≈0.4, finds/cums/groups ≈0.4), cutdetect
+≈0.63 ms (hist 0.35 + sdf 0.27), formation delta ≈0 (same kernels,
+same medians), `jd4_vals` +0.25 ms unexplained (1.51 → 1.76, same
+kernel/inputs — contention or clocks).
+
+The biggest gaps sit between upload/linearize kernels
+(`ConvertP016BLtoP016` → `ConvertP016BLtoP016`): per-frame host
+handoff (NVDEC fetch, encode drain, G: spool), not a stage. F shows
+the same pattern, fewer and smaller. Per-frame host launch overhead
+(+56 launches in V) accounts for ~1 ms of the idle delta; the rest is
+NVENC-drain/G: variance between runs, not attributable to any stage.
+
+Bottom line: of the ~10 ms pipeline delta, ~3 ms is device kernels
+and ~5–6 ms is idle waiting on the host path. The two changes that
+close most of the remaining gap to ≤24.2 ms:
+1. Overlap host work with the GPU (decode frame N+1 / drain encode
+   off the critical path, double-buffered frames). The GPU sits idle
+   41% of the time — up to ~5 ms recoverable without touching a
+   single kernel.
+2. Fuse or shrink the V-only kernels that remain: premap 0.7 +
+   scene_white 1.1 ms are the device targets, in that order.

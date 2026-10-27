@@ -554,12 +554,15 @@ int run(const Options& o, Clock::time_point started)
         check_halide("cannot allocate stage buffer", b->device_malloc(cuda));
     Stats budget(1);
     check_halide("cannot allocate budget", budget.device_malloc(cuda));
-    Image premap(nullptr, W, H, 5), previous(nullptr, W, H, 3);
+    Image premap(nullptr, W, H, 5);
+    const int gridW = (W + 15) / 16, gridH = (H + 15) / 16;
+    Halide::Runtime::Buffer<float, 2> prev_grid_a(gridW, gridH), prev_grid_b(gridW, gridH);
     Stats white(16), cut(66), previous_hist(64), hist_next(64), held_state(7), held_next(7);
     int64_t device_syncs = 0;
     if (v4) {
         check_halide("cannot allocate premap", premap.device_malloc(cuda));
-        check_halide("cannot allocate previous frame", previous.device_malloc(cuda));
+        check_halide("cannot allocate prev grid a", prev_grid_a.device_malloc(cuda));
+        check_halide("cannot allocate prev grid b", prev_grid_b.device_malloc(cuda));
         check_halide("cannot allocate white", white.device_malloc(cuda));
         check_halide("cannot allocate cut", cut.device_malloc(cuda));
         check_halide("cannot allocate hist-next", hist_next.device_malloc(cuda));
@@ -688,10 +691,10 @@ int run(const Options& o, Clock::time_point started)
         if (v4 && ptw && shot_white) {
             Stats &hist_in = (v4_frames & 1) ? hist_next : previous_hist;
             Stats &hist_out = (v4_frames & 1) ? previous_hist : hist_next;
+            Halide::Runtime::Buffer<float, 2> &grid_in = (v4_frames & 1) ? prev_grid_b : prev_grid_a;
+            Halide::Runtime::Buffer<float, 2> &grid_out = (v4_frames & 1) ? prev_grid_a : prev_grid_b;
             check_halide("cutdetect failed",
-                         sa_cutdetect(x0, v4_frames == 0 ? x0 : previous, hist_in, cut, hist_out));
-            check_halide("previous frame copy failed",
-                         halide_buffer_copy(nullptr, x0.raw_buffer(), cuda, previous.raw_buffer()));
+                         sa_cutdetect(x0, grid_in, hist_in, cut, hist_out, grid_out));
         }
         Image* current = &x0;
         for (const auto& s : stages) {

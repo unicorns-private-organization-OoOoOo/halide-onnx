@@ -423,7 +423,7 @@ public:
         const Expr hLogR = held(0), hLogG = held(1), hLogB = held(2);
         const Expr hConf = held(3), hLogY = held(4);
         const Expr hCount = held(5);
-        const Expr cutFlag = clamp(cut(0) + cut(1), 0.0f, 1e30f);
+        const Expr cutFlag = max(cut(0), cut(1));
         const Expr cutHere = select(cutFlag > 0.45f, 1.0f, select(hCount < 0.5f, 1.0f, 0.0f));
         const Expr frameIdx = hCount + 1.0f;
         const Expr notReady = select(wasValid < 0.5f, 1.0f, select(cutHere > 0.5f, 1.0f, 0.0f));
