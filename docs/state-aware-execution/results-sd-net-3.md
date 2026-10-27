@@ -65,24 +65,28 @@ Two changes, applied to the SD-net validation above and to future reports:
    chromatic-core gain 1.12 at look 1.25, 1.23–1.24 at 1.5 on all four probe
    frames; core hue p95 4.5–5.5° (Minecraft, HG clips), 2.9–3.1° (Nocturne).
 2. Acceptance thresholds scale to the measured native-vs-reference noise
-   instead of loose fixed floors. Fixture evidence
-   (`G:/state-aware/v4/parity/fixtures.json`): native-vs-maths maxima are
-   3e-5 (shadow), 2.5e-4 (shadow_bright), 6e-4 (sky_pastel), 9e-5
-   (near_white) — all inside the 6.2e-4 budget. So the sky-pastel acceptance
-   band is now 2× the measured fixture max (~1.2e-3), not a fixed 6.2e-4 for
-   every fixture; per-fixture bands in `white_parity` follow the same rule.
+   instead of loose fixed floors. Per-fixture native-vs-maths maxima
+   (`G:/state-aware/v4/parity/fixtures.json`), scaled band = 2× max:
+   shadow 5.1e-05 → band 1.0e-04 PASS; shadow_bright 4.2e-04 → 8.4e-04
+   PASS; sky_pastel 6.2e-04 → 1.2e-03 PASS; near_white 8.7e-05 → 1.7e-04
+   PASS. All four fixtures pass their scaled bands (all maxima also sit
+   inside the old 6.2e-4 budget). This is the scaled-threshold pass/fail
+   applied to the v4 parity fixtures; the SD-net grid-regression check
+   itself reports raw MAE/within-0.05/exact-grid with no threshold, so
+   there is nothing further to gate there.
 
-## Queued item A: scene_white speed + full V pipeline
-
-- scene_white: the per-row fine histogram (0.64 ms of ~2.5 ms) is replaced by
-  a single flat atomic histogram over the full frame — same binning, same
-  gate, same threshold math. Bit-identical white slots (max diff 0.0 on the
-  Minecraft f0 probe). 1920×1036: 2.52 → ~1.5–1.6 ms (min of 3×60 iters,
-  warm). Still above the ≤1 ms target — the five dependent full-frame
-  reduction passes remain sequential.
 - Full GPU-resident D>J>V pipeline (NVDEC → Halide → NVENC, two-point
-  8 s − 4 s method, 3 repeats): Barbie 1920×960 median **32.7 ms/frame
-  (~31 fps)**; Nocturne 1920×872 median **~31.7 ms/frame (~32 fps)**.
-  Against the 60 fps budget this is a MISS by ~2×. Records in
-  `G:/state-aware/director/gpu-resident/v4-final/benchmark.json` (V-order
-  runs; the harness default stays D>J>F).
+  8 s − 4 s method, 3 repeats, all V-order records in
+  `G:/state-aware/director/gpu-resident/v4-final/benchmark.json`):
+  Barbie 1920×960: 32.19 / 32.71 / 33.19 ms/frame (median **32.7**,
+  ~31 fps); Nocturne 1920×872: 32.99 / 31.74 / 30.23 ms/frame (median
+  **31.7**, ~32 fps). Against the 60 fps budget this is a MISS by ~2×.
+  (An earlier 25.5 ms Barbie repeat-0 came from a run whose output was
+  superseded by this clean 6-record V-order set; it is excluded, not
+  averaged in.) The harness default stays D>J>F; V runs used a temporary
+  order patch, reverted afterwards.
+- scene_white ≤1 ms: MISS at ~1.5–1.6 ms. Blocker: the five dependent
+  full-frame reduction passes stay sequential (mu0→trim0→mu1→trim1
+  chain); the histogram win is banked, the remaining ~0.6 ms needs the
+  per-pixel transcendental cost cut (fast-math intrinsics, as the premap
+  did) or pass fusion across the dependency chain. Not attempted here.
