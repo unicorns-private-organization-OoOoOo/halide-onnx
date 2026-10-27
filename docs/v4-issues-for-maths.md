@@ -55,3 +55,9 @@ Clip references are trailer files under `G:\trailers\`, with start times in seco
 
 ## Not formation (for completeness)
 - JD4's detail stage sharpens source compression-block edges in dark areas: edge-pixel high-frequency gain is 1.22–1.25 vs 1.00 for base, on Alien: Romulus 29 s and 72 s. That's a detail-stage issue, not v3.
+
+## v4 review (v4review2, 13 blind pairs, maths dbf0869)
+- **Whites (#25):** v4 preferred on 5 pairs (Minecraft 80.5 @1.25 and @1.5 (weak), HG 71.03 @1.25, Nocturne 75.28 @1.25 and @1.5, including "skin looks better"). v3 weakly preferred once (HG 17.27 @1.5).
+- **Shadows (#24):** at look 1.5 v4 keeps deeper shadows on both Spider-Verse clips. The trade-off the user noticed: v3 has "more colour pump", because the taper withholds the look increment in darks. Accepted.
+- **For v4.0.1, HG 71.03 @1.5:** the user prefers v4 ("much cleaner whites"), but finds it "fairly washed towards white" and "pushed", e.g. cyan on a shirt pushed into the shadows. Worth checking the PTW pull and the premap in mid/dark chromatic clothing near a cool scene white.
+- **Spider-Verse 12.88 @1.25:** v4 is lighter, with less chroma in the sunrise/sunset on the left. The user rates it "just different", not worse. Warm low-sun regions get some PTW pull; monitor.
