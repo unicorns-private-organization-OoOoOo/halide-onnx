@@ -1,7 +1,8 @@
 """Blind calibration A/B sets from an explicit plan, rendered serially through the render_ab HDR10 path.
 
 python render_calib2.py --plan plan.json --output DIR --stream state_aware_stream.exe
-                        [--ffmpeg ffmpeg.exe] [--ffprobe ffprobe.exe] [--verify-only]"""
+                        [--order D>J>V|D>J>F] [--ffmpeg ffmpeg.exe] [--ffprobe ffprobe.exe] [--verify-only]
+--order defaults to D>J>V (v4 formation, all fixes, ShotWhite); D>J>F renders v3."""
 import argparse
 import hashlib
 import json
@@ -18,7 +19,7 @@ import numpy as np
 
 import render_ab as R
 
-ORDER = "D>J>F"
+ORDER = "D>J>V"
 LABELS = ("A", "B")
 PAIR_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 SOURCE_KEYS = ("path", "width", "height", "fps")
@@ -284,10 +285,12 @@ def write_readme(output, ids):
 
 
 def main():
+    global ORDER
     parser = argparse.ArgumentParser()
     parser.add_argument("--plan", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--stream", required=True)
+    parser.add_argument("--order", default=ORDER, choices=("D>J>V", "D>J>F"))
     parser.add_argument("--ffmpeg", default=R.FFMPEG)
     parser.add_argument("--ffprobe")
     parser.add_argument("--verification")
@@ -297,7 +300,7 @@ def main():
     for tool in (args.stream, args.ffmpeg, ffprobe):
         if not Path(tool).is_file():
             raise Failure(f"executable not found: {tool}")
-    R.FFMPEG, R.STREAM = args.ffmpeg, args.stream
+    R.FFMPEG, R.STREAM, ORDER = args.ffmpeg, args.stream, args.order
     seed, seconds, pairs = load_plan(args.plan)
     output = Path(args.output)
     key_path = output / "key.json"

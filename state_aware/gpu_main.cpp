@@ -32,9 +32,15 @@ extern "C" {
 #include "sa_detail_jd4.h"
 #include "sa_detail_pre.h"
 #include "sa_encode_pq.h"
+#include "sa_cutdetect.h"
 #include "sa_formation.h"
+#include "sa_formation_v4.h"
+#include "sa_formation_v4_noptw.h"
 #include "sa_pq_p010.h"
 #include "sa_project.h"
+#include "sa_ptw_premap.h"
+#include "sa_scene_white.h"
+#include "shot_white.h"
 
 namespace {
 
@@ -94,7 +100,7 @@ void check_halide(const char* what, int code)
 struct Options {
     std::string input;
     std::string output;
-    std::string order = "D>J>F";
+    std::string order = "D>J>V";
     double start = 0;
     double seconds = -1;
     int width = 1920;
@@ -104,6 +110,8 @@ struct Options {
     float emult = 1.0f;
     float look = 1.25f;
     float amp_max = 700.0f;
+    std::string v4_fixes = "ptw,taper,sky";
+    std::string white = "shot";
     std::string dump_pq;
     std::string dump_p010;
 };
@@ -127,6 +135,8 @@ Options parse(int argc, char** argv)
         else if (key == "--emult") o.emult = std::stof(value);
         else if (key == "--look") o.look = std::stof(value);
         else if (key == "--amp-max") o.amp_max = std::stof(value);
+        else if (key == "--v4-fixes") o.v4_fixes = value;
+        else if (key == "--white") o.white = value;
         else if (key == "--dump-pq") o.dump_pq = value;
         else if (key == "--dump-p010") o.dump_p010 = value;
         else if (key == "--crop") {
@@ -138,9 +148,12 @@ Options parse(int argc, char** argv)
             throw std::runtime_error("unknown option " + key);
     }
     if (o.input.empty() || o.output.empty())
-        throw std::runtime_error("usage: state_aware_gpu --input PATH --output PATH.mkv [--order D>J>F|F|E>F] [--start s] "
+        throw std::runtime_error("usage: state_aware_gpu --input PATH --output PATH.mkv [--order D>J>V|D>J>F|F|E>F] [--start s] "
                                  "[--seconds s] [--width 1920] [--crop W:H:X:Y] [--gain 1.6] [--deband-floor 4] [--emult 1] "
-                                 "[--look 1.25] [--amp-max 700] [--dump-pq PATH] [--dump-p010 PATH]");
+                                 "[--look 1.25] [--amp-max 700] [--v4-fixes ptw,taper,sky|none] [--white shot|frame] "
+                                 "[--dump-pq PATH] [--dump-p010 PATH]");
+    if (o.white != "shot" && o.white != "frame")
+        throw std::runtime_error("--white must be shot or frame");
     if (o.width <= 0 || o.width % 2)
         throw std::runtime_error("--width must be positive and even");
     if (o.start < 0 || (o.seconds <= 0 && o.seconds != -1))
@@ -163,12 +176,12 @@ std::vector<std::string> parse_order(const std::string& order)
     }
     bool formed = false;
     for (const auto& s : stages) {
-        if (s != "D" && s != "E" && s != "J" && s != "F")
+        if (s != "D" && s != "E" && s != "J" && s != "F" && s != "V")
             throw std::runtime_error("unknown stage " + s);
-        formed |= s == "F";
+        formed |= s == "F" || s == "V";
     }
     if (!formed)
-        throw std::runtime_error("order must contain F");
+        throw std::runtime_error("order must contain F or V");
     return stages;
 }
 
@@ -420,6 +433,11 @@ int run(const Options& o, Clock::time_point started)
 {
     const std::vector<std::string> stages = parse_order(o.order);
     const float egain = 1.0f + (o.gain - 1.0f) * o.emult;
+    const bool v4 = std::find(stages.begin(), stages.end(), "V") != stages.end();
+    const bool ptw = o.v4_fixes.find("ptw") != std::string::npos;
+    const bool taper = o.v4_fixes.find("taper") != std::string::npos;
+    const bool sky = o.v4_fixes.find("sky") != std::string::npos;
+    const bool shot_white = o.white == "shot";
 
     AVFormatContext* raw_input = nullptr;
     check("cannot open input", avformat_open_input(&raw_input, o.input.c_str(), nullptr, nullptr));
@@ -535,6 +553,17 @@ int run(const Options& o, Clock::time_point started)
         check_halide("cannot allocate stage buffer", b->device_malloc(cuda));
     Stats budget(1);
     check_halide("cannot allocate budget", budget.device_malloc(cuda));
+    Image premap(nullptr, W, H, 5), previous(nullptr, W, H, 3);
+    Stats white(16), cut(66), previous_hist(64);
+    if (v4) {
+        check_halide("cannot allocate premap", premap.device_malloc(cuda));
+        check_halide("cannot allocate previous frame", previous.device_malloc(cuda));
+        check_halide("cannot allocate white", white.device_malloc(cuda));
+        check_halide("cannot allocate cut", cut.device_malloc(cuda));
+        previous_hist.fill(0.0f);
+    }
+    state_aware::ShotWhite shot;
+    int64_t v4_frames = 0;
     Stats stats_a(2), stats_b(2);
     stats_a.fill(0.0f);
     stats_a.set_host_dirty();
@@ -649,15 +678,42 @@ int run(const Options& o, Clock::time_point started)
         DeviceView uv(frame->data[1], element, source_width, chroma_height, frame->linesize[1], true);
         check_halide("linearize failed", plan->linearize(y.get(), uv.get(), p010, full_range, x0));
         check_halide("budget failed", sa_budget(x0, budget));
+        bool cut_here = v4_frames == 0;
+        if (v4 && ptw && shot_white) {
+            check_halide("cutdetect failed", sa_cutdetect(x0, v4_frames == 0 ? x0 : previous, previous_hist, cut));
+            check_halide("cut download failed", cut.copy_to_host());
+            cut_here = cut_here || std::max(cut(0), cut(1)) > state_aware::kCutThreshold;
+            for (int k = 0; k < 64; ++k)
+                previous_hist(k) = cut(k + 2);
+            previous_hist.set_host_dirty();
+            check_halide("previous frame copy failed",
+                         halide_buffer_copy(nullptr, x0.raw_buffer(), cuda, previous.raw_buffer()));
+        }
         Image* current = &x0;
         for (const auto& s : stages) {
             Image* next = current == &ping ? &pong : &ping;
             if (s == "D") check_halide("deband failed", sa_deband(*current, 1.0f, o.deband_floor, *next));
             else if (s == "E") check_halide("detail failed", sa_detail_pre(*current, o.gain, detail_map, *next));
             else if (s == "J") check_halide("detail_jd4 failed", sa_detail_jd4(*current, x0, egain, 3.5f, *next));
-            else check_halide("formation failed", sa_formation(*current, budget, o.look, o.amp_max, *next));
+            else if (s == "F") check_halide("formation failed", sa_formation(*current, budget, o.look, o.amp_max, *next));
+            else if (ptw) {
+                check_halide("scene_white failed", sa_scene_white(*current, white));
+                if (shot_white) {
+                    check_halide("white download failed", white.copy_to_host());
+                    const double raw[3] = {white(0), white(1), white(2)};
+                    shot.update(raw, white(3), white(4), cut_here);
+                    shot.write(white);
+                    white.set_host_dirty();
+                }
+                check_halide("premap failed", sa_ptw_premap(*current, budget, white, o.look, o.amp_max, premap));
+                check_halide("formation_v4 failed",
+                             sa_formation_v4(premap, budget, o.look, o.amp_max, taper, sky, *next));
+            } else
+                check_halide("formation_v4 failed",
+                             sa_formation_v4_noptw(*current, budget, o.look, o.amp_max, taper, sky, *next));
             current = next;
         }
+        ++v4_frames;
         check_halide("project failed", sa_project(*current, budget, result));
 
         av_frame_unref(output.get());

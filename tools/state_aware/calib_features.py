@@ -1,9 +1,10 @@
-"""Fixed-look counterfactual feature table for calibration pairs (calib, calib2, calib3).
+"""Fixed-look counterfactual feature table for calibration pairs (calib, calib2, calib3, calib4, v4review2).
 
-Every pair window is measured at detail multiplier 1 with looks 1.25 and 1.5, independent of the settings
+Every pair window is measured at detail multiplier 1 with looks 1.1, 1.25 and 1.5, independent of the settings
 that were actually rendered; A/B setting mappings stay in each round's key.json and never enter this table.
-Run: python calib_features.py --root G:/state-aware --rounds calib calib2 calib3 --output DIR --native EXE
-     --model ONNX --ffmpeg EXE [--ffprobe EXE] [--sample-every 12]"""
+--order selects the formation: D>J>V (v4, current-frame white, all fixes; default) or D>J>F (v3).
+Run: python calib_features.py --root G:/state-aware --rounds calib calib2 calib3 calib4 --output DIR --native EXE
+     --model ONNX --ffmpeg EXE [--ffprobe EXE] [--sample-every 12] [--order D>J>V|D>J>F]"""
 import argparse
 import csv
 import hashlib
@@ -135,9 +136,9 @@ def decode_window(pair, stride, work):
     return raw, height, size // frame_bytes, command
 
 
-def native_readings(native, raw, height, frames, uid, work):
+def native_readings(native, order, raw, height, frames, uid, work):
     out = work / "native.jsonl"
-    run([native, str(R.WIDTH), str(height), str(raw), str(out)], f"{uid}: native helper")
+    run([native, str(R.WIDTH), str(height), str(raw), str(out), order], f"{uid}: native helper")
     rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines() if line.strip()]
     if len(rows) != len(LOOKS) * frames:
         raise Failure(f"{uid}: native wrote {len(rows)} rows for {frames} samples at {len(LOOKS)} looks")
@@ -208,7 +209,7 @@ def measure_window(pair, signature, identity, args, detector, path):
     with tempfile.TemporaryDirectory(prefix="calib_features_") as tmp:
         work = Path(tmp)
         raw, height, frames, command = decode_window(pair, args.sample_every, work)
-        readings = native_readings(args.native, raw, height, frames, pair["uid"], work)
+        readings = native_readings(args.native, args.order, raw, height, frames, pair["uid"], work)
         samples = []
         for index in range(frames):
             samples.append({"sample": index, "source_frame": index * args.sample_every,
@@ -250,6 +251,7 @@ def main():
     parser.add_argument("--ffmpeg", required=True)
     parser.add_argument("--ffprobe")
     parser.add_argument("--sample-every", type=int, default=12)
+    parser.add_argument("--order", default="D>J>V", choices=("D>J>V", "D>J>F"))
     args = parser.parse_args()
     if args.sample_every < 1:
         raise Failure("--sample-every must be positive")
@@ -267,7 +269,7 @@ def main():
               "model_sha256": sha256(args.model), "cv2": cv2.__version__, "detector": DETECTOR,
               "ffmpeg": str(Path(args.ffmpeg).resolve()), "ffmpeg_version": ffmpeg_version,
               "sample_every": args.sample_every, "looks": list(LOOKS), "detail_mult": 1.0,
-              "source_scale": 65280}
+              "source_scale": 65280, "order": args.order}
     windows_dir = output / "windows"
     windows_dir.mkdir(parents=True, exist_ok=True)
     detector = cv2.FaceDetectorYN.create(args.model, "", (640, 640), 0.6, 0.3, 5000)

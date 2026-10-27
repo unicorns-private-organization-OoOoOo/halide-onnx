@@ -122,7 +122,7 @@ target_link_libraries(state_aware_chain PRIVATE
 set_target_properties(state_aware_chain PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
 halide_onnx_stage_halide(state_aware_chain)
 
-add_executable(state_aware_stream stream_main.cpp)
+add_executable(state_aware_stream stream_main.cpp shot_white.cpp)
 target_link_libraries(state_aware_stream PRIVATE
     halide_onnx_options
     sa_budget sa_deband sa_detail_pre sa_detail_jd4 sa_formation sa_formation_v4 sa_formation_v4_noptw
@@ -152,7 +152,8 @@ halide_onnx_stage_halide(cut_probe)
 add_executable(calib_observe calib_observe_main.cpp)
 target_link_libraries(calib_observe PRIVATE halide_onnx_options
     sa_linearize sa_gamma_reference sa_budget sa_deband sa_detail_jd4
-    sa_formation sa_project sa_observe sa_chroma_observe sa_runtime Halide::Runtime)
+    sa_formation sa_formation_v4 sa_scene_white sa_ptw_premap sa_project sa_observe sa_chroma_observe
+    sa_runtime Halide::Runtime)
 halide_onnx_stage_halide(calib_observe)
 
 option(HALIDE_ONNX_BUILD_GPU_STREAM "Build the GPU-resident FFmpeg stream (CUDA driver headers required)" OFF)
@@ -168,12 +169,13 @@ if(HALIDE_ONNX_BUILD_GPU_STREAM)
             TARGETS ${sa_target}
             USE_RUNTIME sa_runtime)
     endforeach()
-    add_executable(state_aware_gpu gpu_main.cpp gpu_color.cpp)
+    add_executable(state_aware_gpu gpu_main.cpp gpu_color.cpp shot_white.cpp)
     target_include_directories(state_aware_gpu PRIVATE "${HALIDE_ONNX_CUDA_INCLUDE_DIR}")
     target_link_libraries(state_aware_gpu PRIVATE
         halide_onnx_options
         sa_nv12_linearize sa_p010_linearize sa_pq_p010
-        sa_budget sa_deband sa_detail_pre sa_detail_jd4 sa_formation sa_project sa_encode_pq
+        sa_budget sa_deband sa_detail_pre sa_detail_jd4 sa_formation sa_formation_v4 sa_formation_v4_noptw
+        sa_scene_white sa_ptw_premap sa_cutdetect sa_project sa_encode_pq
         sa_runtime Halide::Runtime FFmpeg::avformat FFmpeg::avcodec FFmpeg::avutil)
     set_target_properties(state_aware_gpu PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
     halide_onnx_stage_halide(state_aware_gpu)

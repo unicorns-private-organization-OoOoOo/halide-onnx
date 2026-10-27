@@ -1,0 +1,198 @@
+"""First preference model (early Loupe): linear utility over observer + YuNet face features, Bradley-Terry fit.
+
+Each side of a preference row is described by the observer measurements of the stimulus actually shown: the v3 table
+for D>J>F renders, the v4 table for D>J>V renders, linearly interpolated in look between the measured looks 1.1, 1.25
+and 1.5 (extrapolated outside). Explicit picks (A/B/v3/v4) are hard labels; ties, no-preference, weak, implied, mixed
+and unclear picks are soft targets; controls are excluded. Accuracy is leave-one-title-out on hard rows only.
+Run: python sd_preference.py --v4 DIR --v3 DIR --barbie-native EXE --model ONNX --ffmpeg EXE --output preference.json"""
+import argparse
+import json
+import sys
+import types
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+import calib_features as C
+import render_ab as R
+
+PREFERENCES = Path("G:/state-aware/director/preferences.jsonl")
+LOOKS = C.LOOKS
+OBS = ("chroma_ratio", "outside_709", "outside_p3", "neutralized_fraction", "apl_ratio")
+NAMES = ("look", "look_sq", "chroma_ratio", "outside_709", "outside_p3", "neutralized_fraction", "apl_ratio",
+         "face_x_chroma", "emult", "v4")
+SOFT = {"same": 0.5, "nopref": 0.5, "unclear": 0.5, "mixed": 0.5, "A-weak": 0.7, "B-weak": 0.3,
+        "A-implied": 0.6, "B-implied": 0.4}
+LAMBDAS = (0.3, 1.0, 3.0)
+FIT_LAMBDA = 1.0
+BARBIE = {"uid": "review/barbie_full44", "title": "barbie", "part": "Full Trailer", "start": 44.56, "seconds": 10.0}
+
+
+def load_table(directory):
+    rows = [json.loads(l) for l in (Path(directory) / "features.jsonl").read_text(encoding="utf-8").splitlines() if l]
+    return {r["pair_uid"]: {"title": r["title"], "looks": r["looks"], "face": r["faces"]["face_fraction"]["mean"]}
+            for r in rows}
+
+
+def measure_barbie(native, model, ffmpeg, cache):
+    inventory = json.loads(Path("G:/state-aware/inventory-v2.json").read_text())
+    source = next(s for s in inventory["sources"] if s["title"] == BARBIE["title"] and BARBIE["part"] in s["path"])
+    cache.mkdir(parents=True, exist_ok=True)
+    path = cache / "barbie_full44_v3.json"
+    if path.exists():
+        record = json.loads(path.read_text())
+    else:
+        R.FFMPEG = ffmpeg
+        args = types.SimpleNamespace(sample_every=12, native=native, order="D>J>F")
+        detector = cv2.FaceDetectorYN.create(model, "", (640, 640), 0.6, 0.3, 5000)
+        pair = {"uid": BARBIE["uid"], "source": source, "start": BARBIE["start"], "seconds": BARBIE["seconds"]}
+        signature, identity = C.window_signature(pair, {"order": "D>J>F", "native_sha256": C.sha256(native)})
+        record = C.measure_window(pair, signature, identity, args, detector, path)
+    agg = record["aggregate"]
+    return {"title": "barbie", "looks": agg["looks"], "face": agg["faces"]["face_fraction"]["mean"]}
+
+
+def observe(entry, look):
+    xs = np.array(LOOKS)
+    values = []
+    for field in OBS:
+        ys = np.array([entry["looks"][str(l)][field]["mean"] for l in LOOKS], dtype=np.float64)
+        i = 0 if look <= xs[1] else 1
+        t = (look - xs[i]) / (xs[i + 1] - xs[i])
+        values.append(ys[i] + t * (ys[i + 1] - ys[i]))
+    return dict(zip(OBS, values))
+
+
+def phi(entry, look, emult, v4):
+    o = observe(entry, look)
+    face = entry["face"] or 0.0
+    return np.array([look - 1.25, (look - 1.25) ** 2, o["chroma_ratio"], o["outside_709"], o["outside_p3"],
+                     o["neutralized_fraction"], o["apl_ratio"], face * (o["chroma_ratio"] - 1.0), emult - 1.0,
+                     1.0 if v4 else 0.0])
+
+
+def side_setting(row, side):
+    value = row[side]
+    if isinstance(value, str):
+        return {"look": float(row["look"]), "emult": 1.0, "v4": value == "v4"}
+    return {"look": float(value.get("look", 1.25)), "emult": float(value.get("emult", 1.0)), "v4": False}
+
+
+def target(row):
+    pick = row["pick"]
+    if "set" in row and isinstance(row["A"], str):
+        names = {row["A"]: "A", row["B"]: "B"}
+        if pick in names:
+            return (1.0 if names[pick] == "A" else 0.0), True
+        if pick.endswith("-weak"):
+            return (0.7 if names[pick.split("-")[0]] == "A" else 0.3), False
+        return SOFT[pick], False
+    if pick in ("A", "B"):
+        return (1.0 if pick == "A" else 0.0), True
+    return SOFT[pick], False
+
+
+def is_control(row):
+    return "control" in (row.get("note") or "") or row["A"] == row["B"]
+
+
+def build(rows, v4, v3, barbie):
+    data = []
+    for row in rows:
+        if is_control(row):
+            continue
+        if "set" not in row:
+            entry_a = entry_b = barbie
+            a = {"look": 1.25, "emult": 1.0, "v4": False}
+            b = {"look": 1.15, "emult": 1.0, "v4": False}
+            uid, title = BARBIE["uid"], "barbie"
+        else:
+            uid = f"{row['set']}/{row['clip']}"
+            a, b = side_setting(row, "A"), side_setting(row, "B")
+            entry_a = (v4 if a["v4"] else v3)[uid]
+            entry_b = (v4 if b["v4"] else v3)[uid]
+            title = v3[uid]["title"]
+        y, hard = target(row)
+        d = phi(entry_a, a["look"], a["emult"], a["v4"]) - phi(entry_b, b["look"], b["emult"], b["v4"])
+        data.append({"uid": uid, "title": title, "pick": row["pick"], "y": y, "hard": hard, "d": d, "A": a, "B": b})
+    return data
+
+
+def fit(D, y, lam, scale):
+    X = D / scale
+    w = np.zeros(X.shape[1])
+    for _ in range(100):
+        p = 1.0 / (1.0 + np.exp(-X @ w))
+        g = X.T @ (p - y) + lam * w
+        H = X.T @ (X * (p * (1 - p))[:, None]) + lam * np.eye(len(w))
+        step = np.linalg.solve(H, g)
+        w -= step
+        if np.abs(step).max() < 1e-10:
+            break
+    return w / scale
+
+
+def evaluate(data, lam):
+    D = np.array([r["d"] for r in data])
+    y = np.array([r["y"] for r in data])
+    titles = sorted({r["title"] for r in data})
+    correct, total, per_title = 0, 0, {}
+    for t in titles:
+        train = np.array([r["title"] != t for r in data])
+        scale = np.maximum(np.abs(D[train]).std(axis=0), 1e-6)
+        w = fit(D[train], y[train], lam, scale)
+        hits = [int((r["d"] @ w > 0) == (r["y"] > 0.5)) for r in data if r["title"] == t and r["hard"]]
+        if hits:
+            per_title[t] = [sum(hits), len(hits)]
+            correct += sum(hits)
+            total += len(hits)
+    return correct, total, per_title
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--v4", required=True)
+    parser.add_argument("--v3", required=True)
+    parser.add_argument("--barbie-native", required=True)
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--ffmpeg", required=True)
+    parser.add_argument("--output", required=True)
+    args = parser.parse_args()
+    rows = [json.loads(l) for l in PREFERENCES.read_text(encoding="utf-8").splitlines() if l.strip()]
+    v4, v3 = load_table(args.v4), load_table(args.v3)
+    barbie = measure_barbie(args.barbie_native, args.model, args.ffmpeg, Path(args.v3) / "extra")
+    data = build(rows, v4, v3, barbie)
+    hard = [r for r in data if r["hard"]]
+    majority = max(sum(r["y"] > 0.5 for r in hard), sum(r["y"] < 0.5 for r in hard))
+    lower = sum((r["y"] > 0.5) == (r["A"]["look"] < r["B"]["look"]) for r in hard if r["A"]["look"] != r["B"]["look"])
+    lower_n = sum(r["A"]["look"] != r["B"]["look"] for r in hard)
+    loto = {}
+    for lam in LAMBDAS:
+        c, n, per = evaluate(data, lam)
+        loto[str(lam)] = {"correct": c, "total": n, "accuracy": c / n if n else None, "per_title": per}
+    D = np.array([r["d"] for r in data])
+    y = np.array([r["y"] for r in data])
+    scale = np.maximum(np.abs(D).std(axis=0), 1e-6)
+    w = fit(D, y, FIT_LAMBDA, scale)
+    train_hits = sum(int((r["d"] @ w > 0) == (r["y"] > 0.5)) for r in hard)
+    out = {"rows_total": len(rows), "rows_used": len(data), "controls_excluded": len(rows) - len(data),
+           "hard_rows": len(hard), "soft_rows": len(data) - len(hard),
+           "titles": sorted({r["title"] for r in data}), "features": NAMES, "fit_lambda": FIT_LAMBDA,
+           "weights": dict(zip(NAMES, w.tolist())), "scale": dict(zip(NAMES, scale.tolist())),
+           "train_accuracy_hard": [train_hits, len(hard)], "loto": loto,
+           "baselines": {"majority_side": [int(majority), len(hard)], "prefer_lower_look": [int(lower), lower_n]},
+           "rows": [{k: (v.tolist() if isinstance(v, np.ndarray) else v) for k, v in r.items()} for r in data]}
+    Path(args.output).write_text(json.dumps(out, indent=1))
+    print(json.dumps({k: out[k] for k in ("rows_used", "controls_excluded", "hard_rows", "soft_rows",
+                                          "train_accuracy_hard", "baselines", "weights")}, indent=1))
+    for lam, v in loto.items():
+        print("LOTO lambda", lam, v["correct"], "/", v["total"], v["per_title"])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (C.Failure, KeyError, OSError) as error:
+        print(f"sd_preference: {type(error).__name__}: {error}", file=sys.stderr)
+        sys.exit(1)

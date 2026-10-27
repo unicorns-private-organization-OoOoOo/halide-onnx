@@ -22,90 +22,19 @@
 #include "sa_project.h"
 #include "sa_ptw_premap.h"
 #include "sa_scene_white.h"
+#include "shot_white.h"
 
 using Image = Halide::Runtime::Buffer<float, 3>;
 using Planes = Halide::Runtime::Buffer<uint16_t, 3>;
 using Vec = Halide::Runtime::Buffer<float, 1>;
 
-namespace {
-
-constexpr double kEmaAlpha = 0.15;
-constexpr double kWhiteLogSlew = 0.005;
-constexpr double kCutThreshold = 0.45;
-constexpr double kM16iY[3] = {0.3875265432361372, 0.6214474419314753, -0.00897398516761252};
-
-double LogUnitY(const double logLms[3], const double delta[3], double t) {
-    double y = 0.0;
-    for (int i = 0; i < 3; ++i) y += std::exp(logLms[i] + t * delta[i]) * kM16iY[i];
-    return std::log(y);
-}
-
-double SlewStep(const double logLms[3], const double delta[3], double t, double logY0) {
-    const double shift = LogUnitY(logLms, delta, t) - logY0;
-    double worst = 0.0;
-    for (int i = 0; i < 3; ++i) worst = std::max(worst, std::abs(t * delta[i] - shift));
-    return worst;
-}
-
-struct ShotWhite {
-    bool valid = false;
-    double logLms[3] = {0, 0, 0};
-    double confidence = 0;
-    double logY = 0;
-
-    void update(const double lms[3], double c, double yWhite, bool cut);
-    void write(Vec &white) const;
-};
-
-void ShotWhite::update(const double lms[3], double c, double yWhite, bool cut) {
-    const bool fallback = !(yWhite > 0.0);
-    const bool hold = fallback && valid && !cut;
-    const double y = fallback ? 1.0 : std::max(yWhite, 1e-3);
-    if (!valid || cut) {
-        for (int i = 0; i < 3; ++i) logLms[i] = std::log(lms[i]);
-        confidence = c;
-        logY = std::log(y);
-        valid = true;
-    } else if (!hold) {
-        const double a = kEmaAlpha * std::max(c, 0.05) / std::max({c, confidence, 0.05});
-        double delta[3];
-        for (int i = 0; i < 3; ++i) delta[i] = a * (std::log(lms[i]) - logLms[i]);
-        const double zero[3] = {0.0, 0.0, 0.0};
-        const double logY0 = LogUnitY(logLms, zero, 0.0);
-        double t = 1.0;
-        if (SlewStep(logLms, delta, t, logY0) > kWhiteLogSlew) {
-            double lo = 0.0, hi = 1.0;
-            for (int k = 0; k < 24; ++k) {
-                const double mid = (lo + hi) * 0.5;
-                if (SlewStep(logLms, delta, mid, logY0) <= kWhiteLogSlew) lo = mid;
-                else hi = mid;
-            }
-            t = lo;
-        }
-        for (int i = 0; i < 3; ++i) logLms[i] += t * delta[i];
-        confidence = (1.0 - kEmaAlpha) * confidence + kEmaAlpha * c;
-        logY = (1.0 - a) * logY + a * std::log(y);
-    }
-}
-
-void ShotWhite::write(Vec &white) const {
-    double lms[3];
-    double y = 0.0;
-    for (int i = 0; i < 3; ++i) {
-        lms[i] = std::exp(logLms[i]);
-        y += lms[i] * kM16iY[i];
-    }
-    for (int i = 0; i < 3; ++i) white(i) = static_cast<float>(lms[i] / y);
-    white(3) = static_cast<float>(confidence);
-    white(4) = static_cast<float>(std::exp(logY));
-}
-
-}  // namespace
+using state_aware::kCutThreshold;
+using state_aware::ShotWhite;
 
 int main(int argc, char **argv) {
-    if (argc < 4) {
-        std::fprintf(stderr, "usage: state_aware_stream WIDTH HEIGHT ORDER [GAIN] [DEBAND_FLOOR] [E_MULT] [LOOK] [AMP_MAX] [V4_FIXES] [WHITE] [WHITE_LOG] [DUMP DUMP_EVERY]\n"
-                             "ORDER: stages D, E, J, F, V separated by '>', e.g. F or D>J>F; V is the v4 formation\n"
+    if (argc < 3) {
+        std::fprintf(stderr, "usage: state_aware_stream WIDTH HEIGHT [ORDER] [GAIN] [DEBAND_FLOOR] [E_MULT] [LOOK] [AMP_MAX] [V4_FIXES] [WHITE] [WHITE_LOG] [DUMP DUMP_EVERY]\n"
+                             "ORDER: stages D, E, J, F, V separated by '>'; default D>J>V (v4 formation); D>J>F selects v3\n"
                              "E_MULT: excess-gain multiplier in [0,1.5], scales (gain-1); 1 = unchanged\n"
                              "LOOK/AMP_MAX: formation look and amplitude ceiling; defaults 1.25/700\n"
                              "V4_FIXES: comma list of ptw,taper,sky (default all) or none\n"
@@ -115,7 +44,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     const int W = std::stoi(argv[1]), H = std::stoi(argv[2]);
-    const std::string order = argv[3];
+    const std::string order = argc > 3 ? argv[3] : "D>J>V";
     const float gain = argc > 4 ? std::stof(argv[4]) : 1.6f;
     const float floor = argc > 5 ? std::stof(argv[5]) : 4.0f;
     const float emult = argc > 6 ? std::stof(argv[6]) : 1.0f;

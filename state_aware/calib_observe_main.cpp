@@ -9,10 +9,13 @@
 #include "sa_deband.h"
 #include "sa_detail_jd4.h"
 #include "sa_formation.h"
+#include "sa_formation_v4.h"
 #include "sa_gamma_reference.h"
 #include "sa_linearize.h"
 #include "sa_observe.h"
 #include "sa_project.h"
+#include "sa_ptw_premap.h"
+#include "sa_scene_white.h"
 
 using Image = Halide::Runtime::Buffer<float, 3>;
 using Planes = Halide::Runtime::Buffer<uint16_t, 3>;
@@ -41,11 +44,18 @@ bool readPlanes(FILE *in, Planes &planes, int W, int H, bool &eof, bool &partial
 }
 
 int main(int argc, char **argv) {
-    if (argc != 5) {
-        std::fprintf(stderr, "usage: calib_observe WIDTH HEIGHT INPUT.gbr16 OUTPUT.jsonl\n"
-                             "input: raw gbrp16le frames, planes G,B,R each WIDTH*HEIGHT uint16\n");
+    if (argc != 5 && argc != 6) {
+        std::fprintf(stderr, "usage: calib_observe WIDTH HEIGHT INPUT.gbr16 OUTPUT.jsonl [ORDER]\n"
+                             "input: raw gbrp16le frames, planes G,B,R each WIDTH*HEIGHT uint16\n"
+                             "ORDER: D>J>V (v4, current-frame white, all fixes; default) or D>J>F (v3)\n");
         return 2;
     }
+    const std::string order = argc == 6 ? argv[5] : "D>J>V";
+    if (order != "D>J>V" && order != "D>J>F") {
+        std::fprintf(stderr, "ORDER must be D>J>V or D>J>F\n");
+        return 2;
+    }
+    const bool v4 = order == "D>J>V";
     const int W = std::stoi(argv[1]), H = std::stoi(argv[2]);
     if (W <= 0 || H <= 0) {
         std::fprintf(stderr, "invalid size\n");
@@ -67,10 +77,15 @@ int main(int argc, char **argv) {
     Planes planes(W, H, 3);
     Image x0(nullptr, W, H, 3), debanded(nullptr, W, H, 3), detailed(nullptr, W, H, 3);
     Image shaped(nullptr, W, H, 3), formed(nullptr, W, H, 3), gamma(nullptr, W, H, 3);
-    Summary budget(nullptr, 1), observed(8), chroma(6);
+    Summary budget(nullptr, 1), observed(8), chroma(6), white(16);
+    Image premap(nullptr, W, H, 5);
     int status = planes.device_malloc(cuda);
     for (auto *b : {&x0, &debanded, &detailed, &shaped, &formed, &gamma}) status = status ? status : b->device_malloc(cuda);
     for (auto *b : {&budget, &observed, &chroma}) status = status ? status : b->device_malloc(cuda);
+    if (v4) {
+        status = status ? status : premap.device_malloc(cuda);
+        status = status ? status : white.device_malloc(cuda);
+    }
     long frame = 0;
     int result = 0;
     bool eof = false, partial = false;
@@ -81,8 +96,14 @@ int main(int argc, char **argv) {
         status = status ? status : sa_budget(x0, budget);
         status = status ? status : sa_deband(x0, 1.0f, 4.0f, debanded);
         status = status ? status : sa_detail_jd4(debanded, x0, 1.6f, 3.5f, detailed);
+        if (v4) status = status ? status : sa_scene_white(detailed, white);
         for (float look : looks) {
-            status = status ? status : sa_formation(detailed, budget, look, 700.0f, shaped);
+            if (v4) {
+                status = status ? status : sa_ptw_premap(detailed, budget, white, look, 700.0f, premap);
+                status = status ? status : sa_formation_v4(premap, budget, look, 700.0f, true, true, shaped);
+            } else {
+                status = status ? status : sa_formation(detailed, budget, look, 700.0f, shaped);
+            }
             status = status ? status : sa_project(shaped, budget, formed);
             status = status ? status : sa_observe(formed, gamma, observed);
             status = status ? status : sa_chroma_observe(formed, x0, chroma);
