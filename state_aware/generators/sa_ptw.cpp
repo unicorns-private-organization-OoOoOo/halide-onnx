@@ -326,16 +326,14 @@ public:
         const Expr binWidth = binEdge(bin + 1) - binLo;
         const Expr thresholdHist = binEdge(clamp(coarseBin_()[1], 0, kCoarseBins - 1));
 
-        RDom rowPixels(0, width, "scene_white_fine_row_pixels");
-        const Expr fineY = sceneY(x0 + rowPixels.x, y0 + min(r_, height - 1));
+        finePixels_ = RDom(0, width, 0, height, "scene_white_fine_pixels");
+        RDom &finePixels = finePixels_;
+        const Expr fineY = sceneY(x0 + finePixels.x, y0 + min(finePixels.y, height - 1));
         const Expr fineIndex =
             clamp(Halide::cast<int>((fineY - binLo) / binWidth * static_cast<float>(kFineBins)), 0, kFineBins - 1);
-        rowPixels.where(coarseIndex(fineY) == bin);
-        fineRows_(b_, r_) = 0;
-        fineRows_(fineIndex, r_) += 1;
-        RDom rows(0, height, "scene_white_fine_rows");
+        finePixels.where(coarseIndex(fineY) == bin);
         fine_(b_) = 0;
-        fine_(b_) += fineRows_(b_, rows.x);
+        fine_(fineIndex) += 1;
         fineCum_(b_) = fine_(b_);
         RDom fineScan(1, kFineBins - 1, "scene_white_fine_scan");
         fineCum_(fineScan.x) = fineCum_(fineScan.x - 1) + fine_(fineScan.x);
@@ -442,13 +440,9 @@ public:
         coarseCum_.compute_root().bound(b_, 0, kCoarseBins).gpu_tile(b_, block, lane, 256);
         coarseCum_.update().gpu_single_thread();
         coarseBin_.compute_root().gpu_single_thread();
-        fineRows_.compute_root()
-            .bound(b_, 0, kFineBins)
-            .bound(r_, 0, input.dim(1).extent())
-            .gpu_tile(b_, r_, rowBlockX, rowBlockY, rowThreadX, rowThreadY, 32, 8, TailStrategy::GuardWithIf);
-        fineRows_.update().gpu_tile(r_, block, lane, 64, TailStrategy::GuardWithIf);
         fine_.compute_root().bound(b_, 0, kFineBins).gpu_tile(b_, block, lane, 256);
-        fine_.update().gpu_tile(b_, block, lane, 256);
+        fine_.update().atomic().gpu_tile(finePixels_.x, finePixels_.y, rxo, ryo, rxi, ryi, 32, 8,
+                                         TailStrategy::GuardWithIf);
         fineCum_.compute_root().bound(b_, 0, kFineBins).gpu_tile(b_, block, lane, 256);
         fineCum_.update().gpu_single_thread();
         fineBin_.compute_root().gpu_single_thread();
@@ -471,6 +465,7 @@ private:
     Func fineRows_{"scene_white_fine_rows"};
     Func fine_{"scene_white_fine"}, fineCum_{"scene_white_fine_cum"}, fineBin_{"scene_white_fine_find"};
     RDom coarsePixels_;
+    RDom finePixels_;
     Func pass0_, pass1_, pass2_, pass3_, pass4_, candidateLanes_;
     Expr candidateY_;
 
