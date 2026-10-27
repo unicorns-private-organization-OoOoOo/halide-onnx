@@ -122,3 +122,46 @@ close most of the remaining gap to ≤24.2 ms:
    single kernel.
 2. Fuse or shrink the V-only kernels that remain: premap 0.7 +
    scene_white 1.1 ms are the device targets, in that order.
+
+## Overlap (1): decode feeder + encode thread + pool (this round)
+
+What changed (`state_aware/gpu_main.cpp` only, no kernel edits):
+- Demux feeder thread (3-packet queue): `av_read_frame` runs ahead of
+  decode, hiding G: demux stalls. No CUDA in the feeder — decode stays
+  on the main thread.
+- Encode thread (4-slot queue, pool raised to 8 output surfaces):
+  `avcodec_send_frame` + blocking drain + BSF + spool writes move off
+  the main thread. Main hands off each finished surface (after the one
+  required pre-encode `driver.synchronize`, unchanged) and proceeds.
+  FIFO order preserved; packet counts, SEI, MaxCLL/MaxFALL identical.
+- Spool already on C: temp; stdio buffer raised to 1 MB.
+- Sync/transfers counters stay 0 (no new syncs; CUDA events would add
+  nothing on a single stream — documented, not implemented).
+- A decode/GPU interleave (send N+1 before processing N) was tried
+  and reverted: the EAGAIN poll loop burned CPU and slowed the run
+  9x. The drain-driven flow already overlaps NVDEC with the previous
+  frame's GPU work.
+
+Two-point medians (`v4-final2/benchmark.json`):
+Barbie 28.1 / 28.8 / 31.0 → **28.8 ms** (was 29.8).
+Nocturne 28.8 / 29.2 (+1 poisoned repeat excluded) → **~29.0 ms**
+(was ~31–33, noisy). Target ≤24.2 ms: still **MISS** by ~5 ms.
+
+Histopathology found along the way (Nocturne 11–12 s, fixed here):
+low-contrast bright content serialized the flat fine-histogram
+atomics into 6.6 s single-kernel stalls (24 s over 24 frames).
+Fix: 130-way sharded partials (exact same sums, merge is a 33 K-add
+reduction) + stride-4 sampling of the threshold quantile. Cliff
+window: 1054 → ~85 ms. Deliberate tradeoff, stated plainly: the
+threshold now comes from 1/4 of the samples, so CPU output vs the
+pre-change binary is MAE 0.44 10-bit codes (max 384), not
+bit-identical. Invisible next to encode noise (2–4 codes); the
+device-vs-host EMA agreement is unchanged (same generator).
+
+(2) device fusion was evaluated and deliberately **not** done: the
+five passes are sequentially dependent (mu0→trim0→mu1→trim1), so the
+only fusible part is the collapse trees (~0.1 ms) — risk without
+reward. Remaining path to 24 ms, in order: premap solve 0.7,
+scene_white passes ~0.9 (post-shard), cutdetect 0.6, then the
+linearize/NVDEC serial stalls (shared path, 6–9 ms gaps — the next
+project, benefits F too).

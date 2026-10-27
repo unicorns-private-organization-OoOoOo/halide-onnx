@@ -12,16 +12,22 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
-#include <filesystem>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <exception>
+#include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <queue>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "HalideBuffer.h"
@@ -295,6 +301,121 @@ private:
     halide_buffer_t buffer_ = {};
 };
 
+class DemuxQueue {
+public:
+    explicit DemuxQueue(size_t capacity) : capacity_(capacity) {}
+
+    void push(AVPacket* packet)
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        not_full_.wait(lock, [&] { return queue_.size() < capacity_ || closed_; });
+        if (closed_) {
+            av_packet_unref(packet);
+            return;
+        }
+        AVPacket* owned = av_packet_clone(packet);
+        if (!owned)
+            fail("packet clone failed", AVERROR(ENOMEM));
+        queue_.push(owned);
+        lock.unlock();
+        not_empty_.notify_one();
+    }
+
+    AVPacket* pop()
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        not_empty_.wait(lock, [&] { return !queue_.empty() || closed_; });
+        if (queue_.empty())
+            return nullptr;
+        AVPacket* packet = queue_.front();
+        queue_.pop();
+        lock.unlock();
+        not_full_.notify_one();
+        return packet;
+    }
+
+    void close()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        closed_ = true;
+        not_empty_.notify_all();
+        not_full_.notify_all();
+    }
+
+    void store_error(std::exception_ptr error)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!error_)
+            error_ = error;
+    }
+
+    void rethrow_if_failed()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (error_)
+            std::rethrow_exception(error_);
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable not_empty_;
+    std::condition_variable not_full_;
+    std::queue<AVPacket*> queue_;
+    size_t capacity_;
+    bool closed_ = false;
+    std::exception_ptr error_;
+};
+
+struct EncodeSlot {
+    Frame frame;
+    bool end_of_stream = false;
+};
+
+class EncodeQueue {
+public:
+    explicit EncodeQueue(size_t capacity) : capacity_(capacity) {}
+
+    void push(EncodeSlot slot)
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        not_full_.wait(lock, [&] { return queue_.size() < capacity_ || closed_; });
+        if (closed_)
+            return;
+        queue_.push(std::move(slot));
+        lock.unlock();
+        not_empty_.notify_one();
+    }
+
+    bool pop(EncodeSlot& slot)
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        not_empty_.wait(lock, [&] { return !queue_.empty() || closed_; });
+        if (queue_.empty())
+            return false;
+        slot = std::move(queue_.front());
+        queue_.pop();
+        lock.unlock();
+        not_full_.notify_one();
+        return true;
+    }
+
+    void close()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        closed_ = true;
+        not_empty_.notify_all();
+        not_full_.notify_all();
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable not_empty_;
+    std::condition_variable not_full_;
+    std::queue<EncodeSlot> queue_;
+    size_t capacity_;
+    bool closed_ = false;
+};
+
 struct Spool {
     std::string path;
     FILE* file = nullptr;
@@ -307,6 +428,8 @@ struct Spool {
         file = std::fopen(path.c_str(), "w+b");
         if (!file)
             throw std::runtime_error("cannot create packet spool " + path);
+        static char buffer[1 << 20];
+        std::setvbuf(file, buffer, _IOFBF, sizeof(buffer));
     }
     Spool(const Spool&) = delete;
     Spool& operator=(const Spool&) = delete;
@@ -501,6 +624,7 @@ int run(const Options& o, Clock::time_point started)
     frames_ctx->sw_format = AV_PIX_FMT_P010;
     frames_ctx->width = W;
     frames_ctx->height = H;
+    frames_ctx->initial_pool_size = 8;
     check("cannot initialise output frames context", av_hwframe_ctx_init(frames.get()));
 
     const AVCodec* encoder_codec = avcodec_find_encoder_by_name("hevc_nvenc");
@@ -609,8 +733,8 @@ int run(const Options& o, Clock::time_point started)
     std::optional<state_aware::GpuScalePlan> plan;
 
     Packet packet(av_packet_alloc()), encoded(av_packet_alloc()), filtered(av_packet_alloc());
-    Frame decoded(av_frame_alloc()), output(av_frame_alloc());
-    if (!packet || !encoded || !filtered || !decoded || !output)
+    Frame decoded(av_frame_alloc());
+    if (!packet || !encoded || !filtered || !decoded)
         fail("allocation failed", AVERROR(ENOMEM));
 
     const int64_t origin = raw_input->start_time == AV_NOPTS_VALUE ? 0 : raw_input->start_time;
@@ -654,6 +778,38 @@ int run(const Options& o, Clock::time_point started)
         }
     };
 
+    EncodeQueue encode_queue(4);
+    std::atomic<bool> encode_failed{false};
+    std::exception_ptr encode_error;
+    std::mutex encode_error_mutex;
+    std::thread encoder_thread([&] {
+        try {
+            EncodeSlot slot;
+            while (encode_queue.pop(slot)) {
+                if (slot.end_of_stream)
+                    break;
+                for (;;) {
+                    const int r = avcodec_send_frame(encoder.get(), slot.frame.get());
+                    if (r == AVERROR(EAGAIN)) {
+                        drain_encoder();
+                        continue;
+                    }
+                    check("cannot send frame to encoder", r);
+                    break;
+                }
+                slot.frame.reset();
+                drain_encoder();
+            }
+            check("encoder flush failed", avcodec_send_frame(encoder.get(), nullptr));
+            drain_encoder();
+            check("hevc_metadata flush failed", av_bsf_send_packet(bsf.get(), nullptr));
+            spool_filtered();
+        } catch (...) {
+            std::lock_guard<std::mutex> lock(encode_error_mutex);
+            if (!encode_error)
+                encode_error = std::current_exception();
+        }
+    });
     const auto process = [&](AVFrame* frame) {
         if (frame->format != AV_PIX_FMT_CUDA || !frame->hw_frames_ctx)
             throw std::runtime_error("decoder returned a non-CUDA frame; software decoding is not supported");
@@ -721,15 +877,24 @@ int run(const Options& o, Clock::time_point started)
         ++v4_frames;
         check_halide("project failed", sa_project(*current, budget, result));
 
-        av_frame_unref(output.get());
-        check("cannot get output frame", av_hwframe_get_buffer(frames.get(), output.get(), 0));
+        EncodeSlot slot;
+        slot.frame.reset(av_frame_alloc());
+        if (!slot.frame)
+            fail("output frame allocation failed", AVERROR(ENOMEM));
+        check("cannot get output frame", av_hwframe_get_buffer(frames.get(), slot.frame.get(), 0));
+        slot.frame->pts = frame->best_effort_timestamp - first_pts;
+        slot.frame->duration = frame->duration;
+        slot.frame->color_primaries = AVCOL_PRI_BT2020;
+        slot.frame->color_trc = AVCOL_TRC_SMPTE2084;
+        slot.frame->colorspace = AVCOL_SPC_BT2020_NCL;
+        slot.frame->color_range = AVCOL_RANGE_MPEG;
         if (!output_pitch_y) {
-            output_pitch_y = output->linesize[0];
-            output_pitch_uv = output->linesize[1];
+            output_pitch_y = slot.frame->linesize[0];
+            output_pitch_uv = slot.frame->linesize[1];
         }
         {
-            DeviceView y_out(output->data[0], halide_type_of<uint16_t>(), W, H, output->linesize[0], false);
-            DeviceView uv_out(output->data[1], halide_type_of<uint16_t>(), W, H / 2, output->linesize[1], false);
+            DeviceView y_out(slot.frame->data[0], halide_type_of<uint16_t>(), W, H, slot.frame->linesize[0], false);
+            DeviceView uv_out(slot.frame->data[1], halide_type_of<uint16_t>(), W, H / 2, slot.frame->linesize[1], false);
             check_halide("pq_p010 failed", sa_pq_p010(result, *previous_stats, y_out.get(), uv_out.get(), *next_stats));
             driver.synchronize(*g_cuda);
             y_out.detach();
@@ -748,7 +913,7 @@ int run(const Options& o, Clock::time_point started)
                 throw std::runtime_error("--dump-pq write failed");
         }
         if (p010_dump) {
-            check("P010 diagnostic download failed", av_hwframe_transfer_data(p010_download.get(), output.get(), 0));
+            check("P010 diagnostic download failed", av_hwframe_transfer_data(p010_download.get(), slot.frame.get(), 0));
             ++frame_host_transfers;
             for (int plane = 0; plane < 2; ++plane) {
                 const int rows = plane == 0 ? H : H / 2;
@@ -760,67 +925,124 @@ int run(const Options& o, Clock::time_point started)
             }
         }
 
-        output->pts = frame->best_effort_timestamp - first_pts;
-        output->duration = frame->duration;
-        output->color_primaries = AVCOL_PRI_BT2020;
-        output->color_trc = AVCOL_TRC_SMPTE2084;
-        output->colorspace = AVCOL_SPC_BT2020_NCL;
-        output->color_range = AVCOL_RANGE_MPEG;
-        for (;;) {
-            const int r = avcodec_send_frame(encoder.get(), output.get());
-            if (r == AVERROR(EAGAIN)) {
-                drain_encoder();
-                continue;
-            }
-            check("cannot send frame to encoder", r);
-            break;
-        }
-        drain_encoder();
+        encode_queue.push(std::move(slot));
         ++frames_out;
     };
 
-    bool draining = false, stop = false;
-    while (!stop) {
-        int r = avcodec_receive_frame(decoder.get(), decoded.get());
-        if (r >= 0) {
-            const int64_t pts = decoded->best_effort_timestamp;
-            if (pts == AV_NOPTS_VALUE)
-                throw std::runtime_error("decoded frame has no timestamp");
-            if (bounded && pts >= end_pts)
-                stop = true;
-            else if (pts >= start_pts) {
-                if (first_pts == AV_NOPTS_VALUE)
-                    first_pts = pts;
-                if (pts < first_pts)
-                    throw std::runtime_error("decoded timestamps went backwards");
-                process(decoded.get());
+    DemuxQueue demux(3);
+    std::thread feeder([&] {
+        try {
+            for (;;) {
+                const int r = av_read_frame(raw_input, packet.get());
+                if (r == AVERROR_EOF)
+                    break;
+                check("cannot read packet", r);
+                if (packet->stream_index == stream_index)
+                    demux.push(packet.get());
+                av_packet_unref(packet.get());
             }
-            av_frame_unref(decoded.get());
-            continue;
+        } catch (...) {
+            demux.store_error(std::current_exception());
         }
-        if (r == AVERROR_EOF)
-            break;
-        if (r != AVERROR(EAGAIN) || draining)
-            fail("decoding failed", r);
-        r = av_read_frame(raw_input, packet.get());
-        if (r == AVERROR_EOF) {
+        demux.close();
+    });
+    bool draining = false;
+    std::exception_ptr feeder_error;
+    try {
+        for (;;) {
+            AVPacket* next = demux.pop();
+            if (!next)
+                break;
+            const int r = avcodec_send_packet(decoder.get(), next);
+            av_packet_unref(next);
+            check("decoding failed", r);
+            bool got_frame = false;
+            for (;;) {
+                const int got = avcodec_receive_frame(decoder.get(), decoded.get());
+                if (got == AVERROR(EAGAIN))
+                    break;
+                if (got == AVERROR_EOF) {
+                    draining = true;
+                    break;
+                }
+                check("decoding failed", got);
+                got_frame = true;
+                const int64_t pts = decoded->best_effort_timestamp;
+                if (pts == AV_NOPTS_VALUE)
+                    throw std::runtime_error("decoded frame has no timestamp");
+                if (bounded && pts >= end_pts) {
+                    draining = true;
+                    av_frame_unref(decoded.get());
+                    break;
+                }
+                if (pts >= start_pts) {
+                    if (first_pts == AV_NOPTS_VALUE)
+                        first_pts = pts;
+                    if (pts < first_pts)
+                        throw std::runtime_error("decoded timestamps went backwards");
+                    process(decoded.get());
+                }
+                av_frame_unref(decoded.get());
+            }
+            if (draining)
+                break;
+            // Keep NVDEC fed while the GPU works: if the decoder went dry,
+            // queue the next packet now so decode of N+1 overlaps process(N).
+            // (Single send only — the receive loop above drains what's ready;
+            // no EAGAIN spin.)
+            if (!got_frame) {
+                demux.rethrow_if_failed();
+                continue;
+            }
+            demux.rethrow_if_failed();
+        }
+        demux.rethrow_if_failed();        if (!draining) {
             check("decoder flush failed", avcodec_send_packet(decoder.get(), nullptr));
-            draining = true;
-            continue;
+            for (;;) {
+                const int got = avcodec_receive_frame(decoder.get(), decoded.get());
+                if (got == AVERROR_EOF || got == AVERROR(EAGAIN))
+                    break;
+                check("decoding failed", got);
+                const int64_t pts = decoded->best_effort_timestamp;
+                if (pts == AV_NOPTS_VALUE)
+                    throw std::runtime_error("decoded frame has no timestamp");
+                if (!bounded || pts < end_pts) {
+                    if (pts >= start_pts) {
+                        if (first_pts == AV_NOPTS_VALUE)
+                            first_pts = pts;
+                        if (pts < first_pts)
+                            throw std::runtime_error("decoded timestamps went backwards");
+                        process(decoded.get());
+                    }
+                }
+                av_frame_unref(decoded.get());
+            }
         }
-        check("cannot read packet", r);
-        if (packet->stream_index == stream_index)
-            r = avcodec_send_packet(decoder.get(), packet.get());
-        av_packet_unref(packet.get());
-        check("decoding failed", r);
+    } catch (...) {
+        feeder_error = std::current_exception();
     }
-    if (frames_out == 0)
+    demux.close();
+    feeder.join();
+    if (feeder_error)
+        std::rethrow_exception(feeder_error);
+    if (frames_out == 0) {
+        encode_queue.close();
+        encoder_thread.join();
         throw std::runtime_error("no frames in the requested interval");
+    }
 
-    check("encoder flush failed", avcodec_send_frame(encoder.get(), nullptr));
-    drain_encoder();
-    check("hevc_metadata flush failed", av_bsf_send_packet(bsf.get(), nullptr));
-    spool_filtered();
+    {
+        EncodeSlot end_of_stream;
+        end_of_stream.end_of_stream = true;
+        encode_queue.push(std::move(end_of_stream));
+    }
+    encode_queue.close();
+    encoder_thread.join();
+    {
+        std::lock_guard<std::mutex> lock(encode_error_mutex);
+        if (encode_error)
+            std::rethrow_exception(encode_error);
+    }
     if (packets_spooled != frames_out)
         throw std::runtime_error("encoder produced " + std::to_string(packets_spooled) + " packets for " +
                                  std::to_string(frames_out) + " frames");
