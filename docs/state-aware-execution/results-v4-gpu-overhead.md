@@ -151,9 +151,9 @@ Nocturne 28.8 / 29.2 (+1 poisoned repeat excluded) → **~29.0 ms**
 
 The stride-4 threshold sampling was a contract change (MAE 0.44, max
 384 vs pre-overlap) and is reverted. Both histograms are now full-pixel
-with 2D sharded partials (coarse: 128-px x-tiles × 2-row bands, 6540
+with 2D sharded partials (coarse: 1024-px x-tiles × 8-row bands, 218
 shards; fine: same tiling), merged by parallel reductions. Pure sum
-regrouping — bit-identical output:
+regrouping — bit-identical output (measured on the pushed binary):
 
 - Barbie 44.5552 s + 8 s (96 f, D>J>V, `--dump-pq` vs `fe72301`
   pre-overlap binary): MAE **0.0**, max **0**, byte-identical.
@@ -169,22 +169,22 @@ regrouping — bit-identical output:
   **0.005000**, PASS; Hunger Games 17.27 s — raw 0.0 (no
   within-shot motion), held 0.0, PASS. Held max-step ≤ 0.005 holds.
 
-Stall status: the 6.6 s single-kernel cliff is gone, but the degenerate
-window is not fully fixed. Worst frame (Nocturne ~11 s, frame 5:
-threshold 256 nits, 161 candidates) `scene_white` = **~54 ms**
-(probe, idle GPU; nsys: coarse update ~29 ms + fine update ~25 ms —
-CAS-retry storm on the sharded atomics, all pixels clamped to one
-coarse bin). Easy frames: ~2–3 ms. Diagnosed but not cured this round:
-same-content synthetics stall identically; contention microbenchmarks
-prove raw atomics are ~1 ms but Halide's CAS-loop codegen serializes
-under 8 K-way collisions. Attempted (all reverted): bin-index image
-hoist (exact, kept: saves the log/pow per atomic lane), per-pixel
-field memoisation (no gain — passes are 0.3 ms), rfactor serial tiles
-(cross-product intermediates, OOM), finer tiles down to 128×2 with
-swapped tile order (55 → 39 ms, kept). Recorded as known follow-up:
-contention-free reduction (per-tile serial partials, no atomics) or
-finer shards with parallel merges that satisfy the GPU block-loop
-nesting rule.
+Stall status (measured on the pushed binary): the 6.6 s single-kernel
+cliff is reduced but not fixed. Worst frame (Nocturne ~11 s, frame 5:
+threshold 256 nits, 161 candidates) `scene_white` = **~475 ms**
+(probe, idle GPU). Easy frames: ~2 ms. Root cause, diagnosed:
+all pixels clamp to one coarse bin, so all 1.7 M threads CAS-loop on
+218 sharded cells (~8 K-way collisions per hot cell); Halide emits a
+load/CAS-retry loop, not a hardware fetch-add (raw atomics on the same
+shape measure ~1 ms). Attempted this round (all reverted — tree is
+`db01c53` plus this doc): bin-index image hoist (exact; made updates
+worse, 470 → 1080 ms — faster lanes hammer the contended address
+harder), per-pixel field memoisation (no gain — passes are 0.3 ms),
+rfactor serial tiles (cross-product intermediates, OOM), 128×2 and
+32×8 finer shards with swapped tile order (55 → 34 ms worst, but
+merge/schedule regressions and bound errors; not kept). Known
+follow-up: contention-free reduction (per-tile serial partials, no
+atomics).
 
 
 ## Decode/encode floor (this round, GTX 1650 SUPER)
@@ -208,7 +208,7 @@ Pipeline medians on the reverted tree (per-rep two-point, 3 reps):
 Barbie 12.42 ms, Nocturne 15.4 ms (one 26.4 ms noisy rep).
 Verdict: the ≤ 24 ms target **is reachable on 4K input** — the floor
 alone is 8–13 ms and the current pipeline sits at 12–15 ms steady on
-typical content. The degenerate stall window (~54 ms worst-frame
+typical content. The degenerate stall window (~475 ms worst-frame
 `scene_white` on low-contrast bright frames, above) is the remaining
 tail risk, not the floor.
 
