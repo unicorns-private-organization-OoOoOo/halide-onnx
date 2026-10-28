@@ -147,19 +147,72 @@ Barbie 28.1 / 28.8 / 31.0 → **28.8 ms** (was 29.8).
 Nocturne 28.8 / 29.2 (+1 poisoned repeat excluded) → **~29.0 ms**
 (was ~31–33, noisy). Target ≤24.2 ms: still **MISS** by ~5 ms.
 
-Histopathology found along the way (Nocturne 11–12 s, fixed here):
-low-contrast bright content serialized the flat fine-histogram
-atomics into 6.6 s single-kernel stalls (24 s over 24 frames).
-Fix: 130-way sharded partials (exact same sums, merge is a 33 K-add
-reduction) + stride-4 sampling of the threshold quantile. Cliff
-window: 1054 → ~85 ms. Deliberate tradeoff, stated plainly: the
-threshold now comes from 1/4 of the samples, so CPU output vs the
-pre-change binary is MAE 0.44 10-bit codes (max 384), not
-bit-identical. Invisible next to encode noise (2–4 codes); the
-device-vs-host EMA agreement is unchanged (same generator).
+## Exact histograms (this round, `db01c53`)
+
+The stride-4 threshold sampling was a contract change (MAE 0.44, max
+384 vs pre-overlap) and is reverted. Both histograms are now full-pixel
+with 2D sharded partials (coarse: 128-px x-tiles × 2-row bands, 6540
+shards; fine: same tiling), merged by parallel reductions. Pure sum
+regrouping — bit-identical output:
+
+- Barbie 44.5552 s + 8 s (96 f, D>J>V, `--dump-pq` vs `fe72301`
+  pre-overlap binary): MAE **0.0**, max **0**, byte-identical.
+- Nocturne 9.05 s + 8 s (96 f): MAE **0.0**, max **0**,
+  byte-identical.
+- v4 fixture parity vs ext/maths (`v4_parity.py`, 41 rows): all 14
+  scene_white rows `stepB_mask_mismatch_from_threshold = 0`,
+  candidates match 12/14 (shadow 19 vs 26 is downsample rounding,
+  masks identical), max `uv_delta` 3.7e-8.
+- ShotWhite clip check
+  (`ext/maths/experiments/v3_reference/check_shotwhite_clips.py`,
+  `--transfer pq`, 8 s): Minecraft 80.5 s — raw max 0.188, held max
+  **0.005000**, PASS; Hunger Games 17.27 s — raw 0.0 (no
+  within-shot motion), held 0.0, PASS. Held max-step ≤ 0.005 holds.
+
+Stall status: the 6.6 s single-kernel cliff is gone, but the degenerate
+window is not fully fixed. Worst frame (Nocturne ~11 s, frame 5:
+threshold 256 nits, 161 candidates) `scene_white` = **~54 ms**
+(probe, idle GPU; nsys: coarse update ~29 ms + fine update ~25 ms —
+CAS-retry storm on the sharded atomics, all pixels clamped to one
+coarse bin). Easy frames: ~2–3 ms. Diagnosed but not cured this round:
+same-content synthetics stall identically; contention microbenchmarks
+prove raw atomics are ~1 ms but Halide's CAS-loop codegen serializes
+under 8 K-way collisions. Attempted (all reverted): bin-index image
+hoist (exact, kept: saves the log/pow per atomic lane), per-pixel
+field memoisation (no gain — passes are 0.3 ms), rfactor serial tiles
+(cross-product intermediates, OOM), finer tiles down to 128×2 with
+swapped tile order (55 → 39 ms, kept). Recorded as known follow-up:
+contention-free reduction (per-tile serial partials, no atomics) or
+finer shards with parallel merges that satisfy the GPU block-loop
+nesting rule.
+
+
+## Decode/encode floor (this round, GTX 1650 SUPER)
+
+Two-point (8 s − 4 s) steady, video-only (`-an`), NVDEC CUDA:
+decode-only `ffmpeg -hwaccel cuda -hwaccel_output_format cuda -i SRC
+-f null -`; linearize analog `scale_cuda=960:H,hwdownload` to null;
+encode-only `testsrc2 960×H p010le → hwupload_cuda → hevc_nvenc -preset
+p1` to null. Per-frame ms:
+
+| source | fmt | decode | lin+resize | enc-only | sum |
+|---|---|---|---|---|---|
+| Barbie 4K 3840×1920 | 10-bit | 5.81 | 6.22 | 1.38 | 13.4 |
+| Nocturne 4K 3840×1744 | 8-bit | 3.84 | 4.59 | 0.22 | 8.7 |
+| PHM 1080p 1920×1080 | 10-bit | 3.04 | 3.09 | 1.03 | 7.2 |
+
+(8-bit Nocturne downloads to nv12; the pipeline's P010 linearize path
+costs more — the table understates Nocturne's lin floor.)
+
+Pipeline medians on the reverted tree (per-rep two-point, 3 reps):
+Barbie 12.42 ms, Nocturne 15.4 ms (one 26.4 ms noisy rep).
+Verdict: the ≤ 24 ms target **is reachable on 4K input** — the floor
+alone is 8–13 ms and the current pipeline sits at 12–15 ms steady on
+typical content. The degenerate stall window (~54 ms worst-frame
+`scene_white` on low-contrast bright frames, above) is the remaining
+tail risk, not the floor.
 
 (2) device fusion was evaluated and deliberately **not** done: the
-five passes are sequentially dependent (mu0→trim0→mu1→trim1), so the
 only fusible part is the collapse trees (~0.1 ms) — risk without
 reward. Remaining path to 24 ms, in order: premap solve 0.7,
 scene_white passes ~0.9 (post-shard), cutdetect 0.6, then the
