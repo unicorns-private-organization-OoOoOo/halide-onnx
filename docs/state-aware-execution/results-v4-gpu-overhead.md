@@ -163,11 +163,12 @@ regrouping — bit-identical output (measured on the pushed binary):
   scene_white rows `stepB_mask_mismatch_from_threshold = 0`,
   candidates match 12/14 (shadow 19 vs 26 is downsample rounding,
   masks identical), max `uv_delta` 3.7e-8.
-- ShotWhite clip check
-  (`ext/maths/experiments/v3_reference/check_shotwhite_clips.py`,
-  `--transfer pq`, 8 s): Minecraft 80.5 s — raw max 0.188, held max
-  **0.005000**, PASS; Hunger Games 17.27 s — raw 0.0 (no
-  within-shot motion), held 0.0, PASS. Held max-step ≤ 0.005 holds.
+- ShotWhite clip check (`ext/maths/experiments/v3_reference/check_shotwhite_clips.py`,
+  `--transfer sdr` — these trailers are SDR BT.709 — 3 s, inventory cuts):
+  Minecraft 80.5 s: 68 within-shot steps, raw max/median 0.0777/0.0027,
+  held **0.0050**/0.0008, PASS. Hunger Games 17.27 s: 66 steps, raw
+  0.0531/0.0017, held **0.0050**/0.0011, PASS. (An earlier run used
+  `--transfer pq` by mistake and is superseded.)
 
 Stall status (measured on the pushed binary): the 6.6 s single-kernel
 cliff is reduced but not fixed. Worst frame (Nocturne ~11 s, frame 5:
