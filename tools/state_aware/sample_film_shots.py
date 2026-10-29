@@ -31,13 +31,14 @@ def pick(src, n, seed):
         raise C.Failure(f"{src['key']}: no segments >=2s")
     cs, ce = float(src["content_start"]), float(src["content_end"])
     rng = np.random.default_rng(seed)
-    out = []
+    out, used = [], set()
     for i in range(n):
         lo, hi = cs + (ce - cs) * i / n, cs + (ce - cs) * (i + 1) / n
-        cand = [s for s in segs if s[0] < hi and s[1] > lo and (s, i) not in [(o[2], o[3]) for o in out]]
-        pool = cand or [s for s in segs if (s, 0) not in [(o[2], o[3]) for o in out]] or segs
+        cand = [s for s in segs if s[0] < hi and s[1] > lo and (s[0], s[1]) not in used]
+        pool = cand or [s for s in segs if (s[0], s[1]) not in used] or segs
         pool = sorted(pool, key=lambda s: -(s[1] - s[0]))
         a, b = pool[0]
+        used.add((a, b))
         pt = min(max((a + b) / 2 + float(rng.uniform(-0.5, 0.5)), a + 1.0), b - 1.0) if b - a > 3 else (a + b) / 2
         st = max(a, min(b - 3.0, pt - 1.0))
         out.append((round(st, 3), a, b, i))
