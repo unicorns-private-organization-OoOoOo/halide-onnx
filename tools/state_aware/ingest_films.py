@@ -210,7 +210,7 @@ def main():
     if args.only:
         videos = [(k, p) for k, p in videos if args.only in k]
     for key, path in videos:
-        if key in done and done[key].get("status") == "ok" and not args.only:
+        if key in done and done[key].get("status") == "ok":
             continue
         t0 = time.time()
         try:
