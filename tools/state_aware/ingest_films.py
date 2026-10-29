@@ -38,8 +38,8 @@ def ingest(ffmpeg, path, meta):
     bit10 = ("10" in (meta["pix_fmt"] or "")) or ("p10" in meta["pix_fmt"])
     sw = W
     sh = out_height(meta["width"], meta["height"])
-    fmt = "p010" if bit10 else "nv12"
-    dl = "p010le" if bit10 else "nv12"
+    fmt = "yuv420p10le" if bit10 else "nv12"
+    dl = "yuv420p10le" if bit10 else "nv12"
     vf = f"scale_cuda={sw}:{sh}:format={fmt},hwdownload,format={dl},extractplanes=y"
     cmd = [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error",
            "-hwaccel", "cuda", "-hwaccel_output_format", "cuda",
