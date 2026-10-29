@@ -27,6 +27,8 @@ def probe(ffprobe, path):
         "primaries": s.get("color_primaries", "unknown"),
         "matrix": s.get("color_space", "unknown"),
         "duration": float(data["format"].get("duration") or 0),
+        "v_duration": float(s.get("duration") or 0),
+        "v_nb_frames": s.get("nb_frames"),
     }
 def out_height(width, height):
     return max(2, round(height * W / width / 2) * 2)
@@ -126,6 +128,12 @@ def ingest(ffmpeg, path, meta):
     if nframes == 0:
         raise RuntimeError(f"no frames decoded; stderr: {err[-1500:]}")
     fps = meta["fps"]
+    vdur = meta.get("v_duration") or meta["duration"]
+    expect = (float(meta["v_nb_frames"]) if meta.get("v_nb_frames") else vdur * fps)
+    if expect > 0 and abs(nframes - expect) / expect > 0.005:
+        raise RuntimeError(f"short decode: got {nframes} frames, video stream expects {expect:.0f}")
+    if nframes / fps < vdur * 0.995:
+        raise RuntimeError(f"short decode: {nframes} frames = {nframes/fps:.1f}s < stream {vdur:.1f}s")
     Hh, Wd = meta["height"], meta["width"]
     top = int(int(np.argmax(rows_any)) / sh * Hh) // 2 * 2 if rows_any.any() else 0
     bot = int((1.0 - int(np.argmax(rows_any[::-1])) / sh) * Hh + 0.5) // 2 * 2 if rows_any.any() else Hh
