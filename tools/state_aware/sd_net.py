@@ -5,7 +5,10 @@ takes its mean m and look = 1.0 + 0.6 sigmoid(m) (510 floats on the host; a pool
 autoscheduler fail with "zero parallel tilings").
 Graph: Conv3x3/2 16->8, Relu, Conv3x3/2 8->8, Relu, Conv1x1 8->4, Relu, Conv1x1 4->1. Per-channel input scaling is
 folded into the first Conv (exact with zero padding). Trained in NumPy (full backprop, Adam). Held-out titles are
-never seen in training.
+never seen in training. Sample weight per shot: the label entry's weight, else its SD2 source record's weight, else 1.0.
+The loss is the global weighted MSE objective sum(w (s - t)^2) / sum(w), estimated per batch with the unbiased factor
+N / sum(w) / batch size, so relative weights survive between homogeneous batches; Adam trajectories are not claimed to
+match an unweighted run on duplicated data, only the objective and its gradient.
 Run: python sd_net.py --labels G:/state-aware/sd-labels-v4/manifest.json --output DIR"""
 import argparse
 import json
@@ -15,9 +18,9 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
+import sample_weights as SW
+
 SD2 = Path("G:/state-aware/sd-labels")
-SERIES = {"agatha_all_along", "ahsoka"}
-SERIES_WEIGHT, FILM_WEIGHT = 0.2, 1.0
 HELD_OUT = ("dune_part_two", "nocturne", "the_cat_in_the_hat", "ahsoka", "project_hail_mary")
 LOOK_MIN, LOOK_SPAN = 1.0, 0.6
 C, H, W = 16, 68, 120
@@ -25,8 +28,14 @@ H1, W1, H2, W2 = 34, 60, 17, 30
 EPOCHS, BATCH, LR, DECAY, SEED = 400, 32, 3e-3, 1e-3, 20261027
 
 
-def sample_weight(entry):
-    return float(entry.get("weight", SERIES_WEIGHT if entry.get("title") in SERIES else FILM_WEIGHT))
+def sample_weight(entry, record):
+    return SW.explicit(entry, f"label {entry.get('file')}",
+                       SW.explicit(record, f"source record {entry.get('file')}", 1.0))
+
+
+def weighted_loss_grad(s, target, w, norm):
+    r = s - target
+    return float(norm * (w * r * r).sum() / len(s)), (2.0 * norm * w * r / len(s)).astype(np.float32)
 
 
 def load(labels_path):
@@ -34,7 +43,7 @@ def load(labels_path):
     xs, ys, titles, shots, sw = [], [], [], [], []
     for entry in labels:
         record = json.loads((SD2 / entry["file"]).read_text())
-        w = sample_weight(entry)
+        w = sample_weight(entry, record)
         for grid in record["grids"]:
             xs.append(np.fromfile(SD2 / "grids" / grid["feat"], dtype="<f4").reshape(C, H, W))
             ys.append(entry["look"])
@@ -110,7 +119,9 @@ def backward(p, x, s, cache, ds):
 def train(x, y, sw, rng):
     p = init(rng)
     target = (y - LOOK_MIN) / LOOK_SPAN
-    p["b4"][:] = np.log(target.mean() / (1 - target.mean()))
+    mean = float((sw * target).sum() / sw.sum())
+    p["b4"][:] = np.log(mean / (1 - mean))
+    norm = len(x) / float(sw.sum())
     m = {k: np.zeros_like(v) for k, v in p.items()}
     v2 = {k: np.zeros_like(v) for k, v in p.items()}
     step = 0
@@ -119,8 +130,8 @@ def train(x, y, sw, rng):
         for start in range(0, len(x), BATCH):
             idx = order[start:start + BATCH]
             s, cache = forward(p, x[idx], keep=True)
-            wsum = sw[idx].sum()
-            grads = backward(p, x[idx], s, cache, 2 * sw[idx] * (s - target[idx]) / wsum)
+            _, ds = weighted_loss_grad(s, target[idx], sw[idx], norm)
+            grads = backward(p, x[idx], s, cache, ds)
             step += 1
             for k in p:
                 gk = grads[k] + DECAY * p[k]
@@ -251,13 +262,25 @@ def main():
 
 
 def toy_check():
-    import numpy as np
     s = np.array([0.3, 0.7, 0.5])
     t = np.array([0.4, 0.6, 0.5])
-    dup = float((np.r_[0.5 * np.ones(3), 0.5 * np.ones(3)] * 2 * (np.r_[s, s] - np.r_[t, t]) ** 2).sum() / 3.0)
-    one = float((np.ones(3) * 2 * (s - t) ** 2).sum() / 3.0)
-    print(f"toy dup0.5_loss={dup:.6f} one1.0_loss={one:.6f} diff={abs(dup - one):.3e}")
-    assert abs(dup - one) < 1e-9, (dup, one)
+    one_loss, one_ds = weighted_loss_grad(s, t, np.ones(3), 3 / 3.0)
+    dup_loss, dup_ds = weighted_loss_grad(np.r_[s, s], np.r_[t, t], np.full(6, 0.5), 6 / 3.0)
+    print(f"toy dup0.5_loss={dup_loss:.6f} one1.0_loss={one_loss:.6f} diff={abs(dup_loss - one_loss):.3e}")
+    assert abs(dup_loss - one_loss) < 1e-9, (dup_loss, one_loss)
+    assert np.allclose(dup_ds[:3] + dup_ds[3:], one_ds, atol=1e-7)
+    rng = np.random.default_rng(0)
+    p = init(rng)
+    x = rng.standard_normal((3, C, H, W)).astype(np.float32)
+    y = np.array([0.4, 0.6, 0.5], np.float32)
+    s1, cache1 = forward(p, x, keep=True)
+    g1 = backward(p, x, s1, cache1, weighted_loss_grad(s1, y, np.ones(3, np.float32), 1.0)[1])
+    xd = np.concatenate([x, x])
+    s2, cache2 = forward(p, xd, keep=True)
+    g2 = backward(p, xd, s2, cache2, weighted_loss_grad(s2, np.r_[y, y], np.full(6, 0.5, np.float32), 2.0)[1])
+    gdiff = max(float(np.abs(g1[k] - g2[k]).max() / (np.abs(g1[k]).max() + 1e-12)) for k in g1)
+    print(f"toy backward relative maxdiff={gdiff:.3e}")
+    assert gdiff < 1e-4, gdiff
     print("TOY PASS")
 
 

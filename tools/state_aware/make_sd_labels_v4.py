@@ -1,8 +1,11 @@
-"""SD3 relabel on v4: per-shot look in [1.1, 1.55] from the preference model, detail fixed at 1.0.
+"""SD3 relabel on v4: per-shot look in [1.0, 1.6] from the preference model, detail fixed at 1.0.
 
 Each of the 220 SD2 shots (same title/start, 3 s window) is measured with calib_observe on D>J>V at looks 1.1, 1.25 and
-1.5 (every 6th frame) plus YuNet face coverage; the label is the look on a 0.05 grid in [1.1, 1.55] that maximises
-the fitted preference utility. Windows are cached and resumable; serial G: I/O.
+1.5 (every 6th frame) plus YuNet face coverage; the label is the look on a 0.05 grid in [1.0, 1.6] (the SD-net output
+range 1.0 + 0.6 sigmoid) that maximises the fitted preference utility. Observer features are only measured at 1.1, 1.25
+and 1.5: grid looks between them are linear interpolations and looks below 1.1 or above 1.5 are linear extrapolations,
+not new measurements. Each label carries its shot's manifest weight (default 1.0). Windows are cached and resumable;
+serial G: I/O.
 Run: python make_sd_labels_v4.py --preference preference.json --native EXE --model ONNX --ffmpeg EXE"""
 import argparse
 import json
@@ -16,10 +19,11 @@ import numpy as np
 import calib_features as C
 import render_ab as R
 import sd_preference as P
+import sample_weights as SW
 
 SD2 = Path("G:/state-aware/sd-labels")
 OUT = Path("G:/state-aware/sd-labels-v4")
-GRID = np.round(np.arange(1.10, 1.5501, 0.05), 2)
+GRID = np.round(np.arange(1.0, 1.6001, 0.05), 2)
 SECONDS = 3.0
 SAMPLE_EVERY = 6
 
@@ -66,6 +70,7 @@ def main():
         entry = {"looks": agg["looks"], "face": agg["faces"]["face_fraction"]["mean"]}
         look, utility = label(entry, weights)
         labels.append({"file": shot["file"], "title": shot["title"], "start": shot["start"], "look": look,
+                       "weight": SW.explicit(shot, f"SD2 shot {shot['file']}", 1.0),
                        "emult": 1.0, "sd2_look": shot["look"], "sd2_emult": shot["emult"],
                        "face_fraction": entry["face"], "utility": [round(u, 6) for u in utility],
                        "window": path.name})
@@ -78,6 +83,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (C.Failure, KeyError, OSError, StopIteration) as error:
+    except (C.Failure, KeyError, OSError, StopIteration, ValueError) as error:
         print(f"make_sd_labels_v4: {type(error).__name__}: {error}", file=sys.stderr)
         sys.exit(1)

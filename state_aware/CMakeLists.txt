@@ -144,7 +144,7 @@ target_link_libraries(v4_probe PRIVATE halide_onnx_options
 halide_onnx_stage_halide(v4_probe)
 
 add_executable(observe_probe observe_probe.cpp)
-target_link_libraries(observe_probe PRIVATE halide_onnx_options sa_observe sa_runtime Halide::Runtime)
+target_link_libraries(observe_probe PRIVATE halide_onnx_options sa_linearize sa_gamma_reference sa_observe sa_chroma_observe sa_runtime Halide::Runtime)
 halide_onnx_stage_halide(observe_probe)
 
 add_executable(features_probe features_probe.cpp)
@@ -155,10 +155,10 @@ add_executable(cut_probe cut_probe.cpp)
 target_link_libraries(cut_probe PRIVATE halide_onnx_options sa_cutdetect sa_runtime Halide::Runtime)
 halide_onnx_stage_halide(cut_probe)
 
-add_executable(calib_observe calib_observe_main.cpp)
+add_executable(calib_observe calib_observe_main.cpp shot_white.cpp)
 target_link_libraries(calib_observe PRIVATE halide_onnx_options
     sa_linearize sa_gamma_reference sa_budget sa_deband sa_detail_jd4
-    sa_formation sa_formation_v4 sa_scene_white sa_scene_white_frame sa_ptw_premap sa_project sa_observe sa_chroma_observe
+    sa_formation sa_formation_v4 sa_scene_white sa_scene_white_frame sa_ptw_premap sa_cutdetect sa_project sa_observe sa_chroma_observe
     sa_runtime Halide::Runtime)
 halide_onnx_stage_halide(calib_observe)
 

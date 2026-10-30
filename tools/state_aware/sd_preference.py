@@ -4,7 +4,11 @@ Each side of a preference row is described by the observer measurements of the s
 for D>J>F renders, the v4 table for D>J>V renders, linearly interpolated in look between the measured looks 1.1, 1.25
 and 1.5 (extrapolated outside). Explicit picks (A/B/v3/v4) are hard labels; ties, no-preference, weak, implied, mixed
 and unclear picks are soft targets; controls are excluded. Accuracy is leave-one-title-out on hard rows only.
-Run: python sd_preference.py --v4 DIR --v3 DIR --barbie-native EXE --model ONNX --ffmpeg EXE --output preference.json"""
+Row weights: an explicit row weight, else the observer entries' own weight metadata, else the shot manifest matched by
+exact identity (key/file/pair_uid), then exact title+start, then a title whose manifest rows all share one weight;
+unmatched rows (legacy trailers) weigh 1.0. Ambiguous matches with different weights are errors.
+Run: python sd_preference.py --v4 DIR --v3 DIR --barbie-native EXE --model ONNX --ffmpeg EXE --output preference.json
+     [--manifest G:/state-aware/sd-labels-films/manifest.json | --no-manifest]"""
 import argparse
 import json
 import sys
@@ -16,10 +20,10 @@ import numpy as np
 
 import calib_features as C
 import render_ab as R
+import sample_weights as SW
 
 PREFERENCES = Path("G:/state-aware/director/preferences.jsonl")
-SERIES = {"agatha_all_along", "ahsoka"}
-SERIES_WEIGHT, FILM_WEIGHT = 0.2, 1.0
+MANIFEST = Path("G:/state-aware/sd-labels-films/manifest.json")
 LOOKS = C.LOOKS
 OBS = ("chroma_ratio", "outside_709", "outside_p3", "neutralized_fraction", "apl_ratio")
 NAMES = ("look", "look_sq", "chroma_ratio", "outside_709", "outside_p3", "neutralized_fraction", "apl_ratio",
@@ -33,7 +37,9 @@ BARBIE = {"uid": "review/barbie_full44", "title": "barbie", "part": "Full Traile
 
 def load_table(directory):
     rows = [json.loads(l) for l in (Path(directory) / "features.jsonl").read_text(encoding="utf-8").splitlines() if l]
-    return {r["pair_uid"]: {"title": r["title"], "looks": r["looks"], "face": r["faces"]["face_fraction"]["mean"]}
+    return {r["pair_uid"]: {"title": r["title"], "looks": r["looks"], "face": r["faces"]["face_fraction"]["mean"],
+                            "meta": {"pair_uid": r["pair_uid"],
+                                     **{k: r[k] for k in ("weight", "start", "key") if r.get(k) is not None}}}
             for r in rows}
 
 
@@ -99,7 +105,26 @@ def is_control(row):
     return "control" in (row.get("note") or "") or row["A"] == row["B"]
 
 
-def build(rows, v4, v3, barbie):
+def side_weight(entry, uid, title, weights):
+    meta = entry.get("meta") or {}
+    own = SW.explicit(meta, f"observer entry {uid}")
+    if own is not None:
+        return own
+    if weights is None:
+        return 1.0
+    return weights.lookup((uid, meta.get("pair_uid"), meta.get("key")), title, meta.get("start"))
+
+
+def row_weight(row, entry_a, entry_b, uid, title, weights):
+    if row.get("weight") is not None:
+        return SW.positive(row["weight"], f"preference row {uid}")
+    wa, wb = side_weight(entry_a, uid, title, weights), side_weight(entry_b, uid, title, weights)
+    if wa != wb:
+        raise ValueError(f"preference row {uid}: A/B sources resolve to different weights {wa} and {wb}")
+    return wa
+
+
+def build(rows, v4, v3, barbie, weights=None):
     data = []
     for row in rows:
         if is_control(row):
@@ -117,7 +142,7 @@ def build(rows, v4, v3, barbie):
             title = v3[uid]["title"]
         y, hard = target(row)
         d = phi(entry_a, a["look"], a["emult"], a["v4"]) - phi(entry_b, b["look"], b["emult"], b["v4"])
-        w = float(row.get("weight", SERIES_WEIGHT if title in SERIES else FILM_WEIGHT))
+        w = row_weight(row, entry_a, entry_b, uid, title, weights)
         data.append({"uid": uid, "title": title, "pick": row["pick"], "y": y, "hard": hard, "d": d, "A": a, "B": b,
                      "weight": w})
     return data
@@ -163,11 +188,14 @@ def main():
     parser.add_argument("--model", required=True)
     parser.add_argument("--ffmpeg", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--manifest", default=str(MANIFEST))
+    parser.add_argument("--no-manifest", action="store_true")
     args = parser.parse_args()
+    weights = None if args.no_manifest else SW.ManifestWeights.load(args.manifest)
     rows = [json.loads(l) for l in PREFERENCES.read_text(encoding="utf-8").splitlines() if l.strip()]
     v4, v3 = load_table(args.v4), load_table(args.v3)
     barbie = measure_barbie(args.barbie_native, args.model, args.ffmpeg, Path(args.v3) / "extra")
-    data = build(rows, v4, v3, barbie)
+    data = build(rows, v4, v3, barbie, weights)
     hard = [r for r in data if r["hard"]]
     majority = max(sum(r["y"] > 0.5 for r in hard), sum(r["y"] < 0.5 for r in hard))
     lower = sum((r["y"] > 0.5) == (r["A"]["look"] < r["B"]["look"]) for r in hard if r["A"]["look"] != r["B"]["look"])
@@ -184,6 +212,7 @@ def main():
     out = {"rows_total": len(rows), "rows_used": len(data), "controls_excluded": len(rows) - len(data),
            "hard_rows": len(hard), "soft_rows": len(data) - len(hard),
            "titles": sorted({r["title"] for r in data}), "features": NAMES, "fit_lambda": FIT_LAMBDA,
+           "weight_manifest": None if weights is None else weights.source,
            "weights": dict(zip(NAMES, w.tolist())), "scale": dict(zip(NAMES, scale.tolist())),
            "train_accuracy_hard": [train_hits, len(hard)], "loto": loto,
            "baselines": {"majority_side": [int(majority), len(hard)], "prefer_lower_look": [int(lower), lower_n]},
@@ -196,7 +225,6 @@ def main():
 
 
 def toy_check():
-    import numpy as np
     rng = np.random.default_rng(0)
     X = rng.standard_normal((40, 3))
     w_true = np.array([1.0, -0.5, 0.25])
@@ -207,12 +235,37 @@ def toy_check():
     diff = float(np.abs(w_dup - w_one).max())
     print(f"toy dup0.5={w_dup.tolist()} one1.0={w_one.tolist()} maxdiff={diff:.3e}")
     assert diff < 1e-8, diff
+    s = np.r_[np.full(20, 0.2), np.ones(20)]
+    w_mix = fit(np.vstack([X, X[:20]]), np.r_[y, y[:20]], np.r_[s, s[:20]], 1.0, scale)
+    w_ref = fit(X, y, np.r_[np.full(20, 0.4), np.ones(20)], 1.0, scale)
+    diff2 = float(np.abs(w_mix - w_ref).max())
+    print(f"toy split-weight maxdiff={diff2:.3e}")
+    assert diff2 < 1e-8, diff2
+    manifest = SW.ManifestWeights(SW.manifest_entries({"shots": [
+        {"file": "f/a.json", "title": "film", "start": 1.0, "weight": 0.5},
+        {"file": "f/b.json", "title": "film", "start": 2.0, "weight": 0.5},
+        {"file": "s/c.json", "title": "show", "start": 1.0, "weight": 0.2},
+        {"file": "s/d.json", "title": "show", "start": 2.0, "weight": 0.3}]}))
+    entry = {"meta": {}}
+    assert row_weight({}, entry, entry, "f/a.json", "film", manifest) == 0.5
+    assert row_weight({}, entry, entry, "x/y", "film", manifest) == 0.5
+    assert row_weight({}, {"meta": {"start": 2.0}}, {"meta": {"start": 2.0}}, "x/y", "show", manifest) == 0.3
+    assert row_weight({}, entry, entry, "x/y", "trailer", manifest) == 1.0
+    assert row_weight({"weight": 2.0}, entry, entry, "x/y", "show", manifest) == 2.0
+    for bad in (lambda: row_weight({}, entry, entry, "x/y", "show", manifest),
+                lambda: row_weight({}, {"meta": {"weight": 0.5}}, {"meta": {"weight": 1.0}}, "u", "t", None),
+                lambda: row_weight({"weight": float("nan")}, entry, entry, "u", "t", None)):
+        try:
+            bad()
+        except ValueError:
+            continue
+        raise AssertionError("expected ValueError")
     print("TOY PASS")
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (C.Failure, KeyError, OSError) as error:
+    except (C.Failure, KeyError, OSError, ValueError) as error:
         print(f"sd_preference: {type(error).__name__}: {error}", file=sys.stderr)
         sys.exit(1)

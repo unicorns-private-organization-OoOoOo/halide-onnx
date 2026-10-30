@@ -73,8 +73,8 @@ def source_rate(ffprobe, source):
     return f"{rate.numerator}/{rate.denominator}"
 
 
-def decode_to_file(source, start, seconds, rate, work):
-    command, height = R.decode_command(source, start, seconds)
+def decode_to_file(source, start, seconds, rate, work, hwaccel=False):
+    command, height = R.decode_command(source, start, seconds, hwaccel=hwaccel)
     frame_bytes = R.WIDTH * height * 6
     raw, err = work / "source.raw", work / "decode.err"
     with open(raw, "wb") as out, open(err, "wb") as log:

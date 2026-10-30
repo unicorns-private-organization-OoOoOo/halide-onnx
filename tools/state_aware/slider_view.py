@@ -1,32 +1,31 @@
 """mpv slider viewer: 7 HDR10 levels per shot, instant level switch preserving time.
-Launches mpv with a named-pipe IPC server; keystrokes 1-7/Left/Right switch via
-loadfile + exact seek, Enter/Space accept. Random start level per shot. Logs
-{shot, chosen_level, start_level, seconds, condition, censored} per accept to
-G:/state-aware/director/slider.jsonl. Skips shots already logged.
-Run: python slider_view.py [--shot ID] [--condition NAME] [--mpv PATH]"""
+mpv loads the 7-file playlist and slider_view.lua binds keys in the mpv window:
+1-7/Left/Right switch level (time and pause preserved), Enter/Space accept,
+q/Escape/window close abort the session without logging. Random start level per
+shot. Logs {shot, chosen_level, start_level, seconds, condition[, censored]} per
+accept. Skips shots already logged.
+Run: python slider_view.py [--shot=ID] [--condition=NAME] [--mpv=PATH] [--root=DIR] [--log=PATH] [--ipc=NAME]"""
 import json
-import msvcrt
 import os
 import random
+import shutil
 import subprocess
 import sys
-import time
+import tempfile
 from pathlib import Path
 
-import win32file
-
-SHOTS = Path("G:/state-aware/slider1/shots.json")
-OUT = Path("G:/state-aware/slider1")
+ROOT = Path("G:/state-aware/slider1")
 LOG = Path("G:/state-aware/director/slider.jsonl")
 MPV = "C:/mpv/mpv.exe"
+SCRIPT = Path(__file__).with_name("slider_view.lua")
 LOOKS = [round(1.0 + 0.1 * i, 1) for i in range(7)]
 CONDITION = "calib-ok"
 
 
-def logged_shots():
+def logged_shots(log):
     done = set()
-    if LOG.exists():
-        for line in LOG.read_text().splitlines():
+    if log.exists():
+        for line in log.read_text().splitlines():
             try:
                 done.add(json.loads(line)["shot"])
             except Exception:
@@ -34,119 +33,95 @@ def logged_shots():
     return done
 
 
-class Ctl:
-    def __init__(self, pipe):
-        self.h = win32file.CreateFile(pipe, win32file.GENERIC_READ | win32file.GENERIC_WRITE,
-                                      0, None, win32file.OPEN_EXISTING, 0, None)
-        self.buf = b""
-        self.rid = 0
-
-    def cmd(self, *args):
-        self.rid += 1
-        win32file.WriteFile(self.h, (json.dumps({"command": list(args), "request_id": self.rid}) + "\n").encode())
-        while True:
-            while b"\n" not in self.buf:
-                _, chunk = win32file.ReadFile(self.h, 65536)
-                self.buf += chunk
-            line, self.buf = self.buf.split(b"\n", 1)
-            try:
-                msg = json.loads(line.decode())
-            except Exception:
-                continue
-            if isinstance(msg, dict) and msg.get("request_id") == self.rid:
-                return msg
-            if isinstance(msg, dict) and "event" in msg and "request_id" not in msg:
-                continue
-            return msg
+def resolve_mpv(mpv):
+    if Path(mpv).is_file():
+        return mpv
+    found = shutil.which(mpv) or shutil.which("mpv")
+    if not found:
+        raise SystemExit(f"mpv not found: {mpv}")
+    return found
 
 
-def view_shot(shot, start_level, mpv):
-    files = [str(OUT / shot["shot_id"] / f"look_{l:.1f}.mp4") for l in LOOKS]
-    pipe = f"mpv-slider-{os.getpid()}-{int(time.time()) % 100000}"
-    p = subprocess.Popen([mpv, f"--input-ipc-server={pipe}", "--loop-file=inf", "--keep-open=yes",
-                          "--osd-level=3", files[start_level]])
-    for _ in range(100):
-        time.sleep(0.2)
-        try:
-            return p, Ctl("\\\\.\\pipe\\" + pipe)
-        except Exception:
-            if p.poll() is not None:
-                raise RuntimeError("mpv exited early")
-    p.terminate()
-    raise RuntimeError("mpv ipc never appeared")
+def view_shot(shot_id, files, start_index, mpv, ipc):
+    with tempfile.TemporaryDirectory(prefix="slider-") as tmp:
+        session = Path(tmp) / "session.json"
+        result = Path(tmp) / "result.json"
+        session.write_text(json.dumps({"shot_id": shot_id, "looks": LOOKS, "start_index": start_index,
+                                       "result_path": str(result)}))
+        args = [mpv, f"--script={SCRIPT}", "--loop-file=inf", "--keep-open=yes", "--osd-level=1",
+                f"--playlist-start={start_index}"]
+        if ipc:
+            args.append(f"--input-ipc-server={ipc}")
+        args.append("--")
+        args.extend(files)
+        code = subprocess.run(args, env={**os.environ, "SLIDER_SESSION": str(session)}).returncode
+        if not result.exists():
+            return None
+        if code != 0:
+            return None
+        return json.loads(result.read_text())
 
 
 def main():
     condition = CONDITION
     mpv = MPV
     only = None
+    root = ROOT
+    log = LOG
+    ipc = None
     for a in sys.argv[1:]:
-        if a.startswith("--condition="):
-            condition = a.split("=", 1)[1]
-        elif a.startswith("--shot="):
-            only = a.split("=", 1)[1]
-        elif a.startswith("--mpv="):
-            mpv = a.split("=", 1)[1]
-    shots = json.loads(SHOTS.read_text())
-    done = logged_shots()
-    rng = random.Random(20261030)
+        key, _, value = a.partition("=")
+        if key == "--condition":
+            condition = value
+        elif key == "--shot":
+            only = value
+        elif key == "--mpv":
+            mpv = value
+        elif key == "--root":
+            root = Path(value)
+        elif key == "--log":
+            log = Path(value)
+        elif key == "--ipc":
+            ipc = value
+        else:
+            raise SystemExit(f"unknown argument: {a}")
+    mpv = resolve_mpv(mpv)
+    shots = json.loads((root / "shots.json").read_text())
+    done = logged_shots(log)
+    rng = random.Random()
     order = shots[:]
     rng.shuffle(order)
     if only:
         order = [s for s in order if s["shot_id"] == only]
-    print("keys: 1-7 or arrows switch level (time preserved), Enter/Space accept, q quit-best-so-far")
+        if not order:
+            raise SystemExit(f"shot not found: {only}")
+    print("mpv keys: 1-7 or Left/Right switch level, Enter/Space accept, q/Escape abort session", flush=True)
     for shot in order:
-        if shot["shot_id"] in done and not only:
+        shot_id = shot["shot_id"]
+        if shot_id in done and not only:
             continue
-        start_level = rng.randrange(7)
-        cur = start_level
-        files = [str(OUT / shot["shot_id"] / f"look_{l:.1f}.mp4") for l in LOOKS]
-        start = time.time()
-        p, ctl = view_shot(shot, start_level, mpv)
-        ctl.cmd("show-text", f"{shot['shot_id']}  look {LOOKS[cur]:.1f} ({cur + 1}/7)", 2000)
-        chosen = None
-        while p.poll() is None:
-            if msvcrt.kbhit():
-                ch = msvcrt.getwch()
-                if ch in "1234567":
-                    n = int(ch) - 1
-                    if n != cur:
-                        t = (ctl.cmd("get_property", "time-pos") or {}).get("data") or 0
-                        ctl.cmd("loadfile", files[n], "replace")
-                        time.sleep(0.6)
-                        ctl.cmd("seek", t, "absolute", "exact")
-                        cur = n
-                        ctl.cmd("show-text", f"{shot['shot_id']}  look {LOOKS[cur]:.1f} ({cur + 1}/7)", 1500)
-                elif ch in ("\r", " ", "\x00"):
-                    if ch == "\x00":
-                        msvcrt.getwch()
-                    chosen = cur
-                    break
-                elif ch == "q":
-                    chosen = cur
-                    break
-            time.sleep(0.05)
-        seconds = round(time.time() - start, 1)
-        try:
-            ctl.cmd("quit")
-        except Exception:
-            pass
-        p.wait()
-        if chosen is None:
-            chosen = cur
-        level = LOOKS[chosen]
-        rec = {"shot": shot["shot_id"], "chosen_level": level, "start_level": LOOKS[start_level],
-               "seconds": seconds, "condition": condition}
-        if level == 1.0:
-            rec["censored"] = "at-least"
-        elif level == 1.6:
+        files = [str(root / shot_id / f"look_{l:.1f}.mp4") for l in LOOKS]
+        missing = [f for f in files if not Path(f).is_file()]
+        if missing:
+            raise SystemExit(f"missing slider files for {shot_id}: {missing}")
+        start_index = rng.randrange(len(LOOKS))
+        result = view_shot(shot_id, files, start_index, mpv, ipc)
+        if result is None:
+            print(f"{shot_id}: aborted, nothing logged", flush=True)
+            return
+        level = LOOKS[int(result["chosen_index"])]
+        rec = {"shot": shot_id, "chosen_level": level, "start_level": LOOKS[start_index],
+               "seconds": round(float(result["elapsed"]), 1), "condition": condition}
+        if level == LOOKS[0]:
             rec["censored"] = "at-most"
-        LOG.parent.mkdir(parents=True, exist_ok=True)
-        with open(LOG, "a") as f:
+        elif level == LOOKS[-1]:
+            rec["censored"] = "at-least"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "a") as f:
             f.write(json.dumps(rec) + "\n")
-        print(f"{shot['shot_id']}: logged {rec}", flush=True)
+        print(f"{shot_id}: logged {rec}", flush=True)
         if only:
-            break
+            return
 
 
 if __name__ == "__main__":
