@@ -18,6 +18,8 @@ import calib_features as C
 import render_ab as R
 
 PREFERENCES = Path("G:/state-aware/director/preferences.jsonl")
+SERIES = {"agatha_all_along", "ahsoka"}
+SERIES_WEIGHT, FILM_WEIGHT = 0.2, 1.0
 LOOKS = C.LOOKS
 OBS = ("chroma_ratio", "outside_709", "outside_p3", "neutralized_fraction", "apl_ratio")
 NAMES = ("look", "look_sq", "chroma_ratio", "outside_709", "outside_p3", "neutralized_fraction", "apl_ratio",
@@ -115,17 +117,20 @@ def build(rows, v4, v3, barbie):
             title = v3[uid]["title"]
         y, hard = target(row)
         d = phi(entry_a, a["look"], a["emult"], a["v4"]) - phi(entry_b, b["look"], b["emult"], b["v4"])
-        data.append({"uid": uid, "title": title, "pick": row["pick"], "y": y, "hard": hard, "d": d, "A": a, "B": b})
+        w = float(row.get("weight", SERIES_WEIGHT if title in SERIES else FILM_WEIGHT))
+        data.append({"uid": uid, "title": title, "pick": row["pick"], "y": y, "hard": hard, "d": d, "A": a, "B": b,
+                     "weight": w})
     return data
 
 
-def fit(D, y, lam, scale):
+def fit(D, y, s, lam, scale):
     X = D / scale
     w = np.zeros(X.shape[1])
     for _ in range(100):
         p = 1.0 / (1.0 + np.exp(-X @ w))
-        g = X.T @ (p - y) + lam * w
-        H = X.T @ (X * (p * (1 - p))[:, None]) + lam * np.eye(len(w))
+        r = s * (p - y)
+        g = X.T @ r + lam * w
+        H = X.T @ (X * (s * p * (1 - p))[:, None]) + lam * np.eye(len(w))
         step = np.linalg.solve(H, g)
         w -= step
         if np.abs(step).max() < 1e-10:
@@ -141,7 +146,7 @@ def evaluate(data, lam):
     for t in titles:
         train = np.array([r["title"] != t for r in data])
         scale = np.maximum(np.abs(D[train]).std(axis=0), 1e-6)
-        w = fit(D[train], y[train], lam, scale)
+        w = fit(D[train], y[train], np.array([r["weight"] for r in data])[train], lam, scale)
         hits = [int((r["d"] @ w > 0) == (r["y"] > 0.5)) for r in data if r["title"] == t and r["hard"]]
         if hits:
             per_title[t] = [sum(hits), len(hits)]
@@ -174,7 +179,7 @@ def main():
     D = np.array([r["d"] for r in data])
     y = np.array([r["y"] for r in data])
     scale = np.maximum(np.abs(D).std(axis=0), 1e-6)
-    w = fit(D, y, FIT_LAMBDA, scale)
+    w = fit(D, y, np.array([r["weight"] for r in data]), FIT_LAMBDA, scale)
     train_hits = sum(int((r["d"] @ w > 0) == (r["y"] > 0.5)) for r in hard)
     out = {"rows_total": len(rows), "rows_used": len(data), "controls_excluded": len(rows) - len(data),
            "hard_rows": len(hard), "soft_rows": len(data) - len(hard),
@@ -188,6 +193,21 @@ def main():
                                           "train_accuracy_hard", "baselines", "weights")}, indent=1))
     for lam, v in loto.items():
         print("LOTO lambda", lam, v["correct"], "/", v["total"], v["per_title"])
+
+
+def toy_check():
+    import numpy as np
+    rng = np.random.default_rng(0)
+    X = rng.standard_normal((40, 3))
+    w_true = np.array([1.0, -0.5, 0.25])
+    y = (1.0 / (1.0 + np.exp(-X @ w_true)) > 0.5).astype(float)
+    scale = np.maximum(np.abs(X).std(axis=0), 1e-6)
+    w_dup = fit(np.vstack([X, X]), np.r_[y, y], np.full(80, 0.5), 1.0, scale)
+    w_one = fit(X, y, np.ones(40), 1.0, scale)
+    diff = float(np.abs(w_dup - w_one).max())
+    print(f"toy dup0.5={w_dup.tolist()} one1.0={w_one.tolist()} maxdiff={diff:.3e}")
+    assert diff < 1e-8, diff
+    print("TOY PASS")
 
 
 if __name__ == "__main__":

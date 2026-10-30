@@ -1,7 +1,7 @@
 """SD-net 1: tiny per-shot look network on v4 labels, compiler op set only (Conv, Relu).
 
 Input: one 16x68x120 sa_features grid (SD2 grids, three per shot). The network outputs a 17x30 logit map; the caller
-takes its mean m and look = 1.1 + 0.45 sigmoid(m) (510 floats on the host; a pooled 1x1 tail made the CUDA
+takes its mean m and look = 1.0 + 0.6 sigmoid(m) (510 floats on the host; a pooled 1x1 tail made the CUDA
 autoscheduler fail with "zero parallel tilings").
 Graph: Conv3x3/2 16->8, Relu, Conv3x3/2 8->8, Relu, Conv1x1 8->4, Relu, Conv1x1 4->1. Per-channel input scaling is
 folded into the first Conv (exact with zero padding). Trained in NumPy (full backprop, Adam). Held-out titles are
@@ -16,24 +16,32 @@ import numpy as np
 import onnxruntime as ort
 
 SD2 = Path("G:/state-aware/sd-labels")
+SERIES = {"agatha_all_along", "ahsoka"}
+SERIES_WEIGHT, FILM_WEIGHT = 0.2, 1.0
 HELD_OUT = ("dune_part_two", "nocturne", "the_cat_in_the_hat", "ahsoka", "project_hail_mary")
-LOOK_MIN, LOOK_SPAN = 1.1, 0.45
+LOOK_MIN, LOOK_SPAN = 1.0, 0.6
 C, H, W = 16, 68, 120
 H1, W1, H2, W2 = 34, 60, 17, 30
 EPOCHS, BATCH, LR, DECAY, SEED = 400, 32, 3e-3, 1e-3, 20261027
 
 
+def sample_weight(entry):
+    return float(entry.get("weight", SERIES_WEIGHT if entry.get("title") in SERIES else FILM_WEIGHT))
+
+
 def load(labels_path):
     labels = json.loads(Path(labels_path).read_text())["labels"]
-    xs, ys, titles, shots = [], [], [], []
+    xs, ys, titles, shots, sw = [], [], [], [], []
     for entry in labels:
         record = json.loads((SD2 / entry["file"]).read_text())
+        w = sample_weight(entry)
         for grid in record["grids"]:
             xs.append(np.fromfile(SD2 / "grids" / grid["feat"], dtype="<f4").reshape(C, H, W))
             ys.append(entry["look"])
             titles.append(entry["title"])
             shots.append(entry["file"])
-    return np.stack(xs), np.array(ys, np.float32), np.array(titles), np.array(shots)
+            sw.append(w)
+    return np.stack(xs), np.array(ys, np.float32), np.array(titles), np.array(shots), np.array(sw, np.float32)
 
 
 def im2col(x, k, stride, pad):
@@ -99,7 +107,7 @@ def backward(p, x, s, cache, ds):
     return g
 
 
-def train(x, y, rng):
+def train(x, y, sw, rng):
     p = init(rng)
     target = (y - LOOK_MIN) / LOOK_SPAN
     p["b4"][:] = np.log(target.mean() / (1 - target.mean()))
@@ -111,7 +119,8 @@ def train(x, y, rng):
         for start in range(0, len(x), BATCH):
             idx = order[start:start + BATCH]
             s, cache = forward(p, x[idx], keep=True)
-            grads = backward(p, x[idx], s, cache, 2 * (s - target[idx]) / len(idx))
+            wsum = sw[idx].sum()
+            grads = backward(p, x[idx], s, cache, 2 * sw[idx] * (s - target[idx]) / wsum)
             step += 1
             for k in p:
                 gk = grads[k] + DECAY * p[k]
@@ -129,7 +138,7 @@ def shot_looks(s, shots):
 
 def metrics(pred, truth):
     err = np.abs(pred - truth)
-    snapped = np.round(np.clip(pred, 1.1, 1.55) / 0.05) * 0.05
+    snapped = np.round(np.clip(pred, 1.0, 1.6) / 0.05) * 0.05
     return {"shots": int(len(truth)), "mae": float(err.mean()), "within_0.05": float((err <= 0.05 + 1e-6).mean()),
             "exact_grid": float((np.abs(snapped - truth) < 1e-6).mean())}
 
@@ -202,12 +211,12 @@ def main():
     args = parser.parse_args()
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
-    x, y, titles, shots = load(args.labels)
+    x, y, titles, shots, sw = load(args.labels)
     held = np.isin(titles, HELD_OUT)
     scale = np.maximum(x[~held].reshape(-1, C, H * W).std(axis=(0, 2)), 1e-6).astype(np.float32)
     xs = x / scale[None, :, None, None]
     rng = np.random.default_rng(SEED)
-    p = train(xs[~held], y[~held], rng)
+    p = train(xs[~held], y[~held], sw[~held], rng)
     s_held = np.concatenate([forward(p, xs[held][i:i + 64]) for i in range(0, held.sum(), 64)])
     s_train = np.concatenate([forward(p, xs[~held][i:i + 64]) for i in range(0, (~held).sum(), 64)])
     pred_held, held_shots = shot_looks(s_held, shots[held])
@@ -239,6 +248,17 @@ def main():
     np.save(out / "fixture_output.npy", maps[0])
     (out / "sd_net.json").write_text(json.dumps(result, indent=1))
     print(json.dumps({k: v for k, v in result.items() if k != "scale"}, indent=1))
+
+
+def toy_check():
+    import numpy as np
+    s = np.array([0.3, 0.7, 0.5])
+    t = np.array([0.4, 0.6, 0.5])
+    dup = float((np.r_[0.5 * np.ones(3), 0.5 * np.ones(3)] * 2 * (np.r_[s, s] - np.r_[t, t]) ** 2).sum() / 3.0)
+    one = float((np.ones(3) * 2 * (s - t) ** 2).sum() / 3.0)
+    print(f"toy dup0.5_loss={dup:.6f} one1.0_loss={one:.6f} diff={abs(dup - one):.3e}")
+    assert abs(dup - one) < 1e-9, (dup, one)
+    print("TOY PASS")
 
 
 if __name__ == "__main__":
