@@ -200,3 +200,60 @@ Direct damage diagnostics (same clean frame reference; no fabricated response):
 ## Limits
 
 Tiny preference sample; B-side imbalance; one-frame-reference masks per sampled frame; downscaled spatial evidence, not temporal quality or banding certification. Damage LODO tests unseen magnitudes/types on already represented source shots, not unseen titles. Test-set metric improvements are not guaranteed; the measured result above is authoritative.
+
+## Historical aggregate-BT comparison
+
+The [earlier SD-net 3 report](docs/state-aware-execution/results-sd-net-3.md) recorded the original 10-feature aggregate BT on the same **16 hard picks / 9 titles**: **14/16 at λ=0.3**, **13/16 at λ=1 or 3**, versus majority **12/16**. Its persisted fit used λ=1. The corrected pixel-feature BT default is **14/16**, versus the corrected optional GP **11/16** and majority **12/16**. These historical and current runs use different features and hyperparameter-selection protocols; the old report supplies no comparable nested OOF log-loss, so none is invented.
+
+## Corrected slider session and viewer
+
+**Do not use the archived initial session.** Its renderer selected `D>J>F` and placed the requested look in the detail-multiplier argument slot. The entire old `slider1` directory was renamed to `G:/state-aware/slider1_invalid/`, without deleting its files. All **20 × 7** playable files in the new `slider1` were rebuilt.
+
+The corrected command contract is `state_aware_stream.exe W H D>J>V 1.6 4 1.0 LOOK`: detail multiplier is exactly **1.0**, look is **1.0–1.6 in 0.1 increments**, and the executable is explicitly `cmake-build-director/bin/Release/state_aware_stream.exe`. Each six-second source is CUDA-decoded once to local storage, then its seven levels are processed serially; no concurrent source decodes. The proven render_calib2/render_ab HDR10 path supplies NVENC Main10, rewritten BT.2020/PQ/limited-range VUI, ST 2086 and CLL SEIs. Pair-max light means maxima over all seven levels of the shot, not per-level metadata.
+
+Completed **2026-10-30 15:21:55–15:54:33 local**, **32 min 38 s**, including decoded-file proof on three preregistered shots and full ffprobe checks. Every level passed codec/profile/pixel-format/VUI, all keyframe ST 2086/CLL, frame-count, frame-rate, geometry, duration and starting-timestamp checks. Native outputs were checked against decoded source frame counts; copies to G: were SHA-256 verified. A six-second source window contains **143 or 144 frames at 24000/1001 fps** depending on seek alignment; every level within each shot has identical timing and geometry.
+
+Each shot has `provenance.json` containing the full source decode/native stream/encode/mux/probe command arrays, native and source-input SHA-256s, measured per-level light values, common light metadata and verified output hashes. Session summary: `G:/state-aware/slider1/verification.json`.
+
+### Decoded-file proof
+
+Shots were fixed in advance: slider01, slider02 and slider18. Every 12th decoded frame at each of the seven levels was converted from BT.2020 PQ to linear nits and measured by the native `observe_probe --sequence` using the corresponding original SDR frame. Mean chroma and outside-709 fraction increase at **every** look step for all three. The exact native D/J output (before V formation) has the **same SHA-256 across all seven levels** in each proof shot, proving the detail stage is unchanged.
+
+| Shot | Mean chroma, 1.0 → 1.6 | Outside-709 fraction, 1.0 → 1.6 | Both monotonic | Post-formation edge-gain relative span | D/J output |
+|---|---|---|---|---:|---|
+| slider01 | 0.125414 → 0.144182 | 0.005583 → 0.597465 | yes | 1.112% | bit-identical |
+| slider02 | 0.083940 → 0.106937 | 0.002386 → 0.514046 | yes | 0.300% | bit-identical |
+| slider18 | 0.080331 → 0.099955 | 0.001995 → 0.335649 | yes | 0.824% | bit-identical |
+
+The first shot narrowly exceeds the originally declared 1% post-formation edge-gain-flat criterion (1.112% versus 0.300% and 0.824%). This criterion was not loosened or hidden: look changes colour and brightness at edges after formation, whereas the actual upstream D/J output is bit-identical. This is a post-formation measurement change, **not a detail-setting change**. Full seven-level means, per-frame native readings and checks remain in each proof shot’s `proof.json`.
+
+### Selection and interaction
+
+The retained selection has **10 title groups, 2 shots each**, including each series as one title. The original selector used a feature-spread proxy rather than calibrated posterior uncertainty; that limitation is recorded rather than claiming GP-uncertainty selection. The two John Wick windows overlap, so they are not independent scene examples.
+
+The viewer now loads an actual seven-file mpv playlist with loop-file and keep-open. Keys **1–7 / Left / Right** work in the mpv window; file-loaded callbacks restore position and pause state without a fixed sleep. **Enter / Space** accepts. **q / Escape / closing the window aborts without logging**. Start level and shot order are random, accepted shots resume from the JSONL log, and each accepted record contains shot, chosen/start level, elapsed seconds and condition. Lower endpoint 1.0 is `at-most`; upper endpoint 1.6 is `at-least` (censored, not an exact optimum).
+
+Tested the same Lua key handlers through real mpv keypress commands on a local copy of corrected HDR slider01: 4 → Right → Left → 7 preserved paused playback at exactly **1.500000 s** at each step; Enter produced one accepted 1.6 record with the random 1.2 start, condition and elapsed time. Separate acceptance/abort/lower-endpoint checks showed q adds no record and 1.0 logs `at-most`. Tests used software decode/null output and isolated C: logs, not the user’s preference file; HDR display appearance was not visually assessed. Evidence: `C:/tmp/slider-hdr-view-check-7_z7jogt/evidence.json`.
+
+PowerShell launch command:
+
+```powershell
+& 'C:/Users/samha/AppData/Local/Programs/Python/Python313/python.exe' 'C:/converter-project/halide-onnx-scene-director/tools/state_aware/slider_view.py' --condition=calib-ok
+```
+
+`G:/state-aware/slider1/README.txt` contains the three-step instructions.
+
+## Manifest weights and SD-net output range
+
+`sd_preference.py` now reads the supplied manifest once (`--manifest`, default `G:/state-aware/sd-labels-films/manifest.json`) and resolves sample weights by exact identity/title/start metadata. Explicit row weights override metadata; ambiguous differing weights are errors. Hardcoded series-name weights were removed. Legacy records with no matching metadata remain weight 1.0; this is not a guess that an unrecognized series is a film.
+
+`sd_net.py` consumes each label’s weight, then the source record’s weight, with a legacy default of 1.0; label generation preserves the manifest shot weight. Both the BT likelihood gradient/Hessian and the actual net loss/gradient are weighted. Net batches use global objective normalization so a homogeneous low-weight batch does not cancel its own weight. Initialization uses the weighted target mean.
+
+The actual label grid is now **[1.0, 1.6] in steps of 0.05**, matching `look = 1.0 + 0.6 × sigmoid(mean)`. Existing observer anchors remain 1.1, 1.25 and 1.5; labels outside those measured anchors are explicitly described as extrapolations, not newly measured features.
+
+Production-path toy checks passed:
+- BT fit, one row-set at weight 1 versus duplicate row-sets at 0.5: parameter max difference **0.000e+00**; split-weight test **1.110e-16**.
+- Net weighted objective: **0.006667 versus 0.006667**, difference **0.000e+00**. One actual forward/backward pass on duplicate half-weight inputs: maximum relative parameter-gradient difference **1.251e-05** (float32 accumulation tolerance 1e-4).
+- Manifest lookup/ambiguity and invalid-weight checks passed as part of the preference toy check.
+These establish equivalent weighted objectives/gradients, not identical stochastic optimizer trajectories under different batch sizes. No production net retraining was run.
+
