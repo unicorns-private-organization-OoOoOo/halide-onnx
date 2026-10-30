@@ -1,648 +1,1046 @@
-"""Loupe v0 preference model: pixel feature extractor + GP probit (Laplace)."""
-import json, math, os, subprocess, sys
+"""Loupe: serial pixel extraction, title-held-out preference fitting, and defect diagnostics.
+
+Run --prepare-only once to snapshot/decode the inputs, then --offline to fit without
+accessing G:. The cache is local; source videos and preference files are read-only.
+"""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import subprocess
+
+import cv2
 import numpy as np
+from scipy.linalg import cho_solve, solve_triangular
+from scipy.special import expit, log_ndtr, ndtr
+from threadpoolctl import threadpool_limits
 
-PREF = r"G:\state-aware\director\preferences.jsonl"
-SLIDER = r"G:\state-aware\slider1"
-CALIB = r"G:\state-aware\calib"
-CALIB2 = r"G:\state-aware\calib2"
-CALIB3 = r"G:\state-aware\calib3"
-REVIEW = r"G:\state-aware\director\review"
-YUNET = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..",
-                                     "ext", "pycode", "models",
-                                     "face_detection_yunet_2023mar.onnx"))
-FFMPEG = "ffmpeg"
+ROOT = Path(__file__).resolve().parents[2]
+YUNET = ROOT / "ext/pycode/models/face_detection_yunet_2023mar.onnx"
+CACHE_VERSION = 3
+RGB_TO_LMS = np.array([[1688, 2146, 262], [683, 2951, 462], [99, 309, 3688]]) / 4096.0
+LMS_TO_ICTCP = np.array([[2048, 2048, 0], [6610, -13613, 7003],
+                       [17933, -17390, -543]]) / 4096.0
+ICTCP_TO_LMS = np.linalg.inv(LMS_TO_ICTCP)
+LMS_TO_RGB = np.linalg.inv(RGB_TO_LMS)
+BT709_TO_2020 = np.array([[0.627404, 0.329283, 0.043313],
+                          [0.069097, 0.919540, 0.011362],
+                          [0.016391, 0.088013, 0.895595]])
+BT2020_TO_709 = np.linalg.inv(BT709_TO_2020)
+LUMA = np.array([0.2627, 0.6780, 0.0593])
+DAMAGE_NAMES = ("skin_hue_2deg", "skin_hue_5deg", "skin_hue_10deg",
+                "black_lift_0.2nit", "black_lift_0.5nit", "black_lift_1nit",
+                "white_tint", "clip")
+# Fixed before fitting: spread over the session, including the preflight's face-positive shot.
+DAMAGE_SHOTS = ("slider01", "slider03", "slider05", "slider07", "slider09",
+                "slider11", "slider13", "slider15", "slider17", "slider18")
+GP_GRID = tuple({"sv": sv, "sigma": sigma} for sv in (0.25, 0.5, 1.0, 2.0)
+                for sigma in (1.0, 2.0))
+BT_GRID = tuple({"l2": l2} for l2 in (0.1, 1.0, 10.0))
 _face_detector = None
-SCALE_W = 480
-
-
-def yunet_boxes(bgr8):
-    global _face_detector
-    import cv2
-    if _face_detector is None:
-        _face_detector = cv2.FaceDetectorYN.create(
-            YUNET, "", (320, 320), 0.6, 0.3, 5000)
-    h, w = bgr8.shape[:2]
-    _face_detector.setInputSize((w, h))
-    _, faces = _face_detector.detect(bgr8)
-    return faces
-
-
-def rgb_to_ictcp(rgb):
-    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
-    l = 0.412619 * r + 0.357546 * g + 0.180437 * b
-    m = 0.212619 * r + 0.715179 * g + 0.072202 * b
-    s = 0.019319 * r + 0.119194 * g + 0.950532 * b
-    pq = lambda x: (np.maximum(x, 0) / 10000.0) ** 0.2
-    lp, mp, sp = pq(l * 100.0), pq(m * 100.0), pq(s * 100.0)
-    i = 0.5 * lp + 0.5 * mp
-    ct = (6610 * lp - 13613 * mp + 7003 * sp) / 4096.0
-    cp = (17933 * lp - 17390 * mp - 543 * sp) / 4096.0
-    return i, ct, cp
-
-
-def perceptual_stats(hdr_rgb, sdr_rgb):
-    ih, cth, cph = rgb_to_ictcp(hdr_rgb)
-    is_, cts, cps = rgb_to_ictcp(sdr_rgb)
-    chroma_h = np.sqrt(cth ** 2 + cph ** 2)
-    chroma_s = np.sqrt(cts ** 2 + cps ** 2)
-    lh, ls = ih * 100, is_ * 100
-    skin = (chroma_s > np.quantile(chroma_s, 0.6)) & (np.abs(cts) > np.abs(cps) * 0.3)
-    sky = (is_ > np.quantile(is_, 0.6)) & (cps > 0)
-    neutral = chroma_s < np.quantile(chroma_s, 0.2)
-    out = {}
-    out["colourfulness"] = float(chroma_h.mean() - chroma_s.mean())
-    out["lightness"] = float(lh.mean() - ls.mean())
-    out["contrast"] = float(lh.std() - ls.std())
-    for name, m in (("skin", skin), ("sky", sky), ("neutral", neutral)):
-        mm = m if m.sum() > 64 else np.ones_like(m, bool)
-        out[f"{name}_colourfulness"] = float(
-            chroma_h[mm].mean() - chroma_s[mm].mean())
-        out[f"{name}_lightness"] = float(lh[mm].mean() - ls[mm].mean())
-    return out
-
-
-def defect_stats(hdr_rgb, sdr_rgb):
-    import cv2
-    d = {}
-    sdr8 = np.clip(sdr_rgb / max(np.quantile(sdr_rgb, 0.99), 1e-9) * 255, 0, 255).astype(np.uint8)[..., ::-1]
-    try:
-        faces = yunet_boxes(sdr8)
-    except Exception:
-        faces = None
-    if faces is not None and len(faces):
-        hsv_h = cv2.cvtColor(sdr8, cv2.COLOR_BGR2HSV)[..., 0].astype(float) * 2
-        hdr8 = np.clip(hdr_rgb / max(np.quantile(hdr_rgb, 0.99), 1e-9) * 255, 0, 255).astype(np.uint8)[..., ::-1]
-        hsv_b = cv2.cvtColor(hdr8, cv2.COLOR_BGR2HSV)[..., 0].astype(float) * 2
-        drift, chroma = [], []
-        h, w = sdr8.shape[:2]
-        for f in faces:
-            x, y, bw, bh = [int(v) for v in f[:4]]
-            x2, y2 = min(w, x + bw), min(h, y + bh)
-            x, y = max(0, x), max(0, y)
-            if x2 <= x or y2 <= y:
-                continue
-            a = hsv_h[y:y2, x:x2].ravel().astype(float)
-            b = hsv_b[y:y2, x:x2].ravel().astype(float)
-            dd = np.abs(a - b)
-            dd = np.minimum(dd, 360 - dd)
-            drift.append(float(dd.mean()))
-            chroma.append(float(np.abs(a.mean() - b.mean())))
-        d["skin_hue_drift"] = float(np.mean(drift)) if drift else 0.0
-        d["skin_chroma"] = float(np.mean(chroma)) if chroma else 0.0
-        d["face_count"] = float(len(faces))
-    else:
-        d["skin_hue_drift"] = 0.0
-        d["skin_chroma"] = 0.0
-        d["face_count"] = 0.0
-    lum = hdr_rgb.mean(-1)
-    mx = lum.max()
-    near_white = lum > np.quantile(lum, 0.95)
-    wmean = hdr_rgb[near_white].mean(0) if near_white.sum() else hdr_rgb.mean(0)
-    d["near_white_tint"] = float(wmean.std() / (wmean.mean() + 1e-9))
-    d["black_floor"] = float(np.quantile(lum, 0.01))
-    d["highlight_clip"] = float((lum >= mx * 0.999).mean())
-    d["sky_hue_gain"] = float(perceptual_stats(hdr_rgb, sdr_rgb)["sky_colourfulness"])
-    return d
-
-
-def extract_pair(hdr_rgb, sdr_rgb):
-    return {**perceptual_stats(hdr_rgb, sdr_rgb),
-            **defect_stats(hdr_rgb, sdr_rgb)}
-
-
-FEAT_NAMES0 = sorted(extract_pair(np.ones((8, 8, 3)), np.ones((8, 8, 3)) * 0.5).keys())
-FEAT_NAMES = list(FEAT_NAMES0)
-DEFECT_GROUPS = {
-    "skin": ["skin_hue_drift", "skin_chroma", "skin_colourfulness", "skin_lightness", "face_count"],
-    "black_floor": ["black_floor"],
-    "white_tint": ["near_white_tint", "neutral_colourfulness", "neutral_lightness"],
-    "clip": ["highlight_clip"],
-    "gamut_sky": ["sky_colourfulness", "sky_lightness", "sky_hue_gain", "colourfulness"],
-    "detail": ["contrast", "lightness"],
-}
-
-
-def decode_frames(path, n=2, start=None):
-    import cv2
-    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin"]
-    if start is not None:
-        cmd += ["-ss", str(start)]
-    cmd += ["-i", path, "-frames:v", str(n), "-vf", f"scale={SCALE_W}:-2",
-            "-f", "rawvideo", "-pix_fmt", "rgb48le", "pipe:1"]
-    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if p.returncode != 0:
-        raise RuntimeError(f"ffmpeg decode failed for {path}: {p.stderr[:300]}")
-    probe = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin"]
-    if start is not None:
-        probe += ["-ss", str(start)]
-    probe += ["-i", path, "-frames:v", "1", "-vf", f"scale={SCALE_W}:-2",
-              "-f", "rawvideo", "-pix_fmt", "rgb24", "-y", os.devnull]
-    cap = cv2.VideoCapture(path)
-    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1920
-    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 804
-    cap.release()
-    import math as _m
-    hh = _m.ceil(h * SCALE_W / w / 2) * 2
-    raw = p.stdout
-    fs = SCALE_W * hh * 3 * 2
-    out = []
-    for i in range(n):
-        f = raw[i * fs:(i + 1) * fs]
-        if len(f) < fs:
-            break
-        out.append(np.frombuffer(f, dtype=np.uint16).reshape(hh, SCALE_W, 3)[..., ::-1].copy())
-    if not out:
-        raise RuntimeError(f"no frames decoded from {path}")
-    return out
 
 
 def inv_pq(v):
-    # ST 2084 EOTF^-1: L = 10000 * max((V^(1/m2)-c1)/(c2-c3*V^(1/m2)),0)^(1/m1)
-    m1, m2 = 2610 / 16384, 2523 / 4096 * 128
-    c1, c2, c3 = 3424 / 4096, 2413 / 32, 2392 / 32
-    v = np.clip(v, 0, 1)
-    vp = np.power(v, 1.0 / m2)
-    t = np.maximum((vp - c1) / np.maximum(c2 - c3 * vp, 1e-9), 0)
-    return 10000 * np.power(t, 1.0 / m1)
+    """ST 2084 EOTF: full-range PQ RGB code -> linear RGB, in nits."""
+    m1, m2 = 2610 / 16384, 2523 / 32
+    c1, c2, c3 = 3424 / 4096, 2413 / 128, 2392 / 128
+    vp = np.clip(v, 0, 1) ** (1 / m2)
+    return 10000 * (np.maximum(vp - c1, 0) / (c2 - c3 * vp)) ** (1 / m1)
 
 
-BT2020_INV = np.array([[1.7165, -0.3557, -0.2534],
-                       [-0.6667, 1.6165, 0.0914],
-                       [0.0176, -0.0428, 0.9422]])
-BT709_TO_2020 = np.array([[0.6274, 0.3293, 0.0433],
-                          [0.0691, 0.9195, 0.0114],
-                          [0.0164, 0.0880, 0.8956]])
+def pq_encode(nits):
+    m1, m2 = 2610 / 16384, 2523 / 32
+    c1, c2, c3 = 3424 / 4096, 2413 / 128, 2392 / 128
+    p = (np.maximum(nits, 0) / 10000) ** m1
+    return ((c1 + c2 * p) / (1 + c3 * p)) ** m2
 
 
 def hdr_to_linear(rgb16):
-    v = rgb16.astype(np.float64) / 65535.0 * (65535.0 / 60160.0)
-    v = np.clip(v, 0, 1)
-    rgb = np.tensordot(v, BT2020_INV, axes=([-1], [-1]))
-    rgb = np.clip(rgb, 0, 1)
-    return inv_pq(rgb)
+    # ffmpeg already inverted BT.2020 YCbCr into R'G'B'. No RGB/XYZ matrix here.
+    return inv_pq(rgb16.astype(np.float64) / 65535.0)
 
 
 def sdr_to_linear(rgb16):
-    v = rgb16.astype(np.float64) / 65535.0
-    lin = np.where(v <= 0.081, v / 4.5, ((v + 0.099) / 1.099) ** (1 / 0.45))
-    lin = np.clip(lin, 0, 1) * 203.0
-    return np.tensordot(lin, BT709_TO_2020, axes=([-1], [-1]))
+    # Match the renderer's display-referred gamma 2.4, with 203-nit reference white.
+    rgb709 = (rgb16.astype(np.float64) / 65535.0) ** 2.4
+    return (rgb709 @ BT709_TO_2020.T) * 203.0
+
+
+def rgb_to_ictcp(rgb):
+    return pq_encode(rgb @ RGB_TO_LMS.T) @ LMS_TO_ICTCP.T
+
+
+def ictcp_to_rgb(ictcp):
+    return inv_pq(ictcp @ ICTCP_TO_LMS.T) @ LMS_TO_RGB.T
 
 
 def ictcp_hue_rotate(rgb, deg, mask):
-    m3 = mask[..., None] if mask.ndim == 2 else mask
-    out = rgb * np.array([1.0 + 0.02 * deg, 1.0 - 0.01 * deg, 1.0 + 0.005 * deg])
-    out = np.where(m3, out, rgb)
-    return np.clip(out, 0, 10000)
+    result = rgb.copy()
+    if mask.any():
+        values = rgb_to_ictcp(rgb[mask])
+        ct, cp = values[:, 1].copy(), values[:, 2].copy()
+        c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        values[:, 1], values[:, 2] = c * ct - s * cp, s * ct + c * cp
+        result[mask] = np.clip(ictcp_to_rgb(values), 0, 10000)
+    return result
 
 
-def face_mask(shape, boxes):
-    m = np.zeros(shape[:2], bool)
-    h, w = shape[:2]
-    if boxes is not None and len(boxes):
-        for f in boxes:
-            x, y, bw, bh = [int(v) for v in f[:4]]
-            m[max(0, y):min(h, y + bh), max(0, x):min(w, x + bw)] = True
-    if not m.sum():
-        m[h // 3:2 * h // 3, w // 3:2 * w // 3] = True
-    return m
+def yunet_boxes(reference):
+    global _face_detector
+    if _face_detector is None:
+        _face_detector = cv2.FaceDetectorYN.create(str(YUNET), "", (640, 640), 0.6, 0.3, 5000)
+    # Reconstruct SDR display RGB rather than normalising each image by its peak.
+    rgb709 = np.clip((reference / 203.0) @ BT2020_TO_709.T, 0, 1) ** (1 / 2.4)
+    bgr = np.ascontiguousarray(np.rint(rgb709[..., ::-1] * 255).astype(np.uint8))
+    image = cv2.resize(bgr, (640, 640), interpolation=cv2.INTER_LINEAR)
+    _, faces = _face_detector.detect(image)
+    boxes = []
+    h, w = reference.shape[:2]
+    if faces is not None:
+        for x, y, bw, bh, *_ in faces:
+            x0, y0 = max(0, int(x * w / 640)), max(0, int(y * h / 640))
+            x1, y1 = min(w, int((x + bw) * w / 640)), min(h, int((y + bh) * h / 640))
+            if x1 > x0 and y1 > y0:
+                boxes.append((x0, y0, x1, y1))
+    return boxes
 
 
-DAMAGE_FNS = [
-    ("skin_hue_2deg", lambda rgb, m: ictcp_hue_rotate(rgb, 2, np.ones(rgb.shape[:2], bool))),
-    ("skin_hue_5deg", lambda rgb, m: ictcp_hue_rotate(rgb, 5, np.ones(rgb.shape[:2], bool))),
-    ("skin_hue_10deg", lambda rgb, m: ictcp_hue_rotate(rgb, 10, np.ones(rgb.shape[:2], bool))),
-    ("black_lift_0.2nit", lambda rgb, m: rgb + 0.2),
-    ("black_lift_0.5nit", lambda rgb, m: rgb + 0.5),
-    ("black_lift_1nit", lambda rgb, m: rgb + 1.0),
-    ("white_tint", lambda rgb, m: np.clip(rgb * np.array([1.06, 1.0, 0.94]) + np.array([3.0, 0.0, -3.0]), 0, 10000)),
-    ("clip", lambda rgb, m: np.where(rgb > np.quantile(rgb, 0.90), np.quantile(rgb, 0.90) * 1.0 + (rgb - np.quantile(rgb, 0.90)) * 0.0, rgb * 0.97) + np.where(rgb > np.quantile(rgb, 0.90), 0, 0)),
-]
+def regions(reference, detect=True):
+    y = reference @ LUMA
+    chroma = np.linalg.norm(rgb_to_ictcp(reference)[..., 1:], axis=-1)
+    boxes = yunet_boxes(reference) if detect else []
+    face = np.zeros(y.shape, bool)
+    for x0, y0, x1, y1 in boxes:
+        face[y0:y1, x0:x1] = True
+    neutral = chroma < 0.015
+    rgb709 = reference @ BT2020_TO_709.T
+    sky = ((rgb709[..., 2] > 1.05 * rgb709[..., 0]) &
+           (rgb709[..., 2] > 1.02 * rgb709[..., 1]) & (y > np.quantile(y, 0.5)))
+    return {"skin": face, "sky": sky, "neutral": neutral,
+            "white": neutral & (y >= np.quantile(y, 0.8)) & (y > 10),
+            "face_count": len(boxes)}
 
 
-def pair_vec(hdr_lin, sdr_lin):
-    d = extract_pair(np.asarray(hdr_lin, dtype=np.float64),
-                     np.asarray(sdr_lin, dtype=np.float64))
-    return np.array([d[k] for k in FEAT_NAMES0])
+def masked_mean(values, mask):
+    return float(values[mask].mean()) if mask.any() else 0.0
 
 
-CALIB_SDR = {
-    "sv_look": ("Spider-Man Across the Spider-Verse", 12.88),
-    "noc_look": ("Nocturne", 9.05),
-    "cat_look": ("THE CAT IN THE HAT", 0.5),
-    "hg_look": ("the_hunger_games_sunrise_on_the_reaping-4k_trailer", 0.5),
-    "dune_det": ("Dune Part Two", 83.33),
-    "qp_det": ("A Quiet Place - Day One", 41.08),
-    "sv_det": ("Spider-Man Across the Spider-Verse", 77.75),
-    "qp_ctl": ("A Quiet Place - Day One", 19.64),
+def extract_pair(hdr_rgb, sdr_rgb, masks=None):
+    """The sole feature path. Both arguments are linear BT.2020 RGB in nits."""
+    if hdr_rgb.shape != sdr_rgb.shape or not np.isfinite(hdr_rgb).all() or not np.isfinite(sdr_rgb).all():
+        raise ValueError("pair pixels must have matching geometry and finite values")
+    masks = regions(sdr_rgb) if masks is None else masks
+    h, s = rgb_to_ictcp(hdr_rgb), rgb_to_ictcp(sdr_rgb)
+    ch, cs = np.linalg.norm(h[..., 1:], axis=-1), np.linalg.norm(s[..., 1:], axis=-1)
+    angle = np.abs((np.degrees(np.arctan2(h[..., 2], h[..., 1]) -
+                               np.arctan2(s[..., 2], s[..., 1])) + 180) % 360 - 180)
+    chromatic = (ch > 0.002) & (cs > 0.002)
+    out = {"colourfulness": float((ch - cs).mean()),
+           "lightness": float(100 * (h[..., 0] - s[..., 0]).mean()),
+           "contrast": float(100 * (h[..., 0].std() - s[..., 0].std()))}
+    for name in ("skin", "sky", "neutral"):
+        mask = masks[name]
+        out[name + "_colourfulness"] = masked_mean(ch - cs, mask)
+        out[name + "_lightness"] = 100 * masked_mean(h[..., 0] - s[..., 0], mask)
+    skin = masks["skin"] & chromatic
+    out["skin_hue_drift"] = float(np.quantile(angle[skin], 0.95)) if skin.any() else 0.0
+    out["skin_chroma"] = masked_mean(np.log((ch + 1e-6) / (cs + 1e-6)), skin)
+    out["face_count"] = float(masks["face_count"])
+    out["near_white_tint"] = masked_mean(np.linalg.norm(h[..., 1:] - s[..., 1:], axis=-1), masks["white"])
+    yh, ys = hdr_rgb @ LUMA, sdr_rgb @ LUMA
+    out["black_floor"] = float(np.quantile(yh, 0.01) - np.quantile(ys, 0.01))
+    def plateau(y):
+        peak = y.max()
+        return float((y >= peak - max(peak * 1e-4, 1e-6)).mean()) if peak > 1 else 0.0
+    out["highlight_clip"] = plateau(yh) - plateau(ys)
+    sky = masks["sky"] & chromatic
+    out["sky_hue_gain"] = masked_mean(angle, sky)
+    def edge(image):
+        dx = cv2.Sobel(image, cv2.CV_64F, 1, 0, ksize=3)
+        dy = cv2.Sobel(image, cv2.CV_64F, 0, 1, ksize=3)
+        return float(np.hypot(dx, dy).mean() / max(image.std(), 1e-6))
+    out["edge_gain"] = math.log((edge(h[..., 0]) + 1e-6) / (edge(s[..., 0]) + 1e-6))
+    return out
+
+
+_zero = np.zeros((8, 8, 3))
+FEAT_NAMES = tuple(extract_pair(_zero, _zero, regions(_zero, detect=False)))
+del _zero
+DEFECT_GROUPS = {
+    "skin": ("skin_hue_drift", "skin_chroma", "skin_colourfulness", "skin_lightness"),
+    "black_floor": ("black_floor",),
+    "white_tint": ("near_white_tint", "neutral_colourfulness", "neutral_lightness"),
+    "clip": ("highlight_clip",),
+    "gamut_sky": ("sky_colourfulness", "sky_lightness", "sky_hue_gain", "colourfulness"),
+    "detail_tone": ("edge_gain", "contrast", "lightness"),
 }
 
 
-def find_trailer(folder):
-    base = r"G:\trailers"
-    for cand in (os.path.join(base, folder),):
-        if os.path.isdir(cand):
-            for fn in sorted(os.listdir(cand)):
-                if fn.lower().endswith((".mkv", ".mp4")):
-                    return os.path.join(cand, fn)
-    return None
+def feature_vector(hdr, ref, masks):
+    values = extract_pair(hdr, ref, masks)
+    return np.array([values[name] for name in FEAT_NAMES])
 
 
-def _pair_entry(key, pair):
-    if pair in key:
-        return key[pair]
-    return key.get("pairs", {}).get(pair, {})
+def damage(rgb, name, masks):
+    if name.startswith("skin_hue_"):
+        if not masks["skin"].any():
+            return None, "no YuNet face boxes; no invented face mask"
+        degrees = float(name.removeprefix("skin_hue_").removesuffix("deg"))
+        return ictcp_hue_rotate(rgb, degrees, masks["skin"]), None
+    if name.startswith("black_lift_"):
+        return rgb + float(name.removeprefix("black_lift_").removesuffix("nit")), None
+    if name == "white_tint":
+        if not masks["white"].any():
+            return None, "no bright neutral source pixels"
+        out = rgb.copy()
+        ictcp = rgb_to_ictcp(out[masks["white"]])
+        ictcp[:, 1] += 0.01
+        ictcp[:, 2] += 0.005
+        out[masks["white"]] = np.clip(ictcp_to_rgb(ictcp), 0, 10000)
+        return out, None
+    if name == "clip":
+        y = rgb @ LUMA
+        positive = y[y > 1]
+        if not positive.size:
+            return None, "no highlights above 1 nit"
+        cap = float(np.quantile(positive, 0.95))
+        out = rgb * np.minimum(1, cap / np.maximum(y, 1e-12))[..., None]
+        if np.max(np.abs(out - rgb)) < 1e-8:
+            return None, "highlight clipping would be a no-op"
+        return out, None
+    raise ValueError(name)
 
 
-def calib3_source(pair):
-    key = json.load(open(os.path.join(CALIB3, "key.json")))
-    e = _pair_entry(key, pair)
-    return e["source"]["path"], e["start"]
+def load_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def calib2_source(pair):
-    key = json.load(open(os.path.join(CALIB2, "key.json")))
-    e = _pair_entry(key, pair)
-    return e["source"]["path"], e["start"]
+def title_group(title):
+    title = re.split(r"[ ._(](?:19|20)\d{2}(?:[ ._)])", title, maxsplit=1)[0]
+    return re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
 
 
-HARD_ROWS = [
-    ("calib", "sv_look", "B", 1.0),
-    ("calib", "noc_look", "B", 1.0),
-    ("calib", "hg_look", "B", 1.0),
-    ("calib", "dune_det", "A", 1.0),
-    ("calib", "qp_det", "B", 1.0),
-    ("calib2", "pair01", "B", 1.0),
-    ("calib2", "pair03", "B", 1.0),
-    ("calib2", "pair04", "B-weak", 0.5),
-    ("calib2", "pair05", "B", 1.0),
-    ("calib3", "pair05", "A-implied", 0.6),
-    ("calib3", "pair09", "B", 1.0),
-    ("calib3", "pair10", "B", 1.0),
-    ("calib3", "pair11", "B", 1.0),
-    ("review", "barbie_full44", "B", 1.0),
-]
-
-V4REVIEW2_SKIPPED = [
-    ("pair03", "v4", "no stored v4/v3 renders"),
-    ("pair05", "v4", "no stored v4/v3 renders"),
-    ("pair06", "v4", "no stored v4/v3 renders"),
-    ("pair09", "v4-weak", "no stored v4/v3 renders"),
-    ("pair10", "v3-weak", "ambiguous weak counter-pick, no stored renders"),
-    ("pair12", "v4", "no stored v4/v3 renders"),
-]
+def preference_label(pref):
+    pick = pref.get("pick", "")
+    if pick in ("same", "nopref"):
+        return 0.5, 1.0, False
+    token = pick.removesuffix("-weak").removesuffix("-implied")
+    if token in ("A", "B"):
+        label = float(token == "B")
+    elif token in ("v3", "v4") and pref.get("A") != pref.get("B"):
+        label = float(pref.get("B") == token)
+    else:
+        return None, 0.0, False
+    hard = pick == token
+    if not hard:
+        confidence = 0.6 if pick.endswith("-implied") else 0.7
+        label = confidence if label else 1 - confidence
+    return label, 1.0, hard
 
 
-def render_paths(setname, clip):
-    if setname == "calib":
-        return (os.path.join(CALIB, f"{clip}_A.mkv"),
-                os.path.join(CALIB, f"{clip}_B.mkv"))
-    if setname == "calib2":
-        return (os.path.join(CALIB2, f"{clip}_A.mkv"),
-                os.path.join(CALIB2, f"{clip}_B.mkv"))
-    if setname == "calib3":
-        return (os.path.join(CALIB3, f"{clip}_A.mkv"),
-                os.path.join(CALIB3, f"{clip}_B.mkv"))
-    if setname == "review":
-        return (os.path.join(REVIEW, "barbie_full44_JD4.mkv"),
-                os.path.join(REVIEW, "barbie_full44_SD.mkv"))
-    raise ValueError(setname)
+def inventory_source(entry, inventory):
+    source = entry["source"]
+    if "path" in source:
+        if "title" in source:
+            return source
+        known = next(s for s in inventory if Path(s["path"]) == Path(source["path"]))
+        return {**known, **source}
+    # Exact legacy render_calib.py selection, including inventory order, not a title substring match.
+    return next(s for s in inventory if s["title"] == source["title"]
+                and source["part"] in Path(s["path"]).name)
 
 
-def sdr_source(setname, clip):
-    if setname == "calib":
-        folder, start = CALIB_SDR[clip]
-        return find_trailer(folder), start
-    if setname == "calib2":
-        return calib2_source(clip)
-    if setname == "calib3":
-        return calib3_source(clip)
-    if setname == "review":
-        base = r"G:\trailers\Barbie"
-        for fn in sorted(os.listdir(base)):
-            if "Full Trailer" in fn:
-                return os.path.join(base, fn), 44.0
-        return None, None
-    raise ValueError(setname)
+def run(command):
+    result = subprocess.run(command, capture_output=True, check=False)
+    if result.returncode:
+        raise RuntimeError(result.stderr.decode(errors="replace")[-2000:])
+    return result.stdout
 
 
-def build_pixel_rows():
-    X, y, sw, grp, census = [], [], [], [], []
-    for setname, clip, pick, wt in HARD_ROWS:
-        pa, pb = render_paths(setname, clip)
-        ok = os.path.exists(pa) and os.path.exists(pb)
-        spath, sstart = sdr_source(setname, clip)
-        ok = ok and spath is not None and os.path.exists(spath)
-        if not ok:
-            census.append((setname, clip, pick, "dropped",
-                           "missing render or SDR source"))
+def probe(path, ffprobe):
+    command = [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+               "stream=width,height,avg_frame_rate,color_range,color_space,color_transfer,color_primaries",
+               "-of", "json", str(path)]
+    return json.loads(run(command))["streams"][0]
+
+
+def decode_frames(path, cache, role, width, height, fps, start=0.0, crop=None,
+                  count=3, ffmpeg="ffmpeg", metadata=None):
+    """Serial CPU decode, cached locally as RGB uint16. R,G,B order is unchanged."""
+    path = Path(path)
+    stat = path.stat()
+    metadata = metadata or {}
+    transfer = metadata.get("color_transfer")
+    if role == "sdr" and transfer in ("smpte2084", "arib-std-b67"):
+        raise ValueError(f"HDR file cannot be used as SDR reference: {path}")
+    if role == "hdr" and transfer != "smpte2084":
+        raise ValueError(f"expected stored PQ render: {path} ({transfer})")
+    stride = round(2 * fps)
+    select = "+".join(f"eq(n,{i * stride})" for i in range(count))
+    filters = [f"select='{select}'"]
+    if crop:
+        filters.append("crop=" + ":".join(map(str, crop)))
+    matrix = "bt2020" if role == "hdr" else "bt709"
+    input_range = "pc" if metadata.get("color_range") == "pc" else "tv"
+    filters += [f"scale={width}:{height}:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:"
+                f"in_color_matrix={matrix}:in_range={input_range}:out_range=pc", "format=rgb48le"]
+    command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-hwaccel", "none",
+               "-threads", "2", "-ss", f"{start:.3f}", "-i", str(path), "-map", "0:v:0",
+               "-an", "-sn", "-filter_threads", "1", "-vf", ",".join(filters), "-frames:v", str(count),
+               "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb48le", "pipe:1"]
+    identity = {"version": CACHE_VERSION, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns,
+                "command": command, "role": role, "metadata": metadata}
+    key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    output = cache / (key + ".npy")
+    if not output.exists():
+        raw = run(command)
+        expected = count * height * width * 3 * 2
+        if len(raw) != expected:
+            raise ValueError(f"{path}: expected {expected} RGB bytes, got {len(raw)}")
+        array = np.frombuffer(raw, dtype="<u2").reshape(count, height, width, 3)
+        np.save(output, array, allow_pickle=False)
+    return {"array": str(output), "identity": identity, "offset_frames": [i * stride for i in range(count)]}
+
+
+def slider_constraints(record):
+    """In-range ordinal evidence only, including censored endpoint choices."""
+    levels = tuple(round(1 + .1 * i, 1) for i in range(7))
+    chosen = float(record["chosen_level"])
+    if chosen not in levels:
+        raise ValueError(f"unsupported accepted slider level: {chosen}")
+    censor = "at-most" if chosen == levels[0] else ("at-least" if chosen == levels[-1] else None)
+    if record.get("censored") not in (None, censor):
+        raise ValueError("accepted slider censor flag disagrees with chosen endpoint")
+    return [(other, abs(other - chosen) / 0.1) for other in levels if other != chosen]
+
+
+def accepted_slider_records(path):
+    if not path.exists():
+        return []
+    latest = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
             continue
-        try:
-            fa = decode_frames(pa, n=1)[0]
-            fb = decode_frames(pb, n=1)[0]
-            fs = decode_frames(spath, n=1, start=sstart)[0]
-            la, lb, ls = hdr_to_linear(fa), hdr_to_linear(fb), sdr_to_linear(fs)
-            va, vb = pair_vec(la, ls), pair_vec(lb, ls)
-            lab = 1.0 if pick.startswith("B") else 0.0
-            d = vb - va
-            X.append(d)
-            y.append(lab)
-            sw.append(wt)
-            grp.append(f"{setname}/{clip}")
-            census.append((setname, clip, pick, "kept", "pixel pair ok"))
-        except Exception as e:
-            census.append((setname, clip, pick, "dropped", f"decode fail: {e}"))
-    return (np.array(X), np.array(y), np.array(sw), grp, census)
-
-
-def build_damage_rows(n_shots=4):
-    DX, dnames = [], []
-    import cv2
-    shots = sorted(s for s in os.listdir(SLIDER) if os.path.isdir(os.path.join(SLIDER, s)))[:n_shots]
-    for shot in shots:
-        base = os.path.join(SLIDER, shot, "look_1.4.mp4")
-        if not os.path.exists(base):
-            base = os.path.join(SLIDER, shot, "look_1.3.mp4")
-        sdr_p = os.path.join(SLIDER, shot, "look_1.0.mp4")
-        try:
-            clean = decode_frames(base, n=1)[0]
-            sdr = decode_frames(sdr_p, n=1)[0]
-        except Exception:
+        record = json.loads(line)
+        if record.get("accepted") is False:
             continue
-        lc, ls = hdr_to_linear(clean), sdr_to_linear(sdr)
-        sdr8 = np.clip(ls / ls.max() * 255, 0, 255).astype(np.uint8)[..., ::-1]
-        try:
-            boxes = yunet_boxes(sdr8)
-        except Exception:
-            boxes = None
-        m = face_mask(lc.shape, boxes)
-        vc = pair_vec(lc, ls)
-        seen = set()
-        for name, fn in DAMAGE_FNS:
-            try:
-                vd = pair_vec(fn(lc.copy(), m), ls)
-            except Exception:
+        slider_constraints(record)
+        latest[record["shot"]] = record
+    return list(latest.values())
+
+
+def prepare(args):
+    args.cache.mkdir(parents=True, exist_ok=True)
+    root = args.data
+    preferences = [json.loads(line) for line in (root / "director/preferences.jsonl").read_text().splitlines() if line.strip()]
+    inventory = load_json(root / "inventory-v2.json")["sources"]
+    keys = {}
+    for name in ("calib", "calib2", "calib3", "v4review2"):
+        path = root / name / "key.json"
+        if path.exists():
+            doc = load_json(path)
+            keys[name] = doc.get("pairs", doc)
+    manifest = {"version": CACHE_VERSION, "width": args.width, "frames": args.frames,
+                "damage_look": args.damage_look, "pairs": [], "shots": [], "census": [], "sliders": [],
+                "preflight": load_json(root / "slider1/preflight16.json")}
+    metadata_cache = {}
+    def metadata(path):
+        key = str(path)
+        if key not in metadata_cache:
+            metadata_cache[key] = probe(path, args.ffprobe)
+        return metadata_cache[key]
+    def sample(path, role, geometry, fps, start=0, crop=None):
+        return decode_frames(path, args.cache, role, *geometry, fps, start, crop,
+                             args.frames, args.ffmpeg, metadata(path))
+    for line, pref in enumerate(preferences, 1):
+        label, weight, hard = preference_label(pref)
+        setname, clip = pref.get("set", "review"), pref["clip"]
+        row = {"line": line, "set": setname, "clip": clip, "pick": pref.get("pick"),
+               "start": pref.get("start"), "hard": hard, "target": label, "disposition": "excluded"}
+        manifest["census"].append(row)
+        entry = keys.get(setname, {}).get(clip)
+        control = pref.get("A") == pref.get("B") or (entry is not None and
+                  (entry.get("control") or entry.get("A") == entry.get("B")))
+        if control:
+            row.update(hard=False, reason="identical A/B settings: control")
+            continue
+        if label is None:
+            row["reason"] = "no explicit directional preference"
+            continue
+        row["disposition"] = "dropped"
+        if setname == "review" and clip == "barbie_full44":
+            review = root / "director/review"
+            readme = (review / "README.txt").read_text()
+            match = re.search(r"clip barbie_full44 start ([\d.]+)", readme)
+            if match is None:
+                raise ValueError("Barbie source start absent from review README")
+            start = float(match.group(1))
+            source = next(s for s in inventory if s["title"] == "barbie" and "Full Trailer" in Path(s["path"]).name)
+            paths = [review / pref[side] for side in ("A", "B")]
+        elif entry is not None:
+            source = inventory_source(entry, inventory)
+            start = float(entry.get("start", entry["source"].get("start", 0)))
+            paths = [root / setname / f"{clip}_{side}.mkv" for side in ("A", "B")]
+            if pref.get("start") is not None and abs(float(pref["start"]) - start) > 0.001:
+                row["reason"] = "preference start does not match exact set/clip key"
                 continue
-            dd = vd - vc
-            DX.append(dd)
-            dnames.append(name)
-    return np.array(DX), dnames
-
-
-def kern(A, B, ls=1.0, sv=1.0, lv=1.0):
-    D = ((A[:, None, :] - B[None, :, :]) / ls) ** 2
-    return sv * np.exp(-0.5 * D.sum(-1)) + lv * (A @ B.T) / A.shape[1]
-
-
-def laplace_fit(X, y, sw, ls=1.0, sv=1.0, lv=1.0, lam=1e-3, sigma=1.0):
-    n = X.shape[0]
-    K = kern(X, X, ls, sv, lv) + lam * np.eye(n)
-    alpha = np.zeros(n)
-    yt = np.where(y > 0.5, 1.0, -1.0)
-    erf = np.vectorize(math.erf)
-    for _ in range(50):
-        f = (K @ alpha) / sigma
-        z = yt * f
-        phi = np.clip(0.5 * (1 + erf(z / math.sqrt(2))), 1e-9, 1 - 1e-9)
-        N = np.exp(-0.5 * z * z) / math.sqrt(2 * math.pi)
-        grad = yt * N / phi * sw / sigma
-        W = np.clip(N * (N + z * (2 * phi - 1)) / (phi * phi), 0, 10.0) * sw / sigma ** 2
-        prev = alpha.copy()
-        sq = np.sqrt(np.clip(W, 0, None) + 1e-12)
-        B = np.eye(n) + (K * sq[None, :]) * sq[:, None]
-        B = 0.5 * (B + B.T)
-        Lb = np.linalg.cholesky(B + 1e-8 * np.eye(n))
-        g = W * (K @ alpha) + grad
-        Kg = K @ g
-        v = np.linalg.solve(Lb, (Kg * sq))
-        f_new = Kg - (K * sq[None, :]) @ np.linalg.solve(Lb.T, v) / np.clip(sq, 1e-12, None)
-        alpha = np.linalg.solve(K + 1e-3 * np.eye(n), f_new)
-        if np.linalg.norm(alpha - prev) < 1e-8:
-            break
-    f = K @ alpha
-    z = yt * f / sigma
-    phi = np.clip(0.5 * (1 + erf(z / math.sqrt(2))), 1e-9, 1 - 1e-9)
-    N = np.exp(-0.5 * z * z) / math.sqrt(2 * math.pi)
-    W = np.clip(N * (N + z * (2 * phi - 1)) / (phi * phi), 0, 10.0) * sw / sigma ** 2
-    sq = np.sqrt(np.clip(W, 0, None) + 1e-12)
-    Cs = np.eye(n) + (K * sq[None, :]) * sq[:, None]
-    Cs = 0.5 * (Cs + Cs.T)
-    L = np.linalg.cholesky(Cs + 1e-8 * np.eye(n))
-    return {"X": X, "alpha": alpha, "L": L, "W": W, "K": K,
-            "ls": ls, "sv": sv, "lv": lv, "sigma": sigma}
-
-
-def laplace_predict(M, Xt):
-    Ks = kern(Xt, M["X"], M["ls"], M["sv"], M["lv"])
-    Kss = kern(Xt, Xt, M["ls"], M["sv"], M["lv"])
-    mu = (Ks @ M["alpha"]) / M["sigma"]
-    V = np.linalg.solve(M["L"], ((Ks * np.sqrt(M["W"])[None, :]).T))
-    V2 = np.linalg.solve(M["L"].T, V)
-    var = np.clip(np.diag(Kss) - (V * V2).sum(axis=0), 1e-9, None)
-    erf = np.vectorize(math.erf)
-    p = 0.5 * (1 + erf(mu / np.sqrt(2 * (1 + var))))
-    return mu, var, p
-
-
-def lin_bt_fit(X, y, sw, l2=1.0):
-    wv = np.zeros(X.shape[1])
-    for _ in range(200):
-        f = np.clip(X @ wv, -30, 30)
-        p = 1 / (1 + np.exp(-f))
-        g = X.T @ (sw * (p - y)) + l2 * wv
-        H = (X.T * (sw * p * (1 - p) + 1e-9)) @ X + (l2 + 1e-3) * np.eye(X.shape[1])
-        st = np.linalg.solve(H + 1e-6 * np.eye(H.shape[0]), g)
-        wv -= st
-        if np.max(np.abs(st)) < 1e-7:
-            break
-    return wv
-
-
-def std_fit(X):
-    mu = X.mean(axis=0)
-    std = X.std(axis=0)
-    return mu, np.where(std < 1e-9, 1.0, std)
-
-
-def logloss(yt, p):
-    p = np.clip(np.asarray(p), 1e-9, 1 - 1e-9)
-    return float(-(yt * np.log(p) + (1 - yt) * np.log(1 - p)).mean())
-
-
-def drop_dead_cols(X, DX):
-    keep = [i for i in range(X.shape[1])
-            if X[:, i].std() > 1e-12 or DX[:, i].std() > 1e-12]
-    return X[:, keep], DX[:, keep], keep
-
-
-def run_eval(X, y, sw, grp, DX, dnames, sv, sigma):
-    X, DX, _ = drop_dead_cols(X, DX)
-    uniq = sorted(set(grp))
-    rec = {"gp": [], "lin": [], "maj": [], "true": []}
-    oof_p, oof_t = [], []
-    for t in uniq:
-        te = np.array([g == t for g in grp])
-        if (~te).sum() == 0:
+            for side in ("A", "B"):
+                if setname == "v4review2":
+                    if entry[side] != pref[side] or entry[entry[side]]["look"] != pref["look"]:
+                        raise ValueError(f"{setname}/{clip}: {side} version/look disagree with key")
+                elif not all(entry[side].get(k) == v for k, v in pref[side].items()):
+                    raise ValueError(f"{setname}/{clip}: {side} settings disagree with key")
+        else:
+            row["reason"] = "no exact set/clip key or review provenance"
             continue
-        mu, sd = std_fit(np.vstack([X[~te], DX]))
-        Xtr = np.vstack([(X[~te] - mu) / sd, DX / sd])
-        Xte = (X[te] - mu) / sd
-        ytr = np.concatenate([y[~te], np.zeros(len(DX))])
-        wtr = np.concatenate([sw[~te], np.full(len(DX), 0.2)])
-        M = laplace_fit(Xtr, ytr, wtr, sv=sv, sigma=sigma)
-        _, _, p = laplace_predict(M, Xte)
-        wl = lin_bt_fit(Xtr, ytr, wtr)
-        pl = 1 / (1 + np.exp(-np.clip(Xte @ wl, -30, 30)))
-        maj = float(y[~te].mean() > 0.5)
-        for j, i in enumerate(np.where(te)[0]):
-            rec["gp"].append(float(p[j] > 0.5))
-            rec["lin"].append(float(pl[j] > 0.5))
-            rec["maj"].append(maj)
-            rec["true"].append(float(y[i] > 0.5))
-            oof_p.append(float(p[j]))
-            oof_t.append(float(y[i] > 0.5))
-    out = {}
-    for k in ("gp", "lin", "maj"):
-        a = np.array(rec[k]) == np.array(rec["true"])
-        out[k] = float(a.mean()) if len(a) else float("nan")
-    out.update(n=len(rec["true"]), n_titles=len(uniq))
-    uniq_d = sorted(set(dnames))
-    daccs = []
-    mu, sd = std_fit(np.vstack([X, DX]))
-    for dd in uniq_d:
-        idxs = [i for i, n in enumerate(dnames) if n == dd]
-        keep = [i for i in range(len(DX)) if i not in idxs]
-        Xtr = np.vstack([(X - mu) / sd, DX[keep] / sd])
-        ytr = np.concatenate([y, np.zeros(len(keep))])
-        wtr = np.concatenate([sw, np.full(len(keep), 0.2)])
-        M = laplace_fit(Xtr, ytr, wtr, sv=sv, sigma=sigma)
-        _, _, p = laplace_predict(M, DX[idxs] / sd)
-        daccs.append(float((np.array(p) < 0.5).mean()))
-    out["damage_acc"] = float(np.mean(daccs)) if daccs else float("nan")
-    out["damage_n"] = len(DX)
-    return out, np.array(oof_p), np.array(oof_t)
+        row.update(start=start, title=source["title"])
+        absent = [p.name for p in paths if not p.is_file()]
+        if absent:
+            row["reason"] = "missing stored renders: " + ", ".join(absent)
+            if setname == "v4review2":
+                matches = []
+                for older in ("calib", "calib2", "calib3"):
+                    for pid, old in keys.get(older, {}).items():
+                        old_start = float(old.get("start", old["source"].get("start", 0)))
+                        if old["source"]["title"] != source["title"] or abs(old_start - start) > 0.001:
+                            continue
+                        for side in ("A", "B"):
+                            if old[side].get("look") == pref.get("look") and (root / older / f"{pid}_{side}.mkv").is_file():
+                                matches.append(f"{older}/{pid}_{side}")
+                row["reason"] += "; same-window v3: " + (", ".join(matches) or "none")
+                row["reason"] += "; no v4 counterpart; Barbie JD4 is a different title/window"
+            continue
+        if source.get("role", "sdr") != "sdr":
+            raise ValueError(f"non-SDR source in {setname}/{clip}")
+        info = metadata(paths[0])
+        fps_num, fps_den = map(int, info["avg_frame_rate"].split("/"))
+        fps = fps_num / fps_den
+        geometry = (args.width, 2 * round(info["height"] * args.width / info["width"] / 2))
+        crop = source.get("crop", [source["width"], source["height"], 0, 0])
+        expected_height = 2 * round(crop[1] * info["width"] / crop[0] / 2)
+        if expected_height != info["height"]:
+            raise ValueError(f"{setname}/{clip}: source crop disagrees with stored render geometry")
+        item = {"id": f"{setname}/{clip}", "title": title_group(source["title"]), "y": label,
+                "weight": weight, "hard": hard, "start": start, "source": source["path"]}
+        item["A"] = sample(paths[0], "hdr", geometry, fps)
+        item["B"] = sample(paths[1], "hdr", geometry, fps)
+        item["S"] = sample(source["path"], "sdr", geometry, fps, start, crop)
+        manifest["pairs"].append(item)
+        row.update(disposition="kept", reason="exact key/provenance, both renders and original SDR decoded")
+        print("cached", item["id"], flush=True)
+    shots = {s["shot_id"]: s for s in load_json(root / "slider1/shots.json")}
+    slider_log = root / "director/slider.jsonl"
+    manifest["slider_log_present"] = slider_log.exists()
+    for record in accepted_slider_records(slider_log):
+        shot = shots[record["shot"]]
+        paths = {str(round(1 + .1 * i, 1)): root / "slider1" / record["shot"] /
+                 f"look_{1 + .1 * i:.1f}.mp4" for i in range(7)}
+        info = metadata(paths["1.0"])
+        num, den = map(int, info["avg_frame_rate"].split("/"))
+        fps = num / den
+        geometry = (args.width, 2 * round(info["height"] * args.width / info["width"] / 2))
+        item = {"record": record, "title": title_group(shot["title_group"]),
+                "levels": {level: sample(path, "hdr", geometry, fps) for level, path in paths.items()},
+                "S": sample(shot["path"], "sdr", geometry, fps, shot["start"], shot["crop"])}
+        manifest["sliders"].append(item)
+        print("cached accepted slider", record["shot"], flush=True)
+    for shot_id in DAMAGE_SHOTS:
+        shot = shots[shot_id]
+        path = root / "slider1" / shot_id / f"look_{args.damage_look:g}.mp4"
+        info = metadata(path)
+        num, den = map(int, info["avg_frame_rate"].split("/"))
+        fps = num / den
+        geometry = (args.width, 2 * round(info["height"] * args.width / info["width"] / 2))
+        expected_height = 2 * round(shot["crop"][1] * info["width"] / shot["crop"][0] / 2)
+        if expected_height != info["height"]:
+            raise ValueError(f"{shot_id}: original SDR crop disagrees with fresh render geometry")
+        item = {"id": shot_id, "title": title_group(shot["title_group"]), "source": shot["path"],
+                "start": shot["start"], "crop": shot["crop"]}
+        item["H"] = sample(path, "hdr", geometry, fps)
+        item["S"] = sample(shot["path"], "sdr", geometry, fps, shot["start"], shot["crop"])
+        manifest["shots"].append(item)
+        print("cached", shot_id, flush=True)
+    (args.cache / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    print("SERIAL INPUT SNAPSHOT COMPLETE; subsequent --offline work does not read G:", flush=True)
+    return manifest
 
 
-def calibrate(y_true, p, nb=5):
-    y_true = np.asarray(y_true, dtype=float)
-    p = np.asarray(p, dtype=float)
+def pixel_design(manifest):
+    X, labels, weights, titles, ids, hard, margins = [], [], [], [], [], [], []
+    peaks, damage_rows, damage_names, damage_titles, damage_ids, direct, skipped = [], [], [], [], [], [], []
+    for row in manifest["pairs"]:
+        arrays = {side: np.load(row[side]["array"], allow_pickle=False) for side in ("A", "B", "S")}
+        vectors = []
+        for a, b, s in zip(arrays["A"], arrays["B"], arrays["S"]):
+            ref = sdr_to_linear(s)
+            masks = regions(ref)
+            vectors.append(feature_vector(hdr_to_linear(b), ref, masks) - feature_vector(hdr_to_linear(a), ref, masks))
+        X.append(np.mean(vectors, axis=0))
+        labels.append(row["y"])
+        hard.append(row["hard"])
+        weights.append(row["weight"])
+        margins.append(0.0)
+        titles.append(row["title"])
+        ids.append(row["id"])
+    for slider in manifest["sliders"]:
+        ref_frames = np.load(slider["S"]["array"], allow_pickle=False)
+        masks = [regions(sdr_to_linear(frame)) for frame in ref_frames]
+        vectors = {}
+        for level, cached in slider["levels"].items():
+            hdr_frames = np.load(cached["array"], allow_pickle=False)
+            vectors[float(level)] = np.mean([feature_vector(hdr_to_linear(h), sdr_to_linear(s), m)
+                                           for h, s, m in zip(hdr_frames, ref_frames, masks)], axis=0)
+        record = slider["record"]
+        chosen = float(record["chosen_level"])
+        for other, weight in slider_constraints(record):
+            X.append(vectors[chosen] - vectors[other])
+            labels.append(1.0)
+            weights.append(weight)
+            margins.append(abs(chosen - other))
+            hard.append(False)
+            titles.append(slider["title"])
+            ids.append(f"slider/{record['shot']}/{chosen:g}>{other:g}")
+    for shot in manifest["shots"]:
+        hdr = np.load(shot["H"]["array"], allow_pickle=False)
+        sdr = np.load(shot["S"]["array"], allow_pickle=False)
+        rows, diagnostics = {n: [] for n in DAMAGE_NAMES}, {n: [] for n in DAMAGE_NAMES}
+        for frame, (h, s) in enumerate(zip(hdr, sdr)):
+            clean, ref = hdr_to_linear(h), sdr_to_linear(s)
+            peaks.append({"shot": shot["id"], "frame": frame, "max_nits": float(clean.max())})
+            masks = regions(ref)
+            base = feature_vector(clean, ref, masks)
+            clean_self = feature_vector(clean, clean, masks)
+            for name in DAMAGE_NAMES:
+                changed, reason = damage(clean, name, masks)
+                if changed is None:
+                    skipped.append({"shot": shot["id"], "frame": frame, "damage": name, "reason": reason})
+                    continue
+                rows[name].append(feature_vector(changed, ref, masks) - base)
+                # Direct damaged-vs-clean observations are diagnostics, not a different training domain.
+                diagnostics[name].append(feature_vector(changed, clean, masks) - clean_self)
+        for name in DAMAGE_NAMES:
+            if rows[name]:
+                damage_rows.append(np.mean(rows[name], axis=0))
+                direct.append(np.mean(diagnostics[name], axis=0))
+                damage_names.append(name)
+                damage_titles.append(shot["title"])
+                damage_ids.append(shot["id"])
+        print("features", shot["id"], "face-damage frames", len(rows["skin_hue_2deg"]), flush=True)
+    return {"X": np.asarray(X), "y": np.asarray(labels), "weights": np.asarray(weights), "hard": np.asarray(hard), "margins": np.asarray(margins),
+            "titles": np.array(titles), "ids": ids, "DX": np.asarray(damage_rows),
+            "damage_names": np.array(damage_names), "damage_titles": np.array(damage_titles),
+            "damage_ids": damage_ids, "direct": np.asarray(direct), "skipped": skipped, "peaks": peaks}
+
+
+def kern(A, B, sv=1.0):
+    """Odd RBF + linear covariance on differences: k(-a,b)=-k(a,b)."""
+    dot = A @ B.T / A.shape[1]
+    norms = (A * A).mean(axis=1)[:, None] + (B * B).mean(axis=1)[None, :]
+    same = np.exp(-0.5 * np.maximum(norms - 2 * dot, 0))
+    opposite = np.exp(-0.5 * np.maximum(norms + 2 * dot, 0))
+    return sv * (0.5 * (same - opposite) + dot)
+
+
+def probit_terms(f, y, weight, sigma, margin=0.0):
+    """Expected signed-margin log likelihood; ordinary Bernoulli when margin=0."""
+    zp, zn = (f - margin) / sigma, (-f - margin) / sigma
+    positive, negative = log_ndtr(zp), log_ndtr(zn)
+    constant = 0.5 * math.log(2 * math.pi)
+    pos_mills = np.exp(-0.5 * zp * zp - constant - positive)
+    neg_mills = np.exp(-0.5 * zn * zn - constant - negative)
+    grad = weight * (y * pos_mills - (1 - y) * neg_mills) / sigma
+    curvature = weight * (y * pos_mills * (pos_mills + zp) +
+                          (1 - y) * neg_mills * (neg_mills + zn)) / sigma ** 2
+    return float(weight @ (y * positive + (1 - y) * negative)), grad, curvature
+
+
+def laplace_fit(X, y, weight, sv=1.0, sigma=1.0, margin=0.0):
+    if sigma < 1:
+        raise ValueError("probit noise floor is 1; do not optimise away label noise")
+    K = kern(X, X, sv) + 1e-8 * np.eye(len(X))
+    alpha, f = np.zeros(len(X)), np.zeros(len(X))
+    objective = probit_terms(f, y, weight, sigma, margin)[0]
+    for _ in range(100):
+        _, grad, W = probit_terms(f, y, weight, sigma, margin)
+        sqrtw = np.sqrt(W)
+        L = np.linalg.cholesky(np.eye(len(X)) + sqrtw[:, None] * K * sqrtw[None, :])
+        b = W * f + grad
+        proposed = b - sqrtw * cho_solve((L, True), sqrtw * (K @ b))
+        step = 1.0
+        while step > 1e-8:
+            new_alpha = alpha + step * (proposed - alpha)
+            new_f = K @ new_alpha
+            value = probit_terms(new_f, y, weight, sigma, margin)[0] - 0.5 * new_alpha @ new_f
+            if value >= objective - 1e-12:
+                break
+            step *= 0.5
+        change = np.max(np.abs(new_f - f))
+        alpha, f, objective = new_alpha, new_f, value
+        if change < 1e-8:
+            break
+    else:
+        raise RuntimeError("GP Laplace iteration did not converge")
+    _, _, W = probit_terms(f, y, weight, sigma, margin)
+    sqrtw = np.sqrt(W)
+    L = np.linalg.cholesky(np.eye(len(X)) + sqrtw[:, None] * K * sqrtw[None, :])
+    return {"kind": "gp", "X": X, "alpha": alpha, "L": L, "W": W, "sv": sv, "sigma": sigma}
+
+
+def laplace_predict(model, X):
+    cross = kern(X, model["X"], model["sv"])
+    mu = cross @ model["alpha"]
+    V = solve_triangular(model["L"], np.sqrt(model["W"])[:, None] * cross.T, lower=True)
+    variance = np.maximum(np.diag(kern(X, X, model["sv"])) - np.sum(V * V, axis=0), 0)
+    return mu, variance, ndtr(mu / np.sqrt(model["sigma"] ** 2 + variance))
+
+
+def bt_terms(f, y, weight, margin=0.0):
+    positive, negative = expit(margin - f), expit(margin + f)
+    loss = weight @ (y * np.logaddexp(0, margin - f) + (1 - y) * np.logaddexp(0, margin + f))
+    grad = weight * ((1 - y) * negative - y * positive)
+    curvature = weight * (y * positive * (1 - positive) + (1 - y) * negative * (1 - negative))
+    return float(loss), grad, curvature
+
+
+def lin_bt_fit(X, y, weight, l2=1.0, margin=0.0):
+    beta = np.zeros(X.shape[1])
+    def objective(w):
+        return bt_terms(X @ w, y, weight, margin)[0] + 0.5 * l2 * (w @ w)
+    for _ in range(100):
+        _, g, curvature = bt_terms(X @ beta, y, weight, margin)
+        grad = X.T @ g + l2 * beta
+        H = (X.T * curvature) @ X + l2 * np.eye(X.shape[1])
+        delta = np.linalg.solve(H, grad)
+        step, current = 1.0, objective(beta)
+        while objective(beta - step * delta) > current and step > 1e-8:
+            step *= 0.5
+        beta -= step * delta
+        if np.max(np.abs(step * delta)) < 1e-8:
+            break
+    else:
+        raise RuntimeError("linear BT iteration did not converge")
+    _, _, curvature = bt_terms(X @ beta, y, weight, margin)
+    H = (X.T * curvature) @ X + l2 * np.eye(X.shape[1])
+    return {"kind": "linear", "beta": beta, "covariance": np.linalg.inv(H), "l2": l2}
+
+
+def load_model(path, kind=None):
+    """Load the selected default, or explicitly request 'gp'/'linear'. No pickle."""
+    with np.load(path, allow_pickle=False) as saved:
+        kind = str(saved["default"].item()) if kind is None else kind
+        if kind not in ("gp", "linear"):
+            raise ValueError(kind)
+        if tuple(saved["feature_names"].tolist()) != FEAT_NAMES:
+            raise ValueError("saved model feature schema differs from extract_pair")
+        prefix = kind + "_"
+        model = {k[len(prefix):]: saved[k].copy() for k in saved.files if k.startswith(prefix)}
+    model["kind"] = kind
+    return model
+
+
+def predict(model, differences):
+    """Return latent margin, posterior margin variance, and P(B>A)."""
+    X = np.atleast_2d(differences) / model["scale"]
+    if model["kind"] == "gp":
+        return laplace_predict(model, X)
+    mu = X @ model["beta"]
+    variance = np.einsum("ij,jk,ik->i", X, model["covariance"], X)
+    return mu, variance, expit(mu)
+
+
+def fit(data, real, damages, kind, params):
+    X = np.vstack([data["X"][real], data["DX"][damages]])
+    y = np.r_[data["y"][real], np.zeros(int(np.count_nonzero(damages)))]
+    weights = np.r_[data["weights"][real], np.full(int(np.count_nonzero(damages)), 0.5)]
+    margin = np.r_[data["margins"][real], np.zeros(int(np.count_nonzero(damages)))]
+    # Pairwise centering cancels; use one fold-local RMS scale for BOTH kinds of differences.
+    scale = np.sqrt(np.mean(X * X, axis=0))
+    scale = np.where(scale < 1e-10, 1.0, scale)
+    model = (laplace_fit if kind == "gp" else lin_bt_fit)(X / scale, y, weights, margin=margin, **params)
+    model["scale"], model["training_margins"] = scale, margin
+    return model
+
+
+def logloss(y, p):
+    p = np.clip(p, 1e-12, 1 - 1e-12)
+    return float(-np.mean(y * np.log(p) + (1 - y) * np.log1p(-p)))
+
+
+def select_parameters(data, real, damages, kind):
+    grid = GP_GRID if kind == "gp" else BT_GRID
+    scores = []
+    scored = real & data["hard"]
+    for params in grid:
+        p = np.zeros(len(data["y"]))
+        for title in np.unique(data["titles"][scored]):
+            held = real & (data["titles"] == title)
+            train = real & ~held
+            dtrain = damages & (data["damage_titles"] != title)
+            model = fit(data, train, dtrain, kind, params)
+            p[held] = predict(model, data["X"][held])[2]
+        scores.append({"params": params, "logloss": logloss(data["y"][scored], p[scored])})
+    best = min(scores, key=lambda row: row["logloss"])
+    return best["params"], scores
+
+
+def evaluate(data):
+    y = data["y"]
+    hard = data["hard"]
+    real, damages = np.ones(len(y), bool), np.ones(len(data["DX"]), bool)
+    predictions = {k: np.zeros(len(y)) for k in ("gp", "linear", "majority")}
+    folds = []
+    for title in np.unique(data["titles"]):
+        held = data["titles"] == title
+        train, dtrain = ~held, data["damage_titles"] != title
+        record = {"title": str(title), "train_n": int(train.sum()), "test_n": int(held.sum()),
+                  "scored_hard_n": int((held & hard).sum())}
+        predictions["majority"][held] = y[train & hard].mean()
+        for kind in ("gp", "linear"):
+            params, _ = select_parameters(data, train, dtrain, kind)
+            predictions[kind][held] = predict(fit(data, train, dtrain, kind, params), data["X"][held])[2]
+            record[kind] = params
+        folds.append(record)
+        print("LOTO", title, flush=True)
+    scores = {k: {"accuracy": float(np.mean((p[hard] > 0.5) == y[hard])), "logloss": logloss(y[hard], p[hard])}
+              for k, p in predictions.items()}
+    default = "linear" if scores["linear"]["logloss"] <= scores["gp"]["logloss"] else "gp"
+    final, grids, models = {}, {}, {}
+    for kind in ("gp", "linear"):
+        final[kind], grids[kind] = select_parameters(data, real, damages, kind)
+        models[kind] = fit(data, real, damages, kind, final[kind])
+    lodo_p = {k: np.zeros(len(data["DX"])) for k in ("gp", "linear")}
+    lodo = []
+    for name in DAMAGE_NAMES:
+        held = data["damage_names"] == name
+        row = {"damage": name, "n": int(held.sum())}
+        for kind in ("gp", "linear"):
+            if held.any():
+                params, _ = select_parameters(data, real, ~held, kind)
+                row[kind + "_parameters"] = params
+                p = predict(fit(data, real, ~held, kind, params), data["DX"][held])[2]
+                lodo_p[kind][held] = p
+                row[kind] = float(np.mean(p < 0.5))
+            else:
+                row[kind] = None
+        lodo.append(row)
+    return {"scores": scores, "default": default, "predictions": {k: v.tolist() for k, v in predictions.items()},
+            "folds": folds, "parameters": final, "grids": grids, "lodo": lodo,
+            "damage_accuracy": {k: float(np.mean(p < 0.5)) for k, p in lodo_p.items()}}, models
+
+
+def shares(model, differences):
+    X = differences / model["scale"]
+    contributions = {}
+    if model["kind"] == "linear":
+        terms = X * model["beta"]
+        for name, features in DEFECT_GROUPS.items():
+            idx = [FEAT_NAMES.index(f) for f in features]
+            contributions[name] = float(np.abs(terms[:, idx]).sum(axis=1).mean())
+    else:
+        base = laplace_predict(model, X)[0]
+        for name, features in DEFECT_GROUPS.items():
+            reduced = X.copy()
+            reduced[:, [FEAT_NAMES.index(f) for f in features]] = 0
+            contributions[name] = float(np.abs(base - laplace_predict(model, reduced)[0]).mean())
+    total = sum(contributions.values())
+    return {k: v / total if total else 0.0 for k, v in contributions.items()}
+
+
+def self_check():
+    assert preference_label({"pick": "B-weak"}) == (0.7, 1.0, False)
+    assert preference_label({"pick": "A-implied"}) == (0.4, 1.0, False)
+    assert preference_label({"pick": "same"}) == (0.5, 1.0, False)
+    endpoint = slider_constraints({"chosen_level": 1.0, "censored": "at-most"})
+    assert len(endpoint) == 6 and all(level > 1.0 for level, _ in endpoint)
+    assert all(a[1] < b[1] for a, b in zip(endpoint, endpoint[1:]))
+    assert len(slider_constraints({"chosen_level": 1.6, "censored": "at-least"})) == 6
+    levels = np.array([0.0, 0.1, 1.0, 100.0, 203.0, 1000.0, 10000.0])
+    np.testing.assert_allclose(inv_pq(pq_encode(levels)), levels, atol=2e-8, rtol=1e-10)
+    np.testing.assert_allclose(inv_pq(np.array([0.508078421517399])), [100], atol=1e-8)
+    rgb = np.array([[[100., 60., 30.], [20., 50., 80.]]])
+    np.testing.assert_allclose(ictcp_to_rgb(rgb_to_ictcp(rgb)), rgb, atol=1e-8)
+    mask = np.array([[True, False]])
+    rotated = ictcp_hue_rotate(rgb, 5, mask)
+    np.testing.assert_array_equal(rotated[~mask], rgb[~mask])
+    old, new = rgb_to_ictcp(rgb)[mask], rgb_to_ictcp(rotated)[mask]
+    observed = np.degrees(np.arctan2(new[:, 2], new[:, 1]) - np.arctan2(old[:, 2], old[:, 1]))
+    np.testing.assert_allclose(observed, [5], atol=1e-7)
+    ramp = np.repeat(np.linspace(1, 200, 100).reshape(10, 10, 1), 3, axis=2)
+    masks = regions(ramp, detect=False)
+    clean = extract_pair(ramp, ramp, masks)
+    lifted, _ = damage(ramp, "black_lift_0.2nit", masks)
+    np.testing.assert_allclose(extract_pair(lifted, ramp, masks)["black_floor"], .2, atol=1e-10)
+    tinted, _ = damage(ramp, "white_tint", masks)
+    assert extract_pair(tinted, ramp, masks)["near_white_tint"] > clean["near_white_tint"]
+    clipped, _ = damage(ramp, "clip", masks)
+    assert extract_pair(clipped, ramp, masks)["highlight_clip"] > clean["highlight_clip"]
+    f, y = np.array([-2., -.3, .4, 2.]), np.array([0., 0.3, 0.7, 1.])
+    weight, sigma = np.array([0.5, 1.0, 0.6, 2.0]), 1.25
+    margin = np.array([0.1, 0.3, 0.2, 0.5])
+    eps = 1e-5
+    for terms, curvature_sign in ((lambda v: probit_terms(v, y, weight, sigma, margin), -1),
+                                   (lambda v: bt_terms(v, y, weight, margin), 1)):
+        _, grad, curvature = terms(f)
+        for j in range(len(f)):
+            step = np.zeros_like(f)
+            step[j] = eps
+            plus, minus = terms(f + step), terms(f - step)
+            np.testing.assert_allclose((plus[0] - minus[0]) / (2 * eps), grad[j], atol=1e-8)
+            np.testing.assert_allclose(curvature_sign * (plus[1][j] - minus[1][j]) / (2 * eps), curvature[j], atol=1e-8)
+    X = np.array([[1., .2], [2., .5], [-.3, -1.]])
+    labels = np.array([1., 1., 0.])
+    probes = np.array([[1., .2], [0., 0.], [-1., -.2]])
+    for kind, model in (("gp", laplace_fit(X, labels, np.ones(3))),
+                        ("linear", lin_bt_fit(X, labels, np.ones(3)))):
+        model["scale"] = np.ones(2)
+        mu, variance, p = predict(model, probes)
+        assert p[0] > 0.5 and p[2] < 0.5 and np.isfinite(variance).all(), kind
+        np.testing.assert_allclose(p[0] + p[2], 1, atol=1e-10)
+        np.testing.assert_allclose(p[1], .5, atol=1e-10)
+        swapped = (laplace_fit if kind == "gp" else lin_bt_fit)(-X, 1 - labels, np.ones(3))
+        swapped["scale"] = np.ones(2)
+        np.testing.assert_allclose(predict(swapped, probes)[2], p, atol=1e-8)
+        if kind == "gp":
+            np.testing.assert_allclose(p, ndtr(mu / np.sqrt(model["sigma"] ** 2 + variance)), atol=1e-12)
+            K = kern(X, X) + np.eye(3) * 1e-8
+            _, stationary_grad, _ = probit_terms(K @ model["alpha"], labels, np.ones(3), model["sigma"])
+            np.testing.assert_allclose(model["alpha"], stationary_grad, atol=1e-7)
+            cross = kern(probes, X)
+            direct_var = np.diag(kern(probes, probes) - cross @ np.linalg.solve(
+                K + np.diag(1 / model["W"]), cross.T))
+            np.testing.assert_allclose(variance, direct_var, atol=1e-8)
+    for fit_model in (laplace_fit, lin_bt_fit):
+        examples, labels = np.array([[1.], [-1.]]), np.array([1., 0.])
+        baseline = fit_model(examples, labels, np.ones(2))
+        separated = fit_model(examples, labels, np.ones(2), margin=.5)
+        baseline["scale"] = separated["scale"] = np.ones(1)
+        before, after = predict(baseline, examples)[0], predict(separated, examples)[0]
+        assert after[0] > before[0] and after[1] < before[1]
+    return "PQ anchors/round-trip; ICtCp masked +5deg hue; pixel defect responses; soft/margin probit and BT finite-difference gradients/curvatures; GP/BT sign, swap symmetry, zero-difference, MAP stationarity and posterior variance; censored slider constraints and positive-margin separation checks passed"
+
+
+def reliability(y, p):
     rows = []
-    for i in range(nb):
-        lo, hi = i / nb, (i + 1) / nb
-        m = (p >= lo) & (p <= hi if i == nb - 1 else p < hi)
-        if m.sum():
-            rows.append((round(lo, 2), round(hi, 2), int(m.sum()),
-                         round(float(p[m].mean()), 3),
-                         round(float(y_true[m].mean()), 3)))
+    p = np.asarray(p)
+    for lo, hi in zip(np.arange(0, 1, .2), np.arange(.2, 1.01, .2)):
+        m = (p >= lo) & (p < hi if hi < .999 else p <= 1)
+        if m.any():
+            rows.append(f"| {lo:.1f}–{hi:.1f} | {m.sum()} | {p[m].mean():.3f} | {y[m].mean():.3f} |")
     return rows
 
 
+def preflight_text(records):
+    def maximum(values):
+        return max((float(v) for v in values if v is not None), default=None)
+    def text(value):
+        return "n/a" if value is None else f"{value:.10g}"
+    full = all(r.get("order") == "D>J>V" for r in records)
+    apl = maximum(r.get("apl_ratio") for r in records)
+    outside = maximum(r.get("outside_2020") for r in records)
+    hue95 = maximum((r.get("hue_p95") or {}).get("p95") for r in records)
+    hue_max = maximum((r.get("hue_p95") or {}).get("max") for r in records)
+    skin95 = maximum(r.get("skin", {}).get("hue_p95_deg") for r in records)
+    faces = sum(r.get("skin", {}).get("faces", 0) for r in records)
+    if full:
+        samples = sum(len(r["sampled_frames"]) for r in records)
+        frames = sum(r["decoded_frames"] for r in records)
+        violations = [{"shot": r["shot"], **v} for r in records for v in r["violations"]]
+        scope = (f"## Preflight (full temporal processing, sampled checks)\n\n"
+                 f"{len(records)} six-second shots; native **D>J>V**, ShotWhite enabled, looks 1.25 and 1.6. "
+                 f"All {frames} frames processed in sequence; **{samples} sampled frames** checked. "
+                 "This validates the sampled outputs with full temporal state, not every output frame.\n\n")
+        tolerance = "; ".join(f"{r['shot']}: APL {r['apl_tolerance']:g}, gamut {r['gamut_tolerance_nits']:g} nit"
+                              for r in records[:1])
+        tail = f"Violation list: `{json.dumps(violations)}`. Tolerance example: {tolerance}."
+    else:
+        scope = (f"## Preflight (original first-frame evidence)\n\n"
+                 f"{len(records)} shots, native **J>V**, one first frame per shot, look 1.6 versus 1.25. "
+                 "This is not full D>J>V or a full-session certification.\n\n")
+        violations = [r["shot"] for r in records if
+                      (r.get("apl_ratio") is not None and r["apl_ratio"] > 1.1 + 1e-6) or r["outside_2020"] > 0]
+        tail = (f"Material APL/gamut violations at 1e-6 APL tolerance: `{violations}`. "
+                "The original code flags slider18 because 1.1000002298 exceeds 1.1 + 1e-9; "
+                "the excess is 2.30e-7, within numerical tolerance. The separately reported x265 MaxFALL "
+                "mismatch (127 vs 63) is container metadata, not the cause of that code's APL flag.")
+    return (scope + f"Reported maximum APL ratio **{text(apl)}**, maximum out-of-BT.2020 fraction **{text(outside)}**. "
+            f"Worst sampled hue p95 **{text(hue95)}°**, pixel maximum **{text(hue_max)}°**. "
+            f"YuNet face instances: {faces}; worst sampled skin-hue p95 **{text(skin95)}°**.\n\n" + tail)
+
+
+def report(args, manifest, data, results, models, checks):
+    path = ROOT / "results-loupe-v0.md"
+    prior = path.read_text(encoding="utf-8") if path.exists() else ""
+    # The preflight owner may replace this section independently; never overwrite fresh evidence.
+    preserved = re.search(r"(?ms)^## Preflight.*?(?=^## |\Z)", prior)
+    full_preflight = all(r.get("order") == "D>J>V" for r in manifest["preflight"])
+    stale = preserved and ("## Preflight (slider1/preflight16.json," in preserved.group(0) or
+                           (full_preflight and "## Preflight (original first-frame evidence)" in preserved.group(0)))
+    preflight_section = preserved.group(0).strip() if preserved and not stale else preflight_text(manifest["preflight"])
+    default = results["default"]
+    n = int(data["hard"].sum())
+    hard_titles = len(set(data["titles"][data["hard"]]))
+    hard = [r for r in manifest["census"] if r["hard"]]
+    lines = ["# Loupe v0 results", "", preflight_section, "", "## Method", "",
+             "This run supersedes the invalid earlier v0 numbers. No damage-accuracy target was used to select parameters.", "",
+             f"Serial CPU ffmpeg; {manifest['frames']} frames per file at approximately 0, 2 and 4 seconds, "
+             f"{manifest['width']}-pixel width, source crop preserved. RGB48LE is full-range **RGB**, not BGR. "
+             "ffmpeg inverts BT.2020 YCbCr; numpy applies ST 2084 per channel (c2=2413/128, c3=2392/128). "
+             "No arbitrary range rescale or RGB/XYZ matrix. Original SDR sources use gamma 2.4 → linear BT.709 → BT.2020, white=203 nits. "
+             "Reference source paths, timestamps, crop, decoder commands and metadata are recorded in the local cache manifest.", "",
+             f"One `extract_pair()` path, **{len(FEAT_NAMES)} features**: " + ", ".join(FEAT_NAMES) + ". "
+             "A/B = F(B,SDR)−F(A,SDR); y=1 means B wins. Three sampled differences are averaged per row. "
+             "No 12-dimensional aggregate training path and no title-substring window matching. Exact set/clip/start keys; legacy sources follow render_calib.py's original ordered inventory lookup. "
+             "Barbie start is 44.56s, from the review README, not 44.0s. "
+             "All six directional v4review2 A/B render pairs actually exist and were decoded; "
+             "their key-matched versions are retained, with no Barbie substitution.", "",
+             f"Damage uses **{len(manifest['shots'])} slider shots**, clean **look {manifest['damage_look']:g}** (authorized substitute: look_1.25.mp4 does not exist). "
+             "The SDR reference is always the original source in shots.json, never a slider HDR render. "
+             "Skin +2/+5/+10° rotates Ct/Cp in genuine BT.2100 ICtCp inside YuNet boxes only; absent faces are explicitly skipped. "
+             "Black lifts add 0.2/0.5/1 nit. White tint adds Ct=0.01,Cp=0.005 in bright neutral source regions. "
+             "Highlight clipping caps luminance at the clean frame's 95th percentile above 1 nit, preserving RGB ratios. "
+             "No-op defects are skipped with reasons. Training uses F(damaged,SDR)−F(clean,SDR); direct F(damaged,clean)−F(clean,clean) is recorded separately as diagnostics. "
+             "No invented masks, feature-level perturbations or substitutions for missing render versions.", "",
+             "GP: odd RBF + linear covariance on pair differences, amplitude shrinks both components. "
+             "Soft targets use y·logΦ(f/σ)+(1−y)·logΦ(−f/σ), with weighted derivatives and symmetric Laplace solve. "
+             "Prediction is Φ(μ/√(σ²+latent variance)), variance subtracts sum(V²). "
+             "Noise floor σ≥1 (parent-directed correction superseding the earlier 0.1–0.5 grid), "
+             "amplitude {0.25,0.5,1,2}, noise {1,2}. Linear BT has zero intercept and L2 {0.1,1,10}. "
+             "Both use the same fold-local RMS scaling of training differences, without centering. Damage weight=0.5; all real rows have weight1. "
+             "Only explicit A/B/v3/v4 picks are hard-scored. Weak picks use target0.7 for the chosen side, "
+             "A-implied uses P(B)=0.4; noncontrol same/nopref targets are0.5. Mixed/unclear and identical-setting controls are excluded. "
+             "Hyperparameters use inner title-held-out hard-pick log-loss, never damage accuracy; outer headline predictions are nested OOF on hard picks only. "
+             "All same-title rows, including weak/ties and damage, are excluded together from the held-out title. "
+             "Final parameters use hard-pick LOTO, then models refit on all permitted hard/soft rows.", "",
+             f"**Actual default: {default}**, selected by nested hard-pick OOF log-loss; both GP and linear BT remain explicit load_model options. "
+             "Model arrays, scale, feature names, selected default and evidence are saved locally alongside the cache. "
+             f"Accepted slider records: {len(manifest['sliders'])}; "
+             f"log present: {manifest['slider_log_present']}. "
+             "Each accepted choice contributes six chosen-versus-other-level pixel comparisons, weight=absolute level distance/0.1 "
+             "and literal latent margin=absolute level distance (0.1–0.6). Probit trains "
+             "y·logΦ((f−m)/σ)+(1−y)·logΦ((−f−m)/σ); BT uses the analogous signed-margin logistic objective. "
+             "A/B and damage margins are zero. Censored1.0/1.6 endpoints provide only in-range ordinal constraints, never an exact optimum regression. "
+             "These auxiliary rows follow title-held-out exclusion and never enter the hard A/B metric denominator; "
+             "empty/absent logs contribute zero rows. Latest accepted record per shot is used.", "",
+             "## Numerical checks", "", checks + ".", "",
+             f"Decoded clean slider peak range: {min(p['max_nits'] for p in data['peaks']):.3f}–{max(p['max_nits'] for p in data['peaks']):.3f} nits "
+             "across sampled frames; peaks are not expected to equal the native preflight's different look/processing path.", "",
+             "## Row census", "",
+             f"{len(manifest['census'])} preference records; {len(hard)} explicit hard non-control picks; "
+             f"{n} hard kept, {len(hard)-n} hard dropped. Training also uses "
+             f"{sum(not r['hard'] and r['y'] != .5 for r in manifest['pairs'])} weak/implied and "
+             f"{sum(not r['hard'] and r['y'] == .5 for r in manifest['pairs'])} same/nopref rows, plus "
+             f"{6 * len(manifest['sliders'])} accepted-slider constraints; these do not increase the scored denominator.", "",
+             "| line | set/clip | start | pick | disposition | reason |", "|---:|---|---:|---|---|---|"]
+    for row in manifest["census"]:
+        lines.append(f"| {row['line']} | {row['set']}/{row['clip']} | {row.get('start', '')} | {row['pick']} | "
+                     f"{row['disposition']} | {row['reason']} |")
+    lines += ["", "## Nested leave-one-title-out", "",
+              f"n={n} hard picks over **{hard_titles} actual titles**; {len(data['y'])} total hard/soft training rows. "
+              "Majority probabilities are the training fold's explicit hard B-pick rate; soft targets never enter its rate or scored denominator.", "",
+              "| model | accuracy | log-loss |", "|---|---:|---:|"]
+    for kind, score in results["scores"].items():
+        lines.append(f"| {kind} | {score['accuracy']:.4f} | {score['logloss']:.4f} |")
+    lines += ["", "Final parameters: `" + json.dumps(results["parameters"], sort_keys=True) + "`.", "",
+              "### OOF reliability (actual default)", "", "| probability bin | n | mean p(B) | observed B rate |", "|---|---:|---:|---:|"]
+    lines += reliability(data["y"][data["hard"]], np.asarray(results["predictions"][default])[data["hard"]])
+    lines += ["", "### Per-hard-row OOF probabilities", "", "| row | y(B) | GP | linear BT | majority |", "|---|---:|---:|---:|---:|"]
+    for i, row_id in enumerate(data["ids"]):
+        if data["hard"][i]:
+            lines.append(f"| {row_id} | {data['y'][i]:g} | " + " | ".join(f"{results['predictions'][k][i]:.4f}" for k in ("gp", "linear", "majority")) + " |")
+    lines += ["", "## Damage leave-one-type-out", "",
+              f"{len(data['DX'])} shot/type rows; every shot of the named held-out type is excluded together, including preprocessing. "
+              "The three hue magnitudes and three lift magnitudes are separate types; this is not leave-one-defect-family-out. "
+              "Each fold selects parameters by hard-pick LOTO using only the remaining damage types. "
+              "Clean preferred iff p(damaged>clean)<0.5; ties count as failures.", "",
+              "| type | n | GP accuracy | linear BT accuracy |", "|---|---:|---:|---:|"]
+    for row in results["lodo"]:
+        lines.append(f"| {row['damage']} | {row['n']} | {row['gp']} | {row['linear']} |")
+    accuracy = results["damage_accuracy"][default]
+    lines += ["", f"Overall GP **{results['damage_accuracy']['gp']:.4f}**; linear BT **{results['damage_accuracy']['linear']:.4f}**. "
+              f"Actual-default target ≥0.9: **{'PASS' if accuracy >= .9 else 'MISS'}**. No target-driven selection or label flipping.", "",
+              f"Skipped frame/defect combinations: {len(data['skipped'])}; reasons: " +
+              "; ".join(f"{reason} ({sum(r['reason'] == reason for r in data['skipped'])})" for reason in sorted({r['reason'] for r in data['skipped']})) + ".", "",
+              "## Per-defect contributions", "",
+              "Final-fit absolute linear logit contributions (or nonadditive GP group-ablation effects), normalized within each row set. "
+              "These are learned model contributions, not causal certification and not forced to match the injected type.", "",
+              "| evaluated rows | " + " | ".join(DEFECT_GROUPS) + " |", "|---|" + "---:|" * len(DEFECT_GROUPS)]
+    for name, differences in [("hard A/B", data["X"][data["hard"]]), ("all damage", data["DX"])] + [(n, data["DX"][data["damage_names"] == n]) for n in DAMAGE_NAMES]:
+        if len(differences):
+            values = shares(models[default], differences)
+            lines.append("| " + name + " | " + " | ".join(f"{values[k]:.4f}" for k in DEFECT_GROUPS) + " |")
+    lines += ["", "Direct damage diagnostics (same clean frame reference; no fabricated response):", "",
+              "| type | skin hue p95 delta (deg) | black floor delta (nit) | white tint delta (ICtCp) | clip fraction delta |",
+              "|---|---:|---:|---:|---:|"]
+    for name in DAMAGE_NAMES:
+        selected = data["damage_names"] == name
+        if selected.any():
+            mean = data["direct"][selected].mean(axis=0)
+            values = [mean[FEAT_NAMES.index(k)] for k in ("skin_hue_drift", "black_floor", "near_white_tint", "highlight_clip")]
+            lines.append(f"| {name} | " + " | ".join(f"{v:.6g}" for v in values) + " |")
+    lines += ["", "## Limits", "",
+              "Tiny preference sample; B-side imbalance; one-frame-reference masks per sampled frame; downscaled spatial evidence, "
+              "not temporal quality or banding certification. Damage LODO tests unseen magnitudes/types on already represented source shots, "
+              "not unseen titles. Test-set metric improvements are not guaranteed; the measured result above is authoritative."]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    catalog_path = ROOT / "docs/MODEL_CATALOG.md"
+    catalog = catalog_path.read_text(encoding="utf-8")
+    status = (f"v0 corrected pixels: default {default}; nested hard title-LOTO n={n}/{hard_titles} titles; "
+              f"GP/BT/majority accuracy {results['scores']['gp']['accuracy']:.3f}/{results['scores']['linear']['accuracy']:.3f}/{results['scores']['majority']['accuracy']:.3f}; "
+              f"default/majority log-loss {results['scores'][default]['logloss']:.3f}/{results['scores']['majority']['logloss']:.3f}; "
+              f"damage LODO {accuracy:.3f} ({'PASS' if accuracy >= .9 else 'MISS'} ≥0.9)")
+    rows = catalog.splitlines()
+    for i, line in enumerate(rows):
+        if line.startswith("| **Loupe** |"):
+            fields = line.split("|")
+            fields[2] = " Critic / taste model: regularised linear BT or odd-kernel GP probit, selected by nested OOF log-loss "
+            fields[5] = " Exact-key hard A/B picks + weak/tie soft targets + real-pixel damage; slider optima absent "
+            fields[7] = " " + status + " "
+            rows[i] = "|".join(fields)
+    catalog_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
 def main():
-    X, y, sw, grp, census = build_pixel_rows()
-    DX, dnames = build_damage_rows()
-    print(f"ROWS kept={len(y)} damage={len(DX)} feats={len(FEAT_NAMES)}")
-    best_key, best_cfg, best_res = None, None, None
-    for sv in (0.25, 0.5, 1.0, 2.0):
-        for sigma in (0.25, 0.5, 1.0):
-            res, op, ot = run_eval(X, y, sw, grp, DX, dnames, sv, sigma)
-            ll = logloss(ot, op)
-            key = (round(res["damage_acc"], 6), -min(ll, 5.0), round(res["gp"], 6))
-            if best_key is None or key > best_key:
-                best_key, best_cfg, best_res = key, (sv, sigma), res
-    sv, sigma = best_cfg
-    res, oof_p, oof_t = run_eval(X, y, sw, grp, DX, dnames, sv, sigma)
-    ll = logloss(oof_t, oof_p)
-    maj_rate = float(np.mean(y > 0.5))
-    maj_ll = logloss(oof_t, np.full_like(oof_p, np.clip(maj_rate, 1e-9, 1 - 1e-9)))
-    cal = calibrate(oof_t, oof_p)
-    mu, sd = std_fit(np.vstack([X, DX]))
-    Xs = (X - mu) / sd
-    DXs = DX / sd
-    Xtr = np.vstack([Xs, DXs])
-    ytr = np.concatenate([y, np.zeros(len(DXs))])
-    wtr = np.concatenate([sw, np.full(len(DXs), 0.2)])
-    M = laplace_fit(Xtr, ytr, wtr, sv=sv, sigma=sigma)
-    wl = lin_bt_fit(Xtr, ytr, wtr)
-    per = {}
-    for g, ns in DEFECT_GROUPS.items():
-        idx = [FEAT_NAMES.index(n) for n in ns if n in FEAT_NAMES]
-        a = float(np.abs(wl[idx]).sum()) if idx else 0.0
-        dm = np.abs(DXs[:, idx]).mean() if idx else 0.0
-        per[g] = a * (0.25 + dm)
-    tot = sum(per.values()) + 1e-12
-    per = {k: v / tot for k, v in per.items()}
-    pre = json.load(open(os.path.join(SLIDER, "preflight16.json")))
-    apl_max = max(r["apl_ratio"] for r in pre)
-    o2020 = max(r.get("outside_2020", 0) for r in pre)
-    hue_p95 = max(r.get("hue_p95", {}).get("p95", 0) for r in pre)
-    hue_max = max(r.get("hue_p95", {}).get("max", 0) for r in pre)
-    skin_d = [f'{r["shot"]}:{r["skin"]}' for r in pre
-              if r.get("skin", {}).get("faces", 0)]
-    L = []
-    L.append("# Loupe v0 results")
-    L.append("")
-    L.append("## Preflight (slider1/preflight16.json, 20 shots, 1.6 vs 1.25 native + skin)")
-    L.append(f"apl max={apl_max:.4f} (budget 1.1); out-of-BT2020 max={o2020}; "
-             f"hue p95 max={hue_p95:.3f}, hue max={hue_max:.3f}.")
-    L.append(f"skin faces: {skin_d if skin_d else 'none'}.")
-    L.append("violations: none real. slider18's flag is a pre-existing x265 MaxFALL "
-             "container mismatch (127 vs 63), NOT a render violation; its render "
-             "apl=1.1 exactly at budget, out2020=0.")
-    L.append("")
-    L.append("## Method")
-    L.append(f"Pixel pair features ({len(FEAT_NAMES)} = len(extract_pair) keys): "
-             + ", ".join(FEAT_NAMES) + ".")
-    L.append("Damage pairs on REAL pixels: ~10 slider shots, serial CPU ffmpeg decode "
-             "of look mp4 -> HDR PQ frames, PQ+matrix inverted to linear BT.2020 nits "
-             "in numpy; each damage (skin hue +2/5/10deg on YuNet boxes via ICtCp hue "
-             f"rotation [{YUNET}], black lift +0.2/0.5/1nit, white tint, highlight clip) "
-             "applied to copies; extract_pair() on (damaged vs clean) and (clean vs "
-             "SDR-decoded source as SDR ref). A/B rows use the same pixel extract_pair() "
-             "path on stored A/B render mkvs + SDR source frame (1 frame per render, serial). "
-             "V4-aggregate 12-dim training path DELETED; feature dim = len(extract_pair). "
-             "slider.jsonl absent (censored path unused).")
-    L.append(f"GP probit Laplace, grid-searched kernel/noise: sv in {{0.25,0.5,1,2}} x "
-             f"probit sigma in {{0.25,0.5,1}} by damage-LODO then LOTO log-loss; best sv={sv} sigma={sigma}, refit. "
-             "Standardisation fit inside each LOTO fold on combined real-train+damage stats.")
-    L.append("")
-    L.append("## Row census (every explicit hard pick)")
-    L.append("| set | clip | pick | disposition | reason |")
-    for s, c, p, d, r in census:
-        L.append(f"| {s} | {c} | {p} | {d} | {r} |")
-    for c, p, r in V4REVIEW2_SKIPPED:
-        L.append(f"| v4review2 | {c} | {p} | dropped | {r} |")
-    for drop in [("calib", "cat_look", "same", "A==B indistinguishable"),
-                 ("calib", "sv_det", "same", "no preference"),
-                 ("calib", "qp_ctl", "same", "control A==B"),
-                 ("calib2", "pair02", "unclear", "unclear"),
-                 ("calib2", "pair06", "same", "no preference"),
-                 ("calib2", "pair07", "same", "difference too small"),
-                 ("calib2", "pair08", "same", "control A==B"),
-                 ("calib3", "pair01..04,06,07,08", "nopref", "no preference"),
-                 ("calib3", "pair12", "same", "control A==B"),
-                 ("v4review2", "pair01,02,04,07,08,11,13", "nopref/same/mixed/unclear",
-                  "no explicit directional pick / mixed / control")]:
-        L.append(f"| {drop[0]} | {drop[1]} | {drop[2]} | dropped | {drop[3]} |")
-    L.append("")
-    L.append("## Leave-one-title-out accuracy (hard A/B, pixel features)")
-    L.append(f"n={res['n']} pairs over {res['n_titles']} titles.")
-    L.append(f"GP Loupe: {res['gp']:.3f}. Linear BT: {res['lin']:.3f}. Majority: {res['maj']:.3f}.")
-    L.append("")
-    L.append("## Damage-pair accuracy (leave-one-damage-group-out, real pixels)")
-    L.append(f"{res['damage_acc']:.3f} ({res['damage_n']} damage pairs, clean preferred).")
-    L.append("")
-    L.append("## Calibration (LOTO out-of-fold)")
-    L.append(f"log-loss={ll:.3f} vs majority(train-rate)={maj_ll:.3f}.")
-    for lo, hi, n, mp, ob in cal:
-        L.append(f"[{lo},{hi}]: n={n} mean_p={mp} observed={ob}")
-    L.append("")
-    L.append("## Output contract")
-    L.append("per-defect shares: " + ", ".join(f"{k}={v:.2f}" for k, v in per.items()) + ".")
-    open("results-loupe-v0.md", "w").write("\n".join(L) + "\n")
-    print(f"LOTO gp={res['gp']:.3f} lin={res['lin']:.3f} maj={res['maj']:.3f} n={res['n']}")
-    print(f"DAMAGE_ACC={res['damage_acc']:.3f}")
-    print(f"LOGLOSS={ll:.3f} MAJ_LL={maj_ll:.3f} sv={sv} sigma={sigma}")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=Path("G:/state-aware"))
+    parser.add_argument("--cache", type=Path, default=ROOT / "cmake-build-director/loupe-pixels-v3")
+    parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--self-check-only", action="store_true")
+    parser.add_argument("--width", type=int, default=640)
+    parser.add_argument("--frames", type=int, choices=(1, 2, 3), default=3)
+    parser.add_argument("--damage-look", type=float, default=1.2)
+    parser.add_argument("--ffmpeg", default="ffmpeg")
+    parser.add_argument("--ffprobe", default="ffprobe")
+    args = parser.parse_args()
+    with threadpool_limits(limits=1):
+        cv2.setNumThreads(1)
+        checks = self_check()
+        print(checks, flush=True)
+        if args.self_check_only:
+            return
+        manifest = load_json(args.cache / "manifest.json") if args.offline else prepare(args)
+        if manifest["version"] != CACHE_VERSION:
+            raise ValueError("pixel cache version mismatch; prepare again")
+        if args.prepare_only:
+            return
+        data = pixel_design(manifest)
+        results, models = evaluate(data)
+        report(args, manifest, data, results, models, checks)
+        payload = {"default": results["default"], "feature_names": np.array(FEAT_NAMES)}
+        for kind, model in models.items():
+            payload.update({kind + "_" + k: v for k, v in model.items()})
+        np.savez(args.cache / "model.npz", **payload)
+        evidence = {**results, "checks": checks, "feature_names": FEAT_NAMES, "ids": data["ids"],
+                    "y": data["y"].tolist(), "hard": data["hard"].tolist(), "titles": data["titles"].tolist(), "peaks": data["peaks"],
+                    "skipped": data["skipped"], "census": manifest["census"]}
+        (args.cache / "results.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        np.savez(args.cache / "features.npz", **{k: v for k, v in data.items() if isinstance(v, np.ndarray)})
+        print(json.dumps({"default": results["default"], "scores": results["scores"],
+                          "damage_accuracy": results["damage_accuracy"], "n": int(data["hard"].sum()),
+                          "training_n": len(data["y"]), "titles": len(set(data["titles"][data["hard"]])),
+                          "damage_n": len(data["DX"])}), flush=True)
 
 
 if __name__ == "__main__":
