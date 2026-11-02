@@ -219,3 +219,30 @@ reward. Remaining path to 24 ms, in order: premap solve 0.7,
 scene_white passes ~0.9 (post-shard), cutdetect 0.6, then the
 linearize/NVDEC serial stalls (shared path, 6–9 ms gaps — the next
 project, benefits F too).
+
+## Contention-free exact histograms (this round, `1c166c6`)
+
+Both histogram passes rewritten: same 1024×8-band sharding, each shard owned by
+exactly one GPU thread walking its 8192 tile slots serially
+(`split(s,so,si,128).gpu_blocks.gpu_threads.serial(tilePos)`). No atomics, no
+rfactor. Integer sums bit-identical by construction.
+
+Measured on GTX 1650 SUPER (`v4_probe`, iters=6 avg, `ptw,taper,sky`):
+
+| frame set | before (`db01c53`, atomic shards) | after (`1c166c6`) |
+|---|---|---|
+| Barbie 1920×960 worst frames (4 spot frames × 2–3 reps) | 550–598 ms (8 reps) | 10.3–14.0 ms (12 reps) |
+| Nocturne 3840×1744, ss 11 + 8 frames incl. frame 5 (× 2 reps) | doc figure ~475 ms on frame 5 (idle-GPU probe, pushed `db01c53` binary; re-measured neighboring re-decoded frames with stashed old binary did not reproduce the spike: 8–27 ms single-iter, noisy) | 12.0–17.2 ms (16 reps; frame 5 ≈ 14–15 ms) |
+
+Typical-frame `scene_white`: ~8 ms (unchanged — only the contended tail moved).
+
+Bit-identity evidence: old vs new `v4_probe` on 6 frames (Barbie 44.5 s + Nocturne
+9.05 s spot frames 0/47/95): MAE **0**, max **0** on white/v4/premap/v3 outputs.
+`v4_parity.py` (41 rows): all 14 scene_white rows
+`stepB_mask_mismatch_from_threshold = 0` (shadow 19-vs-26 candidate diff is the
+known downsample rounding; masks identical).
+
+Verdict: the 475 ms CAS cliff is gone (45× on the pathological Barbie frame),
+but the ≤ 10 ms worst-frame target is **MISSED**: worst measured 17.2 ms
+(Nocturne 4K), 14.0 ms (Barbie 1080p). Remaining cost is the serial 8192-slot
+tile walk + full merge, not contention.
