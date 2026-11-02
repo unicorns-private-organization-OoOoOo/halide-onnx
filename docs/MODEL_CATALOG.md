@@ -47,5 +47,5 @@ Friendly names mapped to what each model actually is. Keep this table current wh
 - **Queued with the Loupe retrain: PsychoV30-derived features and damage.**
   - Port the cone/A2 coordinates of RenoDX PsychoV30 (Carlos Lopez, MIT) to NumPy, anchored on the ShotWhite scene white.
   - Features: near-neutral A2 radius (white tint), skin A2 direction and purity vs SDR, purity growth vs SDR, and target-cube projection distance (gamut stress).
-  - Graded damage pairs from its purity/contrast/highlights/shadows controls.
+  - Graded damage pairs: NOT from the shader's own controls (Astra review: coupled effects, and shadows<1 can fold negative). Use the isolated generators from docs/research/psychov30-review.md §3.3 instead (fixed-Yf purity scaling, A2 hue rotation, monotone scalar crush/lift, highlight compression).
   - Keep only what improves leave-one-title-out on the hard picks.
