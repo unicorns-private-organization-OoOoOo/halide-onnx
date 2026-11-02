@@ -178,8 +178,6 @@ def collect(films):
     for item in sorted(films.iterdir()):
         if item.name == "shows":
             continue
-        if "spider" in item.name.lower() and "verse" in item.name.lower():
-            continue
         if item.is_dir():
             mks = pick_feature(item)
             if mks:

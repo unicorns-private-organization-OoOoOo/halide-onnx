@@ -109,9 +109,9 @@ def main():
             missing.append(s["key"])
         else:
             seen.setdefault(k, []).append(s["key"])
-    assert len(inv["sources"]) == 41, f"inventory {len(inv['sources'])} != 41"
+    assert len(inv["sources"]) == 42, f"inventory {len(inv['sources'])} != 42"
     assert not missing, f"unmapped: {missing}"
-    assert sum(len(v) for v in seen.values()) == 41
+    assert sum(len(v) for v in seen.values()) == 42
     print(f"split map ok: { {k: len(v) for k, v in seen.items()} }", flush=True)
     conf = dict(CONF, native_sha256=C.sha256(str(NATIVE)), model_sha256=C.sha256(str(MODEL)))
     WIN.mkdir(parents=True, exist_ok=True)

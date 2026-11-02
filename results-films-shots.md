@@ -1,17 +1,18 @@
 # Film shots + calib5
 
 Sampler: `tools/state_aware/sample_film_shots.py`. Manifest: `G:/state-aware/sd-labels-films/manifest.json`
-(342 shots; config order D>J>V, sample_every 6, looks [1.1, 1.25, 1.5]).
-Sample wall time: 2165 s. Render wall time: 713 s.
+(354 shots; config order D>J>V, sample_every 6, looks [1.1, 1.25, 1.5]).
+Sample wall time: 2165 s + resumable re-run (only 12 new Spider-Verse shots measured). Render wall time: 713 s.
 
 ## Shots per title (weight)
 
 Train films x12 @1.0: A.Quiet.Place.Day.One, Black.Panther, Drive, Dune.2021, Dune.Part.Two,
 Dunkirk, F1, Ford.v.Ferrari, Hereditary, John.Wick, Mad.Max.Fury.Road, Oppenheimer,
-The.Matrix, The.Matrix.Reloaded, The.Matrix.Revolutions, Grand.Budapest.Hotel (16x12=192).
+The.Matrix, The.Matrix.Reloaded, The.Matrix.Revolutions, Grand.Budapest.Hotel (16x12=192)
+plus Spider-Verse x12 @1.0 (train; first animation feature alongside validation's Inside.Out.2).
 Validation x12 @1.0: Blade.Runner.2049 (dark), Inside.Out.2 (animation), Wonka (skin_heavy) (36).
 Silo S01: 10 episodes x6 = 60 @0.2 each. Severance S01: 9 episodes x6 = 54 @0.2222 each.
-Total: 192+36+60+54 = 342. Splits in manifest: train 306, validation 36.
+Total: 192+12+36+60+54 = 354. Splits in manifest: train 318, validation 36.
 
 ## Crops
 

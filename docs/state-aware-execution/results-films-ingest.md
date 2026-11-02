@@ -44,11 +44,12 @@ Per-source depth download format (p010 alias broke on driver 610 -> yuv420p10le)
 - The Matrix Revolutions (2003) (1080p BluRay x265 SDR DDP 7.1 English - DarQ HONE).mkv: fps=898.7 wall=207.0s frames=186003 crop=[1920, 800, 0, 0] cuts=4061 med=2.82 content=6.17-7750.49
 - The.Batman.2022.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst: fps=112.8 wall=2246.3s frames=253465 crop=[3840, 1608, 0, 0] cuts=1116 med=5.42 content=23.44-10569.89
 - The.Grand.Budapest.Hotel.2014.BluRay.1080p.DDP.5.1.x264-hallowed.mkv: fps=629.7 wall=228.3s frames=143751 crop=[1920, 1038, 0, 0] cuts=278 med=7.65 content=1.67-5983.35
+- Spider-Man.Into.the.Spider-Verse.(2018).2160p.SDR.BluRay.x264.STEREO.WAV-CREATiVE24.mkv: fps=69.3 wall=2426.7s frames=168073 crop=[3840, 1634, 0, 256] cuts=2046 med=2.46 content=9.84-7000.99 split=train (frame count matches video stream: 7010.05*24000/1001=168073.1)
 - Top.Gun.Maverick.2022.NORDiC.IMAX.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst: fps=52.4 wall=3574.6s frames=187361 crop=[3840, 2024, 0, 0] cuts=2093 med=2.13 content=1.67-7793.24
 - Wonka.2023.2160p.WEB-DL.DDP5.1.Atmos.SDR.H265-AOC: fps=265.3 wall=630.2s frames=167204 crop=[3840, 1604, 0, 0] cuts=1027 med=3.25 content=1.96-6973.72
 
 ## Skipped / errors
-- Spider-Verse skipped (still downloading).
+- Spider-Verse ingested ok (was skipped while downloading; 52.6 GB file verified complete).
 - Black Panther: Wakanda Forever skipped-corrupt: EBML error at byte 11039454029, same offset on 2 runs (NVDEC RPS fail, stream-copy stalls) -> file corrupt, not the drive. Retry after re-download.
 - Inside Out 2: container duration 5880.51 includes ~100 s audio tail past last video (~5780.8); duration patched to frames/fps=5780.54. Short-decode guard added (video stream duration/nb_frames).
 - Wonka: picker took 106 MB Sample.mkv first; fixed to largest-non-sample, re-ingested 11 GB feature.

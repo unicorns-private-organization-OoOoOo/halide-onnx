@@ -311,13 +311,27 @@ public:
         const auto binEdge = [&](const Expr &b) {
             return pow(2.0f, kHistLoLog2 + Halide::cast<float>(b) / binsPerLog2);
         };
+        // Contention-free sharded histograms, bit-identical to the atomic version.
+        // Shard layout (unchanged): s_ = ty * tilesX + tx, tx = x/1024, ty = y/8,
+        // tilesX = (width+1023)/1024. Each shard s_ is owned by exactly one GPU thread,
+        // which walks its 1024x8=8192 pixel slots serially; the pixel's contribution
+        // goes to that shard's private row, so no atomics or cross-thread races exist.
+        // Out-of-image slots read clamped coords but contribute 0; every in-image pixel
+        // is counted exactly once, so the integer sums match the old scatter exactly.
         coarsePixels_ = RDom(0, width, 0, height, "scene_white_hist_pixels");
-        const Expr shardOf = (coarsePixels_.x / 1024) * ((height + 7) / 8) + coarsePixels_.y / 8;
-        const Expr shardCount = ((width + 1023) / 1024) * ((height + 7) / 8);
-        coarseShard_(b_, s_) = 0;
-        coarseShard_(coarseIndex(sceneY(x0 + coarsePixels_.x, y0 + coarsePixels_.y)), shardOf) += 1;
+        tilePos_ = RDom(0, 1024 * 8, "scene_white_coarse_tile_pos");
+        const Expr coarseTilesX = (width + 1023) / 1024;
+        const Expr coarseShardCount = ((width + 1023) / 1024) * ((height + 7) / 8);
+        {
+            const Expr tx = (s_ % coarseTilesX) * 1024 + tilePos_.x % 1024;
+            const Expr ty = (s_ / coarseTilesX) * 8 + tilePos_.x / 1024;
+            const Expr inImg = tx < width && ty < height;
+            const Expr y = sceneY(x0 + clamp(tx, 0, width - 1), y0 + clamp(ty, 0, height - 1));
+            coarseShard_(b_, s_) = 0;
+            coarseShard_(coarseIndex(y), s_) += select(inImg, 1, 0);
+        }
         coarse_(b_) = 0;
-        RDom coarseMerge(0, shardCount, "scene_white_coarse_shard_merge");
+        RDom coarseMerge(0, coarseShardCount, "scene_white_coarse_shard_merge");
         coarse_(b_) += coarseShard_(b_, coarseMerge.x);
         coarseCum_(b_) = coarse_(b_);
         RDom coarseScan(1, kCoarseBins - 1, "scene_white_coarse_scan");
@@ -335,17 +349,25 @@ public:
         const Expr binWidth = binEdge(bin + 1) - binLo;
         const Expr thresholdHist = binEdge(clamp(coarseBin_()[1], 0, kCoarseBins - 1));
 
-        finePixels_ = RDom(0, width, 0, height, "scene_white_fine_pixels");
-        RDom &finePixels = finePixels_;
-        const Expr fineY = sceneY(x0 + min(finePixels.x, width - 1), y0 + min(finePixels.y, height - 1));
-        const Expr fineIndex =
-            clamp(Halide::cast<int>((fineY - binLo) / binWidth * static_cast<float>(kFineBins)), 0, kFineBins - 1);
-        finePixels.where(coarseIndex(fineY) == bin);
-        fineShard_(b_, s_) = 0;
-        fineShard_(fineIndex, (finePixels.y / 8) * ((width + 1023) / 1024) + finePixels.x / 1024) += 1;
+        // Same contention-free tiling for the fine pass: tile slot's y is computed
+        // once, then gated on in-image + winning coarse bin; the fine index derives
+        // from the same y. Integer sums match the old scatter exactly.
+        fineTilePos_ = RDom(0, 1024 * 8, "scene_white_fine_tile_pos");
+        const Expr fineTilesX = (width + 1023) / 1024;
+        const Expr fineShardCount = ((width + 1023) / 1024) * ((height + 7) / 8);
+        {
+            const Expr tx = (s_ % fineTilesX) * 1024 + fineTilePos_.x % 1024;
+            const Expr ty = (s_ / fineTilesX) * 8 + fineTilePos_.x / 1024;
+            const Expr inImg = tx < width && ty < height;
+            const Expr fy = sceneY(x0 + clamp(tx, 0, width - 1), y0 + clamp(ty, 0, height - 1));
+            const Expr fi =
+                clamp(Halide::cast<int>((fy - binLo) / binWidth * static_cast<float>(kFineBins)), 0, kFineBins - 1);
+            fineShard_(b_, s_) = 0;
+            fineShard_(fi, s_) += select(inImg && coarseIndex(fy) == bin, 1, 0);
+        }
         fine_(b_) = 0;
-        RDom shardMerge(0, ((height + 7) / 8) * ((width + 1023) / 1024), "scene_white_fine_shard_merge");
-        fine_(b_) += fineShard_(b_, shardMerge.x);
+        RDom fineShardMerge(0, fineShardCount, "scene_white_fine_shard_merge");
+        fine_(b_) += fineShard_(b_, fineShardMerge.x);
         fineCum_(b_) = fine_(b_);
         RDom fineScan(1, kFineBins - 1, "scene_white_fine_scan");
         fineCum_(fineScan.x) = fineCum_(fineScan.x - 1) + fine_(fineScan.x);
@@ -500,14 +522,16 @@ public:
     }
 
     void schedule() {
-        Var block("block"), lane("lane");
-        RVar rxo("rxo"), ryo("ryo"), rxi("rxi"), ryi("ryi");
+        Var block("block"), lane("lane"), so("so"), si("si");
+        // Each shard s_ is owned by exactly one GPU thread, which walks its 8192
+        // tile slots serially (blocks over shard groups, one thread per shard,
+        // serial inner loop over tilePos_). No atomics, no rfactor. Shard
+        // (bin,row) count is unchanged: 1024 x 8-px bands.
         coarseShard_.compute_root()
             .bound(b_, 0, kCoarseBins)
-            .bound(s_, 0, ((input.dim(0).extent() + 1023) / 1024) * ((input.dim(1).extent() + 7) / 8))
+            .bound(s_, 0, ((((input.dim(0).extent() + 1023) / 1024) * ((input.dim(1).extent() + 7) / 8) + 127) / 128) * 128)
             .gpu_tile(b_, s_, block, lane, 32, 8, TailStrategy::GuardWithIf);
-        coarseShard_.update().atomic().gpu_tile(coarsePixels_.x, coarsePixels_.y, rxo, ryo, rxi, ryi, 32, 8,
-                                                TailStrategy::GuardWithIf);
+        coarseShard_.update().split(s_, so, si, 128).gpu_blocks(so).gpu_threads(si).serial(tilePos_);
         coarse_.compute_root().bound(b_, 0, kCoarseBins).gpu_tile(b_, block, lane, 256);
         coarse_.update().gpu_tile(b_, block, lane, 256);
         coarseCum_.compute_root().bound(b_, 0, kCoarseBins).gpu_tile(b_, block, lane, 256);
@@ -515,10 +539,9 @@ public:
         coarseBin_.compute_root().gpu_single_thread();
         fineShard_.compute_root()
             .bound(b_, 0, kFineBins)
-            .bound(s_, 0, ((input.dim(1).extent() + 7) / 8) * ((input.dim(0).extent() + 1023) / 1024))
+            .bound(s_, 0, (((((input.dim(1).extent() + 7) / 8) * ((input.dim(0).extent() + 1023) / 1024) + 127) / 128) * 128))
             .gpu_tile(b_, s_, block, lane, 32, 8, TailStrategy::GuardWithIf);
-        fineShard_.update().atomic().gpu_tile(finePixels_.x, finePixels_.y, rxo, ryo, rxi, ryi, 32, 8,
-                                              TailStrategy::GuardWithIf);
+        fineShard_.update().split(s_, so, si, 128).gpu_blocks(so).gpu_threads(si).serial(fineTilePos_);
         fine_.compute_root().bound(b_, 0, kFineBins).gpu_tile(b_, block, lane, 256);
         fine_.update().gpu_tile(b_, block, lane, 256);
         fineCum_.compute_root().bound(b_, 0, kFineBins).gpu_tile(b_, block, lane, 256);
@@ -538,12 +561,14 @@ private:
         Expr luminance;
     };
 
-    Var i_{"i"}, b_{"b"}, r_{"r"};
+    Var i_{"i"}, b_{"b"}, r_{"r"}, u_{"u"};
     Var rowBlockX{"row_bx"}, rowBlockY{"row_by"}, rowThreadX{"row_tx"}, rowThreadY{"row_ty"};
     Func coarse_{"scene_white_coarse"}, coarseCum_{"scene_white_coarse_cum"}, coarseBin_{"scene_white_coarse_find"};
     Func coarseShard_{"scene_white_coarse_shard"};
     Func fine_{"scene_white_fine"}, fineCum_{"scene_white_fine_cum"}, fineBin_{"scene_white_fine_find"};
     RDom coarsePixels_;
+    RDom tilePos_;
+    RDom fineTilePos_;
     RDom finePixels_;
     Var s_{"shard"};
     Func fineShard_{"scene_white_fine_shard"};
