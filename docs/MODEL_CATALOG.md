@@ -44,3 +44,8 @@ Friendly names mapped to what each model actually is. Keep this table current wh
   - Add its shot embedding to Loupe's features.
   - Accept only if the leave-one-title-out log-loss and accuracy on the hard picks beat the linear BT baseline (14/16, 0.47).
   - Basis: Balestriero & LeCun, "Proving and Improving the Platonic Representation Hypothesis with JEPAs" (arXiv 2610.39302).
+- **Queued with the Loupe retrain: PsychoV30-derived features and damage.**
+  - Port the cone/A2 coordinates of RenoDX PsychoV30 (Carlos Lopez, MIT) to NumPy, anchored on the ShotWhite scene white.
+  - Features: near-neutral A2 radius (white tint), skin A2 direction and purity vs SDR, purity growth vs SDR, and target-cube projection distance (gamut stress).
+  - Graded damage pairs from its purity/contrast/highlights/shadows controls.
+  - Keep only what improves leave-one-title-out on the hard picks.
