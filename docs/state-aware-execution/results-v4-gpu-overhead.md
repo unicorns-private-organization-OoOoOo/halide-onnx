@@ -246,3 +246,11 @@ Verdict: the 475 ms CAS cliff is gone (45× on the pathological Barbie frame),
 but the ≤ 10 ms worst-frame target is **MISSED**: worst measured 17.2 ms
 (Nocturne 4K), 14.0 ms (Barbie 1080p). Remaining cost is the serial 8192-slot
 tile walk + full merge, not contention.
+
+## Full 96+96 bit-identity (this round, `1c166c6` vs `db01c53`)
+
+Exhaustive old-vs-new `v4_probe` over all 192 frames (Barbie 44.5552 s + 96 f,
+Nocturne 9.05 s + 96 f, `ptw,taper,sky`, white.f32 + v4.f32 compared per frame):
+MAE **0.0**, max **0.0** on both 96-frame sets. (An earlier 60-frame partial run
+also gave MAE 0/max 0 before a disk-full `cannot write outputs` failure on frame
+60; temp was cleared and the full 192-frame run completed clean.)
