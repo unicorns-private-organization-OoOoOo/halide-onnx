@@ -11,11 +11,21 @@ Model names follow `docs/MODEL_CATALOG.md` on the `scene-director` branch: JD4, 
 - Maths v4 research batch in submodule `ext/maths`. #27 (gamut-occupancy look) disabled. ShotWhite slew clamp in maths PR #35.
 
 ## 1. Lock v4 formation
-- [ ] Native v4 path: #24 shadow taper, #25 path-to-white (scene-white + ShotWhite + premap stages), #28 sky/pastel gate. Fixture parity against `ext/maths`; v3 stays byte-identical behind a flag.
-- [ ] Blind v3-vs-v4 review on the clips where each issue was seen (`G:\state-aware\v4review\`).
-- [ ] v4.0.1 with Astra in the maths repo: #26 skin cooks, #29 hue stability; re-render round 4 (skin, 1.25 vs 1.1) on v4.
-- [ ] Later v4.x: #30 shot-stable amplitude (causal variant), #32 peak guard (cost first), a revised #27 statistic.
-- [ ] Make v4 the default formation.
+- [x] Native v4 path: #24 shadow taper, #25 path-to-white (scene-white + ShotWhite + premap), #28 sky/pastel gate (maths `dbf0869`, source-chromatic sky protection). Fixture parity against `ext/maths`; v3 byte-identical behind `D>J>F`.
+- [x] Blind v3-vs-v4 review (`G:\state-aware\v4review2\`): v4 accepted. It is now the default order (`D>J>V`).
+- [ ] v4.0.1 with Astra in the maths repo: #26 skin cooks, #29 hue stability; re-render the skin round on v4. Start from the leads in `docs/research/psychov30-review.md` §4.
+- [ ] Later v4.x: #32 peak guard (cost first), a revised #27 statistic (see 1b.3).
+
+## 1b. v4 structural improvements (beyond parameter values)
+Each ships only if it wins a blind A/B. v4's current look stays the default.
+1. [ ] **Regression gate:** a fixed problem-clip set (shadows, whites, skies, skin, saturated sets, dark edges), the native observer metrics, a Loupe score and a blind A/B, required for every v4.x change. Do this first.
+2. [ ] **Spatial control map:** formation reads a coarse (e.g. 120×68) look/expansion map instead of one scalar, smoothly upsampled. Fixes "faces want 1.25 while the sets want less" in one shot, and is the interface SD-net and Gaffer drive.
+3. [ ] **Output-measured gamut steering:** use the formed output's outside-709/P3 area per shot (the observer already measures it), replacing #27's source statistic.
+4. [ ] **Per-shot stable state (#30):** extend the ShotWhite pattern to look and amplitude: hold within a shot, slew-limited, reset at cuts.
+5. [ ] **Source-relative skin budget (#26):** bound the purity and hue error formation adds to source skin (YuNet faces plus a hue gate); diagnose already-hot SDR skin separately.
+6. [ ] **Radial-only expansion with a hue-error bound (#29):** expansion changes saturation at fixed luminance and hue, within a bounded hue error vs the source (fixes the residual pale-sky drift).
+7. [ ] **Detail aware of formation and compression:** no sharpening of compression-block edges in shadows; lower detail where formation lifts. Long-term this becomes Kintsugi.
+8. [ ] **Per-shot HDR10+ dynamic metadata:** belongs in the converter backend (section 3).
 
 ## 2. Train SD-net (on v4)
 - [ ] Preference model (early Loupe) fitted on all calibration picks, plus observer features and YuNet face fraction.
@@ -29,6 +39,11 @@ Model names follow `docs/MODEL_CATALOG.md` on the `scene-director` branch: JD4, 
 - [ ] Wire it into the GPU-resident pipeline. Observer from 2.6 ms to ≤ 1 ms.
 - [ ] Integration test on full trailers: measured flicker/pumping, HDR10 signalling, total fps.
 - [ ] Release build with the production master key (`docs/licensing.md`).
+- [ ] **HDR10+ (ST 2094-40) dynamic metadata in the backend** (`C:\converter-project\just-testing-something-here`):
+  - The backend already measures per-frame light (`src/fpl/engine/content_light_measurement.cpp`, percentile MaxCLL/MaxFALL) and injects static HDR10 SEI on keyframes (`src/fpl/video/writer.cpp` `inject_hdr10_sei`, `src/fpl/video/hdr_sei.cpp`).
+  - Extend it to per-scene stats on our cuts (`sa_cutdetect`): maxRGB max, average maxRGB and the maxRGB percentile distribution. Fill an `AVDynamicHDRPlus`, serialise it with libavutil `av_dynamic_hdr_plus_to_t35`, and inject it as a T.35 registered user-data SEI (payload type 4) before each frame's slices, the same way as the HDR10 SEI. Also keep the static HDR10 SEI for non-HDR10+ displays.
+  - Note that `hevc_nvenc` has no direct HDR10+ input option, hence the bitstream injection.
+  - Verify by parsing it back with `av_dynamic_hdr_plus_from_t35` / ffprobe frame side data, and with a playback test on an HDR10+ TV.
 - [ ] Merge PR #1 (`scene-director`), split into reviewable PRs where practical.
 
 ## 4. Speed: Kintsugi (learned restoration)
