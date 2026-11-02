@@ -39,3 +39,8 @@ Friendly names mapped to what each model actually is. Keep this table current wh
   - Guards: fixed safety envelope, a frozen held-out exam (titles plus past picks), small accepted steps, and a blind A/B before any version replaces the previous one.
   - Risks it guards against: reward-model over-optimisation (Gao et al. 2022) and drift from training on its own output (Shumailov et al., Nature 2024).
 - **Product nickname** for the final combined model: to be chosen.
+- **Queued (after calib5/slider1 are scored): shot-encoder test for Loupe.**
+  - Train a small self-supervised image encoder (LeJEPA/SIGReg) on train-split film frames. Positives are "good views": different frames of the same detected shot, plus the same shot in trailer vs film. Views must never vary the HDR rendering.
+  - Add its shot embedding to Loupe's features.
+  - Accept only if the leave-one-title-out log-loss and accuracy on the hard picks beat the linear BT baseline (14/16, 0.47).
+  - Basis: Balestriero & LeCun, "Proving and Improving the Platonic Representation Hypothesis with JEPAs" (arXiv 2610.39302).
