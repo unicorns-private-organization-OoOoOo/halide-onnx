@@ -38,13 +38,19 @@ The director acts on Loupe's diagnostics; it does not just reject candidates. Be
 | over-detail / grain | lower detail multiplier |
 | blocks in dark areas | higher deband floor, lower detail multiplier |
 
-**Action space:** existing native controls only; no new controls will be added:
-- look level
-- detail multiplier
-- deband floor
-- the v4 formation stages (shadow taper, path-to-white, sky gate)
+**Action space:** existing native controls only; no new controls will be added. Inventory from `state_aware/stream_main.cpp` (CLI order `WIDTH HEIGHT ORDER GAIN DEBAND_FLOOR E_MULT LOOK AMP_MAX V4_FIXES WHITE`):
 
-The exact parameters of each still need to be inventoried from the native code.
+| Control | What it does | Default |
+|---|---|---|
+| `GAIN` | base detail gain (`1+(gain-1)*ramp`) | 1.6 |
+| `E_MULT` | scales the detail excess for the JD4 stage, 0–1.5 | 1.0 |
+| `DEBAND_FLOOR` | deband threshold in 8-bit codes | 4 |
+| `LOOK` | chroma request and path-to-white pull strength; **not** luminance (measured below) | 1.25 |
+| `AMP_MAX` | highlight amplitude ceiling in nits; the per-frame light budget usually binds first | 700 |
+| `V4_FIXES` | `ptw`, `taper`, `sky` on/off | all on |
+| `WHITE` | white estimate per shot (with cut detection) or per frame | shot |
+
+Every control is a single global value. Skin and sky protection exist only as internal masks that modulate `LOOK`; no control targets skin or sky directly. A "protect skin" repair can therefore only lower `LOOK` for the whole shot, or toggle the existing protections.
 
 The director works in two steps:
 1. **Repair:** start from a proposal, ask Loupe what is wrong, and adjust the matching control. Repeat while each step removes damage.
@@ -79,7 +85,12 @@ where:
 - **Mid-tone anchoring:** median and mid-tone luminance shift against the SDR reference. Ideally about 0; this is a correctness term, not strength.
 - **Colour volume (separate axis):** chroma expansion beyond the SDR gamut. It is not counted as "strength" unless we decide otherwise.
 
-Still to check: whether the current look level actually moves highlight headroom/area while keeping mid-tones anchored. This must be measured on the rendered slider levels before "look" is treated as an HDR-strength control.
+**Measured (2026-11-07, 22 retest shots, every 12th frame):**
+- **`LOOK` 1.0→1.6 does not change luminance at all.** p99.9, the share above 203 nit and the median are unchanged to within 1 nit; only saturation rises (median relative chroma typically +0.06 to +0.2). The slider sessions therefore rated **colour**, not HDR strength.
+- **`AMP_MAX` controls highlights** in some shots. At `LOOK` 1.25 and AMP_MAX 300→1500, p99.9 rose 158→346 nit, 136→244 and 133→228 in three shots, while mid-tones did not move. In most shots it plateaus by 700, because the per-frame budget (1.1·203·mean luminance) binds. Dark shots barely change at any setting.
+- Data: `G:/state-aware/retest1/look_measurements.json` and `amp_max_measurements.json`.
+
+So "stronger HDR" today means a higher `AMP_MAX` and/or a looser budget rule; `LOOK` is the colour-volume axis.
 
 ## 5. Success criteria
 
