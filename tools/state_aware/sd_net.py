@@ -9,7 +9,9 @@ never seen in training. Sample weight per shot: the label entry's weight, else i
 The loss is the global weighted MSE objective sum(w (s - t)^2) / sum(w), estimated per batch with the unbiased factor
 N / sum(w) / batch size, so relative weights survive between homogeneous batches; Adam trajectories are not claimed to
 match an unweighted run on duplicated data, only the objective and its gradient.
-Run: python sd_net.py --labels G:/state-aware/sd-labels-v4/manifest.json --output DIR"""
+Run: python sd_net.py --labels G:/state-aware/sd-labels-v4/manifest.json --output DIR [--epochs 400]
+Streams epoch, optimizer step/total, online weighted MSE and elapsed time to stdout and DIR/training-progress.jsonl.
+Use --progress-log PATH to choose another log. Held-out metrics are emitted only after training, not used for epoch selection."""
 import argparse
 import json
 import sys
@@ -19,6 +21,7 @@ import numpy as np
 import onnxruntime as ort
 
 import sample_weights as SW
+from training_progress import Progress
 
 SD2 = Path("G:/state-aware/sd-labels")
 HELD_OUT = ("dune_part_two", "nocturne", "the_cat_in_the_hat", "ahsoka", "project_hail_mary")
@@ -116,21 +119,26 @@ def backward(p, x, s, cache, ds):
     return g
 
 
-def train(x, y, sw, rng):
+def train(x, y, sw, rng, *, epochs=EPOCHS, progress=None):
+    if epochs < 1:
+        raise ValueError("epochs must be positive")
     p = init(rng)
     target = (y - LOOK_MIN) / LOOK_SPAN
-    mean = float((sw * target).sum() / sw.sum())
+    mean = float(np.clip((sw * target).sum() / sw.sum(), 1e-6, 1 - 1e-6))
     p["b4"][:] = np.log(mean / (1 - mean))
     norm = len(x) / float(sw.sum())
     m = {k: np.zeros_like(v) for k, v in p.items()}
     v2 = {k: np.zeros_like(v) for k, v in p.items()}
     step = 0
-    for _ in range(EPOCHS):
+    total_steps = epochs * ((len(x) + BATCH - 1) // BATCH)
+    for epoch in range(1, epochs + 1):
         order = rng.permutation(len(x))
+        online_loss = 0.0
         for start in range(0, len(x), BATCH):
             idx = order[start:start + BATCH]
             s, cache = forward(p, x[idx], keep=True)
-            _, ds = weighted_loss_grad(s, target[idx], sw[idx], norm)
+            loss, ds = weighted_loss_grad(s, target[idx], sw[idx], norm)
+            online_loss += loss * len(idx)
             grads = backward(p, x[idx], s, cache, ds)
             step += 1
             for k in p:
@@ -138,6 +146,9 @@ def train(x, y, sw, rng):
                 m[k] = 0.9 * m[k] + 0.1 * gk
                 v2[k] = 0.999 * v2[k] + 0.001 * gk * gk
                 p[k] -= (LR * (m[k] / (1 - 0.9 ** step)) / (np.sqrt(v2[k] / (1 - 0.999 ** step)) + 1e-8)).astype(np.float32)
+        if progress is not None:
+            progress("train", model="SD_net", epoch=epoch, total_epochs=epochs, iteration=step,
+                     total_iterations=total_steps, loss=online_loss / len(x), loss_units="normalized_online_weighted_MSE")
     return p
 
 
@@ -219,15 +230,21 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--labels", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--epochs", type=int, default=EPOCHS)
+    parser.add_argument("--progress-log", type=Path)
     args = parser.parse_args()
+    if args.epochs < 1:
+        parser.error("--epochs must be positive")
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
+    progress = Progress("SD_net", args.progress_log or out / "training-progress.jsonl")
+    progress("loading", total_epochs=args.epochs)
     x, y, titles, shots, sw = load(args.labels)
     held = np.isin(titles, HELD_OUT)
     scale = np.maximum(x[~held].reshape(-1, C, H * W).std(axis=(0, 2)), 1e-6).astype(np.float32)
     xs = x / scale[None, :, None, None]
     rng = np.random.default_rng(SEED)
-    p = train(xs[~held], y[~held], sw[~held], rng)
+    p = train(xs[~held], y[~held], sw[~held], rng, epochs=args.epochs, progress=progress)
     s_held = np.concatenate([forward(p, xs[held][i:i + 64]) for i in range(0, held.sum(), 64)])
     s_train = np.concatenate([forward(p, xs[~held][i:i + 64]) for i in range(0, (~held).sum(), 64)])
     pred_held, held_shots = shot_looks(s_held, shots[held])
@@ -237,7 +254,7 @@ def main():
     truth_train = np.array([by_shot[k] for k in train_shots])
     constant = float(np.mean(truth_train))
     result = {"held_out_titles": HELD_OUT, "grids_train": int((~held).sum()), "grids_held": int(held.sum()),
-              "epochs": EPOCHS, "batch": BATCH, "lr": LR, "decay": DECAY, "seed": SEED,
+              "epochs": args.epochs, "batch": BATCH, "lr": LR, "decay": DECAY, "seed": SEED,
               "params": int(sum(v.size for v in p.values())),
               "train": metrics(pred_train, truth_train), "held_out": metrics(pred_held, truth_held),
               "constant_baseline": {"look": constant, **metrics(np.full_like(truth_held, constant), truth_held)},
@@ -258,6 +275,9 @@ def main():
     np.save(out / "fixture_input.npy", x[held][:1])
     np.save(out / "fixture_output.npy", maps[0])
     (out / "sd_net.json").write_text(json.dumps(result, indent=1))
+    progress("validation", model="SD_net", completed=1, total=1,
+             validation_mae=result["held_out"]["mae"], constant_mae=result["constant_baseline"]["mae"],
+             onnxruntime_max_abs_diff=result["onnxruntime_max_abs_diff"])
     print(json.dumps({k: v for k, v in result.items() if k != "scale"}, indent=1))
 
 

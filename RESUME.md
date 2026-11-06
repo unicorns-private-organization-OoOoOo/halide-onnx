@@ -1,42 +1,41 @@
-# RESUME: v4 default + SD-net steps a-d (stopped on request)
+# Resume: completed ratings, corrected Loupe/PL refit
 
-Stop point: step (d), the first SD-net training run. It was cancelled about 435 s in, with no output written to
-`G:/state-aware/models/sd_net_v4_1`. Steps 1 and a–c are finished. Changes are uncommitted in the worktree and nothing is running.
+## Current stop point
 
-## Done
-1. **D>J>V is the default.**
-   - `state_aware_stream`: ORDER is optional, default `D>J>V`. `D>J>F` selects v3.
-   - `state_aware_gpu`: `--order` defaults to `D>J>V`. New V stage with `--v4-fixes` and `--white`.
-   - `calib_observe`: optional ORDER argument.
-   - `render_calib2.py`: new `--order` option.
-   - ShotWhite moved to `state_aware/shot_white.{h,cpp}`.
-   - `MODEL_CATALOG.md`: the JD4 row is updated. The SD and Loupe rows are not updated yet.
-   - Built in `cmake-build-director`. The previous executables are kept as `*_prev4.exe` and `calib_observe_v3.exe`.
-   - Stream checks: default output is byte-identical to the previous build's `D>J>V`, and `D>J>F` output is byte-identical to the previous build's (24 Minecraft frames).
-   - GPU checks: `D>J>F` output is byte-identical to the previous build's. GPU `D>J>V` against stream `D>J>V`: MAE 0.0068 codes, max 6, p999 1 — the same level as F (`C:/tmp/v4def_gpu_parity.json`).
-2. **(a) Feature tables measured.**
-   - v4 table: `G:/state-aware/director/calibration-features-v4/`.
-   - v3 table: `G:/state-aware/director/calibration-features-v3/`. It is identical (0 difference) to the old table.
-   - Both cover 47 pairs (calib, calib2, calib3, calib4, v4review2): 27 unique windows, 324 samples.
-3. **(b) Preference model fitted:** `G:/state-aware/sd-labels-v4/preference.json`.
-   - 38 rows: 16 hard and 22 soft; 4 controls excluded.
-   - Leave-one-title-out (LOTO) on hard rows: 13/16 at lambda 1 and 3, 14/16 at lambda 0.3.
-   - Baselines on the same rows: majority side 12/16; "prefer the lower look" 6/10.
-4. **(c) 220 shots relabelled:** `G:/state-aware/sd-labels-v4/manifest.json`, with windows in `windows/` and the log in `run.log`.
-   - Label counts: 1.1×54, 1.15×11, 1.2×15, 1.25×39, 1.3×48, 1.35×35, 1.4×10, 1.45×2, 1.5×4, 1.55×2.
-   - All 220 shots use detail 1.0.
+All 20 slider1 choices and 19 calib5 responses are saved. Calib5 pair19 was intentionally skipped: it is an identical control on pair01's footage. Two mistaken pre-reset slider entries remain archived under `G:/state-aware/director/invalid-ratings/` and are excluded.
 
-## Next command (step d)
-```
-cd tools/state_aware
-python -B sd_net.py --labels G:/state-aware/sd-labels-v4/manifest.json --output G:/state-aware/models/sd_net_v4_1
-```
-The run is NumPy-only (torch is broken in Python 3.13: `torch_cpu.dll` is missing) and takes about 10–20 min of CPU. It trains on 17 titles, holds out five, checks ONNX Runtime parity and writes `sd_net.{onnx,npz,json}` plus fixtures. Next, run the AOT compile-check (CPU, then CUDA, via `halide_onnx_bounded_run`):
-```
-B=cmake-build-director; M=G:/state-aware/models/sd_net_v4_1/sd_net.onnx
-$B/bin/Release/halide_onnx_bounded_run.exe -- $B/bin/Release/halide_onnx_aot.exe --model $M --name sd_net --backend cpu --output-dir C:/tmp/sd_net_aot/cpu
-$B/bin/Release/halide_onnx_bounded_run.exe -- $B/bin/Release/halide_onnx_aot.exe --model $M --name sd_net --backend cuda --output-dir C:/tmp/sd_net_aot/cuda --autoscheduler-plugin $B/_deps/halidesdk-src/lib/Release/autoschedule_anderson2021.dll --cuda-capability 75
-```
-The same graph with random weights already compiled for both CPU and CUDA. A pooled 1×1 tail had failed CUDA with "zero parallel tilings", so the network now outputs a 17×30 logit map and the host takes `look = 1.1 + 0.45·sigmoid(mean)`.
+The corrected refit completed. **No production SD-net retraining or film relabelling was launched:** the teacher failed its slider-selection gate. Do not rerun the old `sd_net_v4_1` training as if it used the newly completed ratings.
 
-After that: write `docs/state-aware-execution/results-sd-net-3.md` and update the SD and Loupe catalog rows. In the JD4 row, the v4review2 tally should read "v4 4 + 1 weak, v3 1 weak".
+## Valid artifacts
+
+- `cmake-build-director/loupe-pixels-v5/manifest.json`: source paths, exact starts/crops, pinned decoder commands, key/rating hashes; 53 resolved A/B rows and 20 sliders.
+- `features.npz`, `choice-data.json`: actual original-SDR-relative pixel features and per-render choice sets.
+- `model.npz`: corrected pair-difference GP and linear BT baselines.
+- `choice-models.json`: shared per-render linear/quadratic BT + top-choice Plackett–Luce fits.
+- `results.json`: complete held-title predictions, counts, damage fold coverage and selection metrics. Full results are spoiler-bearing; give the user only aggregate metrics.
+- `refit-progress.jsonl`: actual streamed optimizer loss/iteration events and validation progress. Finished in 1462.324 s, following 738.736 s of source preparation.
+- `results-postreview-loupe.md`: methods, commands, results and parent verification.
+
+The previous `loupe-pixels-v4` artifact is invalid (wrong SDR seek times and zero-count damage folds); preserved with `INVALIDATED.json`. Do not train from it.
+
+## Outcome
+
+28 hard noncredit A/B picks. Corrected GP accuracy 0.5714 / log-loss 0.7301; linear BT 0.5000 / 0.7407; training-fold majority 0.6071 / 0.7162.
+
+Shared-utility PL linear: accuracy 0.6071 / log-loss 0.6908; quadratic: 0.5357 / 0.7524. Slider held-title mean selected-level errors: PL linear 0.200, quadratic 0.210, fixed1.25 0.140, training-only constant 0.100. Teacher gate **MISS**. These are development cross-validation results, not a blind quality claim.
+
+Damage evaluation really scored all 50 rows: pairwise GP/BT 0.72; PL linear 0.90 and quadratic 0.82. No selection was tuned to the damage threshold.
+
+## Verification and progress support
+
+16 focused numerical/data-contract tests passed. Parent independently matched every prepared source start to review keys, replayed one real feature row exactly, loaded all arrays without pickle, verified complete damage scoring and all saved model probability outputs.
+
+`training_progress.py` streams `TRAIN run=... phase=... model=... iteration=... max_iterations=... loss=... elapsed_s=...` and writes JSONL for the existing job widget. No fake progress or sleep polling. SD-net emits real epoch/optimizer totals and online weighted MSE; two-epoch telemetry smoke passed with bit-identical weights to silent training. This smoke was not new model training.
+
+## Next research, already queued by the user
+
+PsychoV-derived diagnostics and a JEPA scene-encoder ablation may address the missing visual/context information. Compare under frozen title splits and against the corrected baselines before distilling. Do not silently convert this into fixed-v4 shipping or request another ratings round merely because a model misses.
+
+The film manifest has 354 shots, but no film `sa_features` grids. The existing SD trainer still uses the old trailer dataset. A film adapter and a valid critic-to-label bridge are prerequisites: the 17 pixel features cannot be substituted by the old ten aggregate features. Preserve title/series grouping, overlap weighting and held-out film boundaries.
+
+No code changes to native formation or model encryption were made in this refit.

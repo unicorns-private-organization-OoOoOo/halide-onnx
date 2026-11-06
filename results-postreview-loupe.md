@@ -1,229 +1,169 @@
-# Loupe post-review results
+# Loupe post-review: corrected reference pairing and choice evaluation
 
-## Preflight (full temporal processing, sampled checks)
+This supersedes the invalid post-review cache v4: most source seeks there were incorrectly 44.56 s, damage identities were missing, and one baseline was unfilled. No scores from that cache are accepted.
 
-20 six-second shots; native **D>J>V**, ShotWhite enabled, looks 1.25 and 1.6. All 2876 frames processed in sequence; **240 sampled frames** checked. This validates the sampled outputs with full temporal state, not every output frame.
+## Data and supervision
 
-Reported maximum APL ratio **1.100000466**, maximum out-of-BT.2020 fraction **0**. Worst sampled hue p95 **9.298851547°**, pixel maximum **106.2528671°**. YuNet face instances: 75; worst sampled skin-hue p95 **1.718802833°**.
+61 recorded A/B responses; 53 paired records resolved; 49 primary noncredit records (28 hard, 5 weak, 16 ties). 20 independent slider records before overlap down-weighting; 4 endpoint choices.
 
-Violation list: `[]`. Tolerance example: slider01: APL 0.0001, gamut 1e-05 nit.
+Controls, ambiguous observations and the archived hotkey-reset answers are excluded. Credits identified by the reviewer remain in the raw record but not primary training or scoring. An endpoint means best among the seven offered levels, not an optimum beyond the offered range. No rankings among unchosen levels or distance-based margins are invented. The pairwise baseline splits one slider choice equally over six comparisons; the PL model uses one seven-way choice. Overlapping slider windows split one scene's weight. Room metadata is not a feature.
 
-## Method
+Each render uses 3 sampled frames, 640 pixels wide, with the original SDR reference, exact source start and crop. SDR uses gamma 2.4 and BT.709→BT.2020; HDR uses ST 2084 and BT.2020. These are sampled image features, not full-video temporal certification. All raw title identities are retained and regrouped consistently across trailers, films and series. Distinct Matrix and Dune films are separate title groups; franchise correlation remains a limitation.
 
-This run supersedes the invalid earlier v0 numbers. No damage-accuracy target was used to select parameters.
+## Nested held-title A/B results
 
-Serial CPU ffmpeg; 3 frames per file at approximately 0, 2 and 4 seconds, 640-pixel width, source crop preserved. RGB48LE is full-range **RGB**, not BGR. ffmpeg inverts BT.2020 YCbCr; numpy applies ST 2084 per channel (c2=2413/128, c3=2392/128). No arbitrary range rescale or RGB/XYZ matrix. Original SDR sources use gamma 2.4 → linear BT.709 → BT.2020, white=203 nits. One `extract_pair()` path, **17 features**: colourfulness, lightness, contrast, skin_colourfulness, skin_lightness, sky_colourfulness, sky_lightness, neutral_colourfulness, neutral_lightness, skin_hue_drift, skin_chroma, face_count, near_white_tint, black_floor, highlight_clip, sky_hue_gain, edge_gain. A/B = F(B,SDR)−F(A,SDR); y=1 means B wins. Three sampled differences are averaged per row. No 12-dimensional aggregate training path and no title-substring window matching. Exact set/clip/start keys; legacy sources follow render_calib.py's original ordered inventory lookup. Barbie start is 44.56s, from the review README, not 44.0s. All six directional v4review2 A/B render pairs actually exist and were decoded; their key-matched versions are retained, with no Barbie substitution.
+28 hard primary decisions across 17 title groups. Training, scaling and inner hyperparameter selection exclude the outer title, including its damage examples. Exactly 0.5 predictions receive half credit, not an automatic A win.
 
-Damage uses **10 slider shots**, clean **look 1.2** (authorized substitute: look_1.25.mp4 does not exist). The SDR reference is always the original source in shots.json, never a slider HDR render. Skin +2/+5/+10° rotates Ct/Cp in genuine BT.2100 ICtCp inside YuNet boxes only; absent faces are explicitly skipped. Black lifts add 0.2/0.5/1 nit. White tint adds Ct=0.01,Cp=0.005 in bright neutral source regions. Highlight clipping caps luminance at the clean frame's 95th percentile above 1 nit, preserving RGB ratios. No-op defects are skipped with reasons. Training uses F(damaged,SDR)−F(clean,SDR); direct F(damaged,clean)−F(clean,clean) is recorded separately as diagnostics. No invented masks, feature-level perturbations or substitutions for missing render versions.
-
-GP: odd RBF + linear covariance on pair differences, amplitude shrinks both components. Soft targets use y·logΦ(f/σ)+(1−y)·logΦ(−f/σ), with weighted derivatives and symmetric Laplace solve. Prediction is Φ(μ/√(σ²+latent variance)), variance subtracts sum(V²). Noise floor σ≥1 (parent-directed correction superseding the earlier 0.1–0.5 grid), amplitude {0.25,0.5,1,2}, noise {1,2}. Linear BT has zero intercept and L2 {0.1,1,10}. Both use the same fold-local RMS scaling of training differences, without centering. Damage weight=0.5; all real rows have weight1. Only explicit A/B/v3/v4 picks are hard-scored. Weak picks ("-weak" suffix or calib5 strength=slight) use target0.7 for the chosen side; no vote is taken from A-implied; noncontrol same/nopref targets are0.5. Mixed/unclear and identical-setting controls are excluded. A/B baselines: train-fold majority B-rate plus a fixed closer-to-1.25 rule (no fitting; calib5 look rows only, others 0.5). No other fixed-look rules. User-identified credit scenes are kept raw but excluded from the primary narrative fit and evaluation; sensitivity is reported separately. Hyperparameters use inner title-held-out hard-pick log-loss, never damage accuracy; outer headline predictions are nested OOF on hard picks only. Whole film series share one fold; explicit same-film trailer/feature groups share a group; distinct sequels stay separate; overlapping JohnWick01/06 survey windows share one group. Final parameters use hard-pick LOTO, then models refit on all permitted hard/soft rows.
-
-**Actual default: gp**, selected by nested hard-pick OOF log-loss; both GP and linear BT remain explicit load_model options. Model arrays, scale, feature names, selected default and evidence are saved locally alongside the cache. Accepted slider records: 20; log present: True. Each accepted choice contributes six chosen-versus-other-level pixel comparisons normalized to sum 1 per human choice (relative weight=|Δ|/0.1 over the choice total); overlapping slider01/06 rows halved; all slider margins 0.0. Censored1.0/1.6 endpoints provide only in-range ordinal constraints, never an exact optimum regression. These auxiliary rows follow title-held-out exclusion and never enter the hard A/B metric denominator; empty/absent logs contribute zero rows. Latest accepted record per shot is used.
-
-## Numerical checks
-
-PQ anchors/round-trip; ICtCp masked +5deg hue; pixel defect responses; soft/margin probit and BT finite-difference gradients/curvatures; GP/BT sign, swap symmetry, zero-difference, MAP stationarity and posterior variance; censored slider constraints and positive-margin separation checks passed.
-
-Decoded clean slider peak range: 18.476–970.759 nits across sampled frames; peaks are not expected to equal the native preflight's different look/processing path.
-
-## Row census
-
-61 preference records; 29 explicit hard non-control picks (incl. credit); 28 primary hard kept, 1 hard dropped/excluded-from-primary. Training also uses 5 weak and 19 same/nopref rows, plus 120 accepted-slider constraints; these do not increase the scored denominator.
-
-| line | set/clip | start | pick | disposition | credit | reason |
-|---:|---|---:|---|---|---|---|
-| 1 | review/barbie_full44 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 2 | calib/sv_look | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 3 | calib/noc_look | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 4 | calib/cat_look | 44.56 | same | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 5 | calib/hg_look | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 6 | calib/dune_det | 44.56 | A | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 7 | calib/qp_det | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 8 | calib/sv_det | 44.56 | same | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 9 | calib/qp_ctl | None | same | excluded | False | identical A/B settings: control |
-| 10 | calib2/pair01 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 11 | calib2/pair02 | 17.27 | unclear | excluded | False | no explicit directional preference |
-| 12 | calib2/pair03 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 13 | calib2/pair04 | 44.56 | B-weak | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 14 | calib2/pair05 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 15 | calib2/pair06 | 44.56 | same | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 16 | calib2/pair07 | 44.56 | same | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 17 | calib2/pair08 | 19.64 | same | excluded | False | identical A/B settings: control |
-| 18 | calib3/pair01 | 44.56 | nopref | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 19 | calib3/pair02 | 44.56 | nopref | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 20 | calib3/pair03 | 44.56 | nopref | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 21 | calib3/pair04 | 44.56 | nopref | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 22 | calib3/pair05 | 80.5 | A-implied | excluded | False | no explicit directional preference |
-| 23 | calib3/pair06 | 44.56 | nopref | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 24 | calib3/pair07 | 44.56 | nopref | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 25 | calib3/pair08 | 44.56 | nopref | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 26 | calib3/pair09 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 27 | calib3/pair10 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 28 | calib3/pair11 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 29 | calib3/pair12 | 10.0 | same | excluded | False | identical A/B settings: control |
-| 30 | v4review2/pair01 | 44.56 | nopref | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 31 | v4review2/pair02 | 44.56 | same | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 32 | v4review2/pair03 | 44.56 | v4 | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 33 | v4review2/pair04 | 44.56 | same | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 34 | v4review2/pair05 | 44.56 | v4 | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 35 | v4review2/pair06 | 44.56 | v4 | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 36 | v4review2/pair07 | 12.88 | mixed | excluded | False | no explicit directional preference |
-| 37 | v4review2/pair08 | 102.83 | mixed | excluded | False | no explicit directional preference |
-| 38 | v4review2/pair09 | 44.56 | v4-weak | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 39 | v4review2/pair10 | 44.56 | v3-weak | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 40 | v4review2/pair11 | 44.56 | v4 | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 41 | v4review2/pair12 | 44.56 | v4 | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 42 | v4review2/pair13 | 71.03 | same | excluded | False | identical A/B settings: control |
-| 43 | calib5/pair01 | 44.56 | same | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 44 | calib5/pair02 | 44.56 | A | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 45 | calib5/pair03 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 46 | calib5/pair04 | 44.56 | same | kept | True | exact key/provenance, both renders and original SDR decoded |
-| 47 | calib5/pair05 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 48 | calib5/pair06 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 49 | calib5/pair07 | 44.56 | A | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 50 | calib5/pair08 | 44.56 | same | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 51 | calib5/pair09 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 52 | calib5/pair10 | 44.56 | A | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 53 | calib5/pair11 | 44.56 | A | kept | True | exact key/provenance, both renders and original SDR decoded |
-| 54 | calib5/pair12 | 44.56 | A | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 55 | calib5/pair13 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 56 | calib5/pair14 | 44.56 | A | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 57 | calib5/pair15 | 44.56 | same | kept | True | exact key/provenance, both renders and original SDR decoded |
-| 58 | calib5/pair16 | 44.56 | A | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 59 | calib5/pair17 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-| 60 | calib5/pair18 | 44.56 | same | kept | True | exact key/provenance, both renders and original SDR decoded |
-| 61 | calib5/pair20 | 44.56 | B | kept | False | exact key/provenance, both renders and original SDR decoded |
-
-## Nested leave-one-title-out (primary: credit excluded)
-
-n=28 primary hard picks over **17 title groups**; 52 primary hard/soft training rows (173 incl. credit, before slider constraints). Majority probabilities are the training fold's explicit hard B-pick rate; soft targets never enter its rate or scored denominator.
-
-| model | accuracy | log-loss |
-|---|---:|---:|
-| gp | 0.7143 | 0.5637 |
-| linear | 0.6071 | 0.7257 |
-| majority | 0.3929 | 16.7760 |
-| fixed125 | 0.6429 | 7.1058 |
-
-Final parameters: `{"gp": {"sigma": 1.0, "sv": 2.0}, "linear": {"l2": 10.0}}`.
-
-### OOF reliability (actual default, primary)
-
-| probability bin | n | mean p(B) | observed B rate |
+| Model | Hard decisions | Accuracy | Log-loss |
 |---|---:|---:|---:|
-| 0.0–0.2 | 1 | 0.172 | 0.000 |
-| 0.2–0.4 | 2 | 0.260 | 0.000 |
-| 0.4–0.6 | 18 | 0.507 | 0.611 |
-| 0.6–0.8 | 6 | 0.686 | 0.833 |
-| 0.8–1.0 | 1 | 0.818 | 1.000 |
+| gp | 28 | 0.5714 | 0.7301 |
+| linear | 28 | 0.5000 | 0.7407 |
+| majority | 28 | 0.6071 | 0.7162 |
 
-### Per-hard-row OOF probabilities (primary; credit flagged)
+Pairwise candidate selected for A/B: **gp**. Selection uses these OOF scores; a separate blind validation is still required. Parameter choices: `{"gp": {"sigma": 2.0, "sv": 0.25}, "linear": {"l2": 10.0}}`.
 
-| row | y(B) | GP | linear BT | majority | credit |
-|---|---:|---:|---:|---:|---|
-| review/barbie_full44 | 1 | 0.5782 | 0.5239 | 0.0000 | primary |
-| calib/sv_look | 1 | 0.8184 | 0.9397 | 0.0000 | primary |
-| calib/noc_look | 1 | 0.4169 | 0.5813 | 0.0000 | primary |
-| calib/hg_look | 1 | 0.7014 | 0.4860 | 0.0000 | primary |
-| calib/dune_det | 0 | 0.4065 | 0.4272 | 0.0000 | primary |
-| calib/qp_det | 1 | 0.6538 | 0.5969 | 0.0000 | primary |
-| calib2/pair01 | 1 | 0.7689 | 0.9510 | 0.0000 | primary |
-| calib2/pair03 | 1 | 0.5372 | 0.0905 | 0.0000 | primary |
-| calib2/pair05 | 1 | 0.4581 | 0.3215 | 0.0000 | primary |
-| calib3/pair09 | 1 | 0.4546 | 0.2242 | 0.0000 | primary |
-| calib3/pair10 | 1 | 0.6524 | 0.5716 | 0.0000 | primary |
-| calib3/pair11 | 1 | 0.7353 | 0.5868 | 0.0000 | primary |
-| v4review2/pair03 | 0 | 0.5498 | 0.6616 | 0.0000 | primary |
-| v4review2/pair05 | 0 | 0.2568 | 0.3782 | 0.0000 | primary |
-| v4review2/pair06 | 1 | 0.5654 | 0.4715 | 0.0000 | primary |
-| v4review2/pair11 | 0 | 0.1723 | 0.3153 | 0.0000 | primary |
-| v4review2/pair12 | 0 | 0.4711 | 0.6135 | 0.0000 | primary |
-| calib5/pair02 | 0 | 0.5190 | 0.5098 | 0.0000 | primary |
-| calib5/pair03 | 1 | 0.4819 | 0.5015 | 0.0000 | primary |
-| calib5/pair05 | 1 | 0.5365 | 0.3649 | 0.0000 | primary |
-| calib5/pair06 | 1 | 0.5559 | 0.5186 | 0.0000 | primary |
-| calib5/pair07 | 0 | 0.4950 | 0.5022 | 0.0000 | primary |
-| calib5/pair09 | 1 | 0.5272 | 0.5142 | 0.0000 | primary |
-| calib5/pair10 | 0 | 0.6031 | 0.4660 | 0.0000 | primary |
-| calib5/pair12 | 0 | 0.4262 | 0.4963 | 0.0000 | primary |
-| calib5/pair13 | 1 | 0.5738 | 0.5331 | 0.0000 | primary |
-| calib5/pair14 | 0 | 0.5710 | 0.5044 | 0.0000 | primary |
-| calib5/pair16 | 0 | 0.2627 | 0.3193 | 0.0000 | primary |
-| calib5/pair11 | 0 | 0.7982 | 0.6192 | 0.0000 | CREDIT-excluded |
+The fixed-look A/B heuristic is scoped to new calib5 hard noncredit comparisons, not old rounds that helped choose 1.25. It has no calibrated probability or log-loss: n=11, accuracy=0.4545.
 
-## Damage leave-one-type-out
+### Reliability of selected pairwise candidate
 
-50 shot/type rows; every shot of the named held-out type is excluded together, including preprocessing. The three hue magnitudes and three lift magnitudes are separate types; this is not leave-one-defect-family-out. Each fold selects parameters by hard-pick LOTO using only the remaining damage types. Clean preferred iff p(damaged>clean)<0.5; ties count as failures.
-
-| type | n | GP accuracy | linear BT accuracy |
+| Probability bin | n | Mean p(B) | Observed B rate |
 |---|---:|---:|---:|
-| skin_hue_2deg | 0 | None | None |
-| skin_hue_5deg | 0 | None | None |
-| skin_hue_10deg | 0 | None | None |
-| black_lift_0.2nit | 0 | None | None |
-| black_lift_0.5nit | 0 | None | None |
-| black_lift_1nit | 0 | None | None |
-| white_tint | 0 | None | None |
-| clip | 0 | None | None |
+| 0.2–0.4 | 3 | 0.301 | 1.000 |
+| 0.4–0.6 | 24 | 0.503 | 0.542 |
+| 0.6–0.8 | 1 | 0.709 | 1.000 |
 
-Overall GP **1.0000**; linear BT **1.0000**. Actual-default target ≥0.9: **PASS**. No target-driven selection or label flipping.
+## Held-title slider selection
 
-Skipped frame/defect combinations: 97; reasons: no YuNet face boxes; no invented face mask (78); no bright neutral source pixels (19).
+Pairwise models rank candidates by their mean predicted win probability against the six real alternatives. They no longer compare against a synthetic average image. Errors measure distance to the selected offered level, not to an inferred continuous optimum. The fitted constant minimises training-only weighted absolute error. Fixed 1.25 is a numeric policy baseline, not one of the seven selectable levels.
 
-## Per-defect contributions
-
-Final-fit absolute linear logit contributions (or nonadditive GP group-ablation effects), normalized within each row set. These are learned model contributions, not causal certification and not forced to match the injected type.
-
-| evaluated rows | skin | black_floor | white_tint | clip | gamut_sky | detail_tone |
-|---|---:|---:|---:|---:|---:|---:|
-| hard A/B | 0.1099 | 0.0042 | 0.4085 | 0.0000 | 0.4272 | 0.0501 |
-| all damage | 0.0861 | 0.1203 | 0.1762 | 0.1105 | 0.0886 | 0.4184 |
-
-Direct damage diagnostics (same clean frame reference; no fabricated response):
-
-| type | skin hue p95 delta (deg) | black floor delta (nit) | white tint delta (ICtCp) | clip fraction delta |
+| Pairwise model | Mean selected-level error | Fixed 1.25 error | Training-only constant error | Mean rank error |
 |---|---:|---:|---:|---:|
+| gp | 0.2350 | 0.1400 | 0.1000 | 2.7500 |
+| linear | 0.2350 | 0.1400 | 0.1000 | 2.6500 |
+
+## Shared-utility Bradley–Terry / Plackett–Luce comparison
+
+shared per-render utility; two-choice BT plus seven-way PL first choice; no loser order or distance margins. Linear utility and elementwise-quadratic utility use the same visual feature vector. Quadratic utility can represent an interior optimum; an odd function of feature differences generally cannot do so when changes along the look axis are approximately linear. Inner selection uses inner title-macro mean NLL/log(number of choices), scored on hard pairs and sliders. The optional nonlinear GP remains a pairwise baseline, not a scalar utility model.
+
+| Choice model | Hard A/B accuracy | Hard A/B log-loss | Slider mean error | Slider title-mean error | Choice NLL | Prior NLL |
+|---|---:|---:|---:|---:|---:|---:|
+| pl_linear | 0.6071 | 0.6908 | 0.2000 | 0.2000 | 1.8549 | 1.9106 |
+| pl_quadratic | 0.5357 | 0.7524 | 0.2100 | 0.2100 | 1.8127 | 1.9106 |
+
+Best choice candidate: **pl_linear**. Teacher gate: **MISS** against the best fixed/training-only constant title-mean error 0.1000. candidate selected on these OOF results; independent blind validation still required. Uniform seven-way NLL is ln(7), about 1.946. The prior uses training-title slider counts only. No validation mappings are printed in live progress.
+
+## Damage evaluation
+
+Leave one named damage type/magnitude out, not an entire defect family or unseen source title. Real-pixel damage uses the original SDR as reference. No-op damages are explicitly skipped. Every feature row must belong to exactly one scored damage fold; absent folds cannot produce a PASS.
+
+| Type | Scored rows | GP accuracy | Linear accuracy |
+|---|---:|---:|---:|
+| skin_hue_2deg | 2 | 1.0000 | 1.0000 |
+| skin_hue_5deg | 2 | 1.0000 | 1.0000 |
+| skin_hue_10deg | 2 | 1.0000 | 1.0000 |
+| black_lift_0.2nit | 10 | 1.0000 | 1.0000 |
+| black_lift_0.5nit | 10 | 1.0000 | 1.0000 |
+| black_lift_1nit | 10 | 1.0000 | 1.0000 |
+| white_tint | 4 | 0.0000 | 0.0000 |
+| clip | 10 | 0.0000 | 0.0000 |
+
+Selected pairwise model: 0.7200 over 50 scored rows; coverage plus ≥0.9 gate: **MISS**. No damage target is used to select hyperparameters.
+
+## Reproducibility and live progress
+
+Cache: `C:\converter-project\halide-onnx-scene-director\cmake-build-director\loupe-pixels-v5`; source manifest schema 4. `manifest.json` records every source seek/crop/decoder command and rating/key fingerprints; `results.json` contains the full census and predictions. `features.npz` uses numeric/string arrays only and loads with allow_pickle=False. The original v0 report is historical, not a result of this refit.
+
+`progress.jsonl` mirrors the live job output: phase, completed/total folds, accepted optimizer iteration, iteration limit, objective loss and elapsed time. Loupe iterations are not SD-net epochs. No fictional ETA or withheld clip identities are emitted.
+
+Numerical checks: PQ anchors/round-trip; ICtCp masked +5deg hue; pixel defect responses; soft/margin probit and BT finite-difference gradients/curvatures; GP/BT sign, swap symmetry, zero-difference, MAP stationarity and posterior variance; censored slider constraints and positive-margin separation checks passed.
+
+Ratings SHA256: `a6956553c5f20800c34647eee51513245d13faab2756ff76144601a8177ce828`. Slider SHA256: `19136dfd94e137e0e4de67ba30b8260796777110815cc6fedb0a36ccf580f4ca`.
+
+## Record dispositions
+
+| Line | Pair | Source start | Disposition | Credit | Reason |
+|---:|---|---:|---|---|---|
+| 1 | review/barbie_full44 | 44.56 | kept | False | exact key/source start/crop and original SDR decoded |
+| 2 | calib/sv_look | 12.88 | kept | False | exact key/source start/crop and original SDR decoded |
+| 3 | calib/noc_look | 9.05 | kept | False | exact key/source start/crop and original SDR decoded |
+| 4 | calib/cat_look | 0.5 | kept | False | exact key/source start/crop and original SDR decoded |
+| 5 | calib/hg_look | 0.5 | kept | False | exact key/source start/crop and original SDR decoded |
+| 6 | calib/dune_det | 83.33 | kept | False | exact key/source start/crop and original SDR decoded |
+| 7 | calib/qp_det | 41.08 | kept | False | exact key/source start/crop and original SDR decoded |
+| 8 | calib/sv_det | 77.75 | kept | False | exact key/source start/crop and original SDR decoded |
+| 9 | calib/qp_ctl | None | excluded | False | identical A/B settings: control |
+| 10 | calib2/pair01 | 12.88 | kept | False | exact key/source start/crop and original SDR decoded |
+| 11 | calib2/pair02 | 17.27 | excluded | False | no explicit directional preference |
+| 12 | calib2/pair03 | 77.75 | kept | False | exact key/source start/crop and original SDR decoded |
+| 13 | calib2/pair04 | 9.05 | kept | False | exact key/source start/crop and original SDR decoded |
+| 14 | calib2/pair05 | 12.8 | kept | False | exact key/source start/crop and original SDR decoded |
+| 15 | calib2/pair06 | 74.16 | kept | False | exact key/source start/crop and original SDR decoded |
+| 16 | calib2/pair07 | 83.33 | kept | False | exact key/source start/crop and original SDR decoded |
+| 17 | calib2/pair08 | 19.64 | excluded | False | identical A/B settings: control |
+| 18 | calib3/pair01 | 63.92 | kept | False | exact key/source start/crop and original SDR decoded |
+| 19 | calib3/pair02 | 42.46 | kept | False | exact key/source start/crop and original SDR decoded |
+| 20 | calib3/pair03 | 102.83 | kept | False | exact key/source start/crop and original SDR decoded |
+| 21 | calib3/pair04 | 75.28 | kept | False | exact key/source start/crop and original SDR decoded |
+| 22 | calib3/pair05 | 80.5 | excluded | False | no explicit directional preference |
+| 23 | calib3/pair06 | 33.0 | kept | False | exact key/source start/crop and original SDR decoded |
+| 24 | calib3/pair07 | 26.5 | kept | False | exact key/source start/crop and original SDR decoded |
+| 25 | calib3/pair08 | 39.08 | kept | False | exact key/source start/crop and original SDR decoded |
+| 26 | calib3/pair09 | 19.52 | kept | False | exact key/source start/crop and original SDR decoded |
+| 27 | calib3/pair10 | 71.03 | kept | False | exact key/source start/crop and original SDR decoded |
+| 28 | calib3/pair11 | 33.5 | kept | False | exact key/source start/crop and original SDR decoded |
+| 29 | calib3/pair12 | 10.0 | excluded | False | identical A/B settings: control |
+| 30 | v4review2/pair01 | 12.88 | kept | False | exact key/source start/crop and original SDR decoded |
+| 31 | v4review2/pair02 | 102.83 | kept | False | exact key/source start/crop and original SDR decoded |
+| 32 | v4review2/pair03 | 80.5 | kept | False | exact key/source start/crop and original SDR decoded |
+| 33 | v4review2/pair04 | 17.27 | kept | False | exact key/source start/crop and original SDR decoded |
+| 34 | v4review2/pair05 | 71.03 | kept | False | exact key/source start/crop and original SDR decoded |
+| 35 | v4review2/pair06 | 75.28 | kept | False | exact key/source start/crop and original SDR decoded |
+| 36 | v4review2/pair07 | 12.88 | excluded | False | no explicit directional preference |
+| 37 | v4review2/pair08 | 102.83 | excluded | False | no explicit directional preference |
+| 38 | v4review2/pair09 | 80.5 | kept | False | exact key/source start/crop and original SDR decoded |
+| 39 | v4review2/pair10 | 17.27 | kept | False | exact key/source start/crop and original SDR decoded |
+| 40 | v4review2/pair11 | 71.03 | kept | False | exact key/source start/crop and original SDR decoded |
+| 41 | v4review2/pair12 | 75.28 | kept | False | exact key/source start/crop and original SDR decoded |
+| 42 | v4review2/pair13 | 71.03 | excluded | False | identical A/B settings: control |
+| 43 | calib5/pair01 | 5692.579 | kept | False | exact key/source start/crop and original SDR decoded |
+| 44 | calib5/pair02 | 1056.228 | kept | False | exact key/source start/crop and original SDR decoded |
+| 45 | calib5/pair03 | 6584.747 | kept | False | exact key/source start/crop and original SDR decoded |
+| 46 | calib5/pair04 | 5799.094 | kept | True | exact key/source start/crop and original SDR decoded |
+| 47 | calib5/pair05 | 5063.111 | kept | False | exact key/source start/crop and original SDR decoded |
+| 48 | calib5/pair06 | 5352.765 | kept | False | exact key/source start/crop and original SDR decoded |
+| 49 | calib5/pair07 | 109.782 | kept | False | exact key/source start/crop and original SDR decoded |
+| 50 | calib5/pair08 | 672.405 | kept | False | exact key/source start/crop and original SDR decoded |
+| 51 | calib5/pair09 | 171.553 | kept | False | exact key/source start/crop and original SDR decoded |
+| 52 | calib5/pair10 | 3113.415 | kept | False | exact key/source start/crop and original SDR decoded |
+| 53 | calib5/pair11 | 7915.38 | kept | True | exact key/source start/crop and original SDR decoded |
+| 54 | calib5/pair12 | 1008.379 | kept | False | exact key/source start/crop and original SDR decoded |
+| 55 | calib5/pair13 | 3768.329 | kept | False | exact key/source start/crop and original SDR decoded |
+| 56 | calib5/pair14 | 6477.646 | kept | False | exact key/source start/crop and original SDR decoded |
+| 57 | calib5/pair15 | 8018.03 | kept | True | exact key/source start/crop and original SDR decoded |
+| 58 | calib5/pair16 | 3046.617 | kept | False | exact key/source start/crop and original SDR decoded |
+| 59 | calib5/pair17 | 5085.744 | kept | False | exact key/source start/crop and original SDR decoded |
+| 60 | calib5/pair18 | 6990.529 | kept | True | exact key/source start/crop and original SDR decoded |
+| 61 | calib5/pair20 | 2714.571 | kept | False | exact key/source start/crop and original SDR decoded |
 
 ## Limits
 
-Tiny preference sample; B-side imbalance; one-frame-reference masks per sampled frame; downscaled spatial evidence, not temporal quality or banding certification. Damage LODO tests unseen magnitudes/types on already represented source shots, not unseen titles. Test-set metric improvements are not guaranteed; the measured result above is authoritative.
+Small, correlated dataset from one observer. These are cross-validation comparisons used for development, not a fresh blind quality win. Source masks and three sampled frames can miss localized/temporal defects. The 17 pixel features are not interchangeable with the old ten aggregate features. No full film relabelling or SD training is certified by this report.
 
-## Slider whole-title-out evaluation (default-model OOF; censor-aware)
+## Executed commands and parent verification
 
-Mean rank error **1.800** ranks; mean selected-level error **0.160** look units; fixed-1.25 mean selected-level error **0.140**; train-fold best-constant mean selected-level error **0.100**. Each slider scored by a same-kind model refit excluding the held title's pairs, slider rows and damage windows (true whole-title-out; per-slider hyperparameter reselection). Per-level score = utility of that level versus the mean of the other six (margin-free latent score); rank 0 = chosen level top-ranked. Censored 1.0/1.6 choices are in-range ordinal evidence only, never exact-optimum regression. Train-fold best constant uses the most frequent chosen level among other titles (no held-title leakage); fixed 1.25 needs no fitting.
+From the scene-director worktree:
 
-| shot | title | chosen | pred_top | rank_err | sel_err | fixed_sel_err | const_sel_err | censored |
-|---|---|---:|---:|---:|---:|---:|---:|---|
-| slider20 | mad_max | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
-| slider03 | severance_s01 | 1 | 1.1 | 1 | 0.10 | 0.25 | 0.10 | at-most |
-| slider10 | black_panther | 1.2 | 1 | 2 | 0.20 | 0.05 | 0.10 | None |
-| slider13 | f1 | 1.3 | 1.6 | 3 | 0.30 | 0.05 | 0.20 | None |
-| slider05 | drive | 1.2 | 1 | 2 | 0.20 | 0.05 | 0.10 | None |
-| slider02 | mad_max | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
-| slider09 | matrix | 1 | 1 | 0 | 0.00 | 0.25 | 0.10 | at-most |
-| slider12 | drive | 1 | 1.1 | 2 | 0.10 | 0.25 | 0.10 | at-most |
-| slider04 | severance_s01 | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
-| slider17 | oppenheimer | 1.3 | 1 | 6 | 0.30 | 0.05 | 0.20 | None |
-| slider01 | john_wick | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
-| slider19 | matrix | 1.4 | 1 | 4 | 0.40 | 0.15 | 0.30 | None |
-| slider15 | silo_s01 | 1.3 | 1 | 4 | 0.30 | 0.05 | 0.20 | None |
-| slider14 | silo_s01 | 1 | 1 | 0 | 0.00 | 0.25 | 0.10 | at-most |
-| slider08 | black_panther | 1.1 | 1.1 | 0 | 0.00 | 0.15 | 0.00 | None |
-| slider07 | matrix | 1.4 | 1 | 3 | 0.40 | 0.15 | 0.30 | None |
-| slider16 | matrix | 1.3 | 1 | 3 | 0.30 | 0.05 | 0.20 | None |
-| slider11 | f1 | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
-| slider18 | oppenheimer | 1.1 | 1.1 | 0 | 0.00 | 0.15 | 0.00 | None |
-| slider06 | john_wick | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
+```text
+C:/Users/samha/AppData/Local/Programs/Python/Python313/python.exe -u -B tools/state_aware/loupe.py --prepare-only --cache cmake-build-director/loupe-pixels-v5 --reuse-cache cmake-build-director/loupe-pixels-v3 --reuse-cache cmake-build-director/loupe-pixels-v4 --ffmpeg C:/converter-project/halide-onnx-scene-director/cmake-build-director/_deps/ffmpegsdk-src/bin/ffmpeg.exe --ffprobe C:/converter-project/halide-onnx-scene-director/cmake-build-director/_deps/ffmpegsdk-src/bin/ffprobe.exe
+C:/Users/samha/AppData/Local/Programs/Python/Python313/python.exe -u -B tools/state_aware/loupe.py --offline --cache cmake-build-director/loupe-pixels-v5 --progress-log cmake-build-director/loupe-pixels-v5/refit-progress.jsonl --report results-postreview-loupe.md
+C:/Users/samha/AppData/Local/Programs/Python/Python313/python.exe -B -m unittest discover -s tools/state_aware -p "test_loupe_*.py"
+```
 
-## Credit sensitivity (excluded from primary; scored by primary model)
+- Preparation: 738.736 s; all 53 resolved pairs and 20 sliders completed.
+- Feature extraction, nested fits and evaluation: 1462.324 s.
+- Final accepted optimizer iterations: GP 5, pairwise BT 6, linear-utility PL 14, quadratic-utility PL 12. Limits were 100 and 250 respectively; convergence stopped them earlier. These are not SD-net epochs.
+- All 16 regression tests passed. Parent independently checked all source starts against keys, loaded all NPZ arrays without pickle, replayed one real source/render feature difference exactly, verified all 50 damage rows are assigned/scored, loaded both frozen pairwise models, and normalized every saved choice-model prediction.
+- SD-net telemetry was smoke-exercised for two actual optimizer epochs on an existing feature fixture. Logged and silent runs produced identical weights; epoch/iteration totals and finite losses were checked. This was a telemetry smoke, not a new production SD-net training run.
+- Future SD runs emit each epoch's online weighted MSE in normalized output units, optimizer step/total, epoch/total and elapsed time. Held-out evaluation appears once after training; it is not used as an epoch-selection signal.
 
-n=1; accuracy **0.0000**; log-loss **1.6153**; ids `calib5/pair11`.
-
-## Limitations and verdict
-
-MISS on slider generalization: model mean selected-level error exceeds both the fixed-1.25 and train-fold best-constant baselines. Damage LODO passes; A/B title-LOTO beats majority. No full relabel or SD training follows from this ticket; frozen model + feature order + compatible prediction API saved in the v4 cache (the 17 pixel features, not old 10 aggregate features).
-
-## Provenance and reproduction
-
-Cache: `cmake-build-director/loupe-pixels-v4/` (CACHE_VERSION 3). Exact commands, decoded data hashes, per-row census and raw metrics: `model.npz`, `results.json`, `features.npz`, `manifest.json` in that cache. No builds, lints, tests or formatters were run mid-flight; no SDtrainer code was changed.
-
+The earlier `loupe-pixels-v4` cache is preserved with `INVALIDATED.json`; never use it for teacher labels. The current PL teacher gate is a MISS, so no film relabelling or SD-net distillation was launched.
