@@ -13,7 +13,7 @@ Model names follow `docs/MODEL_CATALOG.md` on the `scene-director` branch: JD4, 
 ## 1. Lock v4 formation
 - [x] Native v4 path: #24 shadow taper, #25 path-to-white (scene-white + ShotWhite + premap), #28 sky/pastel gate (maths `dbf0869`, source-chromatic sky protection). Fixture parity against `ext/maths`; v3 byte-identical behind `D>J>F`.
 - [x] Blind v3-vs-v4 review (`G:\state-aware\v4review2\`): v4 accepted. It is now the default order (`D>J>V`).
-- [ ] v4.0.1 with Astra in the maths repo: #26 skin cooks, #29 hue stability; re-render the skin round on v4. Start from the leads in `docs/research/psychov30-review.md` §4.
+- [ ] v4.0.1 with Astra in the maths repo: #26 skin cooks, #29 hue stability; re-render the skin round (skin, 1.25 vs 1.1) on v4. Start from the leads in `docs/research/psychov30-review.md` §4 on the `scene-director` branch (PR #1).
 - [ ] Later v4.x: #32 peak guard (cost first), a revised #27 statistic (see 1b.3).
 
 ## 1b. v4 structural improvements (beyond parameter values)
