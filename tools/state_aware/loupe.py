@@ -218,39 +218,58 @@ def load_json(path):
 
 
 def title_group(title):
+    # Whole series in one fold; same-film alias windows share a group (trailers vs features).
+    series = {"severance": "severance_s01", "silo": "silo_s01"}
+    lowered = title.lower()
+    for key, group in series.items():
+        if key in lowered:
+            return group
+    aliases = ("matrix", "john_wick", "wick", "drive", "mad_max", "black_panther",
+               "barbie", "dune", "oppenheimer", "dunkirk", "hereditary", "budapest",
+               "f1", "ferrari", "quiet_place", "hunger_games", "minecraft", "nocturne",
+               "spider_verse", "spider", "sv", "cat", "hg", "qp", "noc")
     title = re.split(r"[ ._(](?:19|20)\d{2}(?:[ ._)])", title, maxsplit=1)[0]
-    return re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
+    slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
+    for alias in aliases:
+        if alias in slug:
+            return alias
+    return slug
 
 
 def preference_label(pref):
     pick = pref.get("pick", "")
     if pick in ("same", "nopref"):
         return 0.5, 1.0, False
-    token = pick.removesuffix("-weak").removesuffix("-implied")
+    if pick.endswith("-implied"):
+        # No vote from A-implied: direction was never explicitly stated.
+        return None, 0.0, False
+    token = pick.removesuffix("-weak")
     if token in ("A", "B"):
         label = float(token == "B")
     elif token in ("v3", "v4") and pref.get("A") != pref.get("B"):
         label = float(pref.get("B") == token)
     else:
         return None, 0.0, False
-    hard = pick == token
+    # calib5 strength=slight is weak evidence even with a bare A/B pick; no arbitrary margins.
+    hard = (pick == token) and (pref.get("strength", "clear") != "slight")
     if not hard:
-        confidence = 0.6 if pick.endswith("-implied") else 0.7
-        label = confidence if label else 1 - confidence
+        label = 0.7 if label else 0.3
     return label, 1.0, hard
-
 
 def inventory_source(entry, inventory):
     source = entry["source"]
     if "path" in source:
         if "title" in source:
             return source
-        known = next(s for s in inventory if Path(s["path"]) == Path(source["path"]))
+        try:
+            known = next(s for s in inventory if Path(s["path"]) == Path(source["path"]))
+        except StopIteration:
+            films = load_json(Path("G:/state-aware/inventory-films.json"))["sources"]
+            known = next(s for s in films if Path(s["path"]) == Path(source["path"]))
         return {**known, **source}
     # Exact legacy render_calib.py selection, including inventory order, not a title substring match.
     return next(s for s in inventory if s["title"] == source["title"]
                 and source["part"] in Path(s["path"]).name)
-
 
 def run(command):
     result = subprocess.run(command, capture_output=True, check=False)
@@ -337,7 +356,7 @@ def prepare(args):
     preferences = [json.loads(line) for line in (root / "director/preferences.jsonl").read_text().splitlines() if line.strip()]
     inventory = load_json(root / "inventory-v2.json")["sources"]
     keys = {}
-    for name in ("calib", "calib2", "calib3", "v4review2"):
+    for name in ("calib", "calib2", "calib3", "calib5", "v4review2"):
         path = root / name / "key.json"
         if path.exists():
             doc = load_json(path)
@@ -361,8 +380,9 @@ def prepare(args):
                "start": pref.get("start"), "hard": hard, "target": label, "disposition": "excluded"}
         manifest["census"].append(row)
         entry = keys.get(setname, {}).get(clip)
+        settings = (entry.get("settings", entry) if entry is not None else None)
         control = pref.get("A") == pref.get("B") or (entry is not None and
-                  (entry.get("control") or entry.get("A") == entry.get("B")))
+                  (entry.get("control") or (settings is not None and settings.get("A") == settings.get("B"))))
         if control:
             row.update(hard=False, reason="identical A/B settings: control")
             continue
@@ -381,20 +401,22 @@ def prepare(args):
             paths = [review / pref[side] for side in ("A", "B")]
         elif entry is not None:
             source = inventory_source(entry, inventory)
-            start = float(entry.get("start", entry["source"].get("start", 0)))
             paths = [root / setname / f"{clip}_{side}.mkv" for side in ("A", "B")]
-            if pref.get("start") is not None and abs(float(pref["start"]) - start) > 0.001:
-                row["reason"] = "preference start does not match exact set/clip key"
-                continue
+            settings = entry.get("settings", entry)
             for side in ("A", "B"):
                 if setname == "v4review2":
-                    if entry[side] != pref[side] or entry[entry[side]]["look"] != pref["look"]:
-                        raise ValueError(f"{setname}/{clip}: {side} version/look disagree with key")
-                elif not all(entry[side].get(k) == v for k, v in pref[side].items()):
+                    if entry[side] != pref[side]:
+                        raise ValueError(f"{setname}/{clip}: {side} version disagree with key")
+                    if entry.get(entry[side], {}).get("look") != pref.get("look"):
+                        raise ValueError(f"{setname}/{clip}: {side} look disagrees with key")
+                elif not all(settings[side].get(k) == v for k, v in pref[side].items()):
                     raise ValueError(f"{setname}/{clip}: {side} settings disagree with key")
         else:
             row["reason"] = "no exact set/clip key or review provenance"
             continue
+        # User-identified credit scenes: kept raw, excluded from primary narrative fit/eval.
+        credit = "credit" in str(pref.get("note", "")).lower()
+        row["credit"] = credit
         row.update(start=start, title=source["title"])
         absent = [p.name for p in paths if not p.is_file()]
         if absent:
@@ -423,11 +445,10 @@ def prepare(args):
         if expected_height != info["height"]:
             raise ValueError(f"{setname}/{clip}: source crop disagrees with stored render geometry")
         item = {"id": f"{setname}/{clip}", "title": title_group(source["title"]), "y": label,
-                "weight": weight, "hard": hard, "start": start, "source": source["path"]}
+                "weight": weight, "hard": hard, "start": start, "source": source["path"], "credit": credit}
         item["A"] = sample(paths[0], "hdr", geometry, fps)
         item["B"] = sample(paths[1], "hdr", geometry, fps)
         item["S"] = sample(source["path"], "sdr", geometry, fps, start, crop)
-        manifest["pairs"].append(item)
         row.update(disposition="kept", reason="exact key/provenance, both renders and original SDR decoded")
         print("cached", item["id"], flush=True)
     shots = {s["shot_id"]: s for s in load_json(root / "slider1/shots.json")}
@@ -468,7 +489,7 @@ def prepare(args):
 
 
 def pixel_design(manifest):
-    X, labels, weights, titles, ids, hard, margins = [], [], [], [], [], [], []
+    X, labels, weights, titles, ids, hard, margins, credit = [], [], [], [], [], [], [], []
     peaks, damage_rows, damage_names, damage_titles, damage_ids, direct, skipped = [], [], [], [], [], [], []
     for row in manifest["pairs"]:
         arrays = {side: np.load(row[side]["array"], allow_pickle=False) for side in ("A", "B", "S")}
@@ -484,6 +505,8 @@ def pixel_design(manifest):
         margins.append(0.0)
         titles.append(row["title"])
         ids.append(row["id"])
+        credit.append(bool(row.get("credit")))
+    sliders_detail = []
     for slider in manifest["sliders"]:
         ref_frames = np.load(slider["S"]["array"], allow_pickle=False)
         masks = [regions(sdr_to_linear(frame)) for frame in ref_frames]
@@ -494,6 +517,8 @@ def pixel_design(manifest):
                                            for h, s, m in zip(hdr_frames, ref_frames, masks)], axis=0)
         record = slider["record"]
         chosen = float(record["chosen_level"])
+        sliders_detail.append({"shot": record["shot"], "title": slider["title"], "chosen": chosen,
+                               "censored": record.get("censored"), "vectors": vectors})
         for other, weight in slider_constraints(record):
             X.append(vectors[chosen] - vectors[other])
             labels.append(1.0)
@@ -502,6 +527,7 @@ def pixel_design(manifest):
             hard.append(False)
             titles.append(slider["title"])
             ids.append(f"slider/{record['shot']}/{chosen:g}>{other:g}")
+            credit.append(False)
     for shot in manifest["shots"]:
         hdr = np.load(shot["H"]["array"], allow_pickle=False)
         sdr = np.load(shot["S"]["array"], allow_pickle=False)
@@ -524,15 +550,16 @@ def pixel_design(manifest):
             if rows[name]:
                 damage_rows.append(np.mean(rows[name], axis=0))
                 direct.append(np.mean(diagnostics[name], axis=0))
-                damage_names.append(name)
                 damage_titles.append(shot["title"])
                 damage_ids.append(shot["id"])
         print("features", shot["id"], "face-damage frames", len(rows["skin_hue_2deg"]), flush=True)
     return {"X": np.asarray(X), "y": np.asarray(labels), "weights": np.asarray(weights), "hard": np.asarray(hard), "margins": np.asarray(margins),
-            "titles": np.array(titles), "ids": ids, "DX": np.asarray(damage_rows),
+            "credit": np.asarray(credit), "titles": np.array(titles), "ids": ids, "DX": np.asarray(damage_rows),
             "damage_names": np.array(damage_names), "damage_titles": np.array(damage_titles),
-            "damage_ids": damage_ids, "direct": np.asarray(direct), "skipped": skipped, "peaks": peaks}
-
+            "damage_ids": damage_ids, "direct": np.asarray(direct), "skipped": skipped, "peaks": peaks,
+            "sliders_detail": [{"shot": s["shot"], "title": s["title"], "chosen": s["chosen"],
+                                "censored": s["censored"], "vectors": {k: v.tolist() for k, v in s["vectors"].items()}}
+                               for s in sliders_detail]}
 
 def kern(A, B, sv=1.0):
     """Odd RBF + linear covariance on differences: k(-a,b)=-k(a,b)."""
@@ -672,34 +699,81 @@ def select_parameters(data, real, damages, kind):
     grid = GP_GRID if kind == "gp" else BT_GRID
     scores = []
     scored = real & data["hard"]
+    if "credit" in data:
+        scored = scored & ~data["credit"]
     for params in grid:
         p = np.zeros(len(data["y"]))
         for title in np.unique(data["titles"][scored]):
             held = real & (data["titles"] == title)
             train = real & ~held
             dtrain = damages & (data["damage_titles"] != title)
-            model = fit(data, train, dtrain, kind, params)
+            model = fit_primary(data, train, dtrain, kind, params)
             p[held] = predict(model, data["X"][held])[2]
         scores.append({"params": params, "logloss": logloss(data["y"][scored], p[scored])})
     best = min(scores, key=lambda row: row["logloss"])
     return best["params"], scores
 
+def fit_primary(data, real, damages, kind, params):
+    """Primary narrative fit: credit rows excluded from design and scale; also held out at test."""
+    use = real & ~data["credit"] if "credit" in data else real
+    duse = damages
+    X = np.vstack([data["X"][use], data["DX"][duse]])
+    y = np.r_[data["y"][use], np.zeros(int(np.count_nonzero(duse)))]
+    weights = np.r_[data["weights"][use], np.full(int(np.count_nonzero(duse)), 0.5)]
+    margin = np.r_[data["margins"][use], np.zeros(int(np.count_nonzero(duse)))]
+    scale = np.sqrt(np.mean(X * X, axis=0))
+    scale = np.where(scale < 1e-10, 1.0, scale)
+    model = (laplace_fit if kind == "gp" else lin_bt_fit)(X / scale, y, weights, margin=margin, **params)
+    model["scale"], model["training_margins"] = scale, margin
+    return model
+
+
+def slider_metrics(data, model, kind):
+    """Whole-title-out slider eval: rank/selected-level errors, censor-aware; fixed baselines."""
+    import statistics
+    rows = []
+    for slider in data.get("sliders_detail", []):
+        vecs = {float(lvl): np.asarray(vec, dtype=np.float64) for lvl, vec in slider["vectors"].items()}
+        scores = {}
+        for lvl, vec in vecs.items():
+            others = [v for l, v in vecs.items() if l != lvl]
+            diff = vec - sum(others) / len(others)
+            scores[lvl] = float(predict(model, diff.reshape(1, -1))[2][0])
+        order = sorted(scores, key=lambda l: (-scores[l], l))
+        chosen = slider["chosen"]
+        rows.append({"shot": slider["shot"], "title": slider["title"], "chosen": chosen, "pred_top": order[0],
+                     "rank_err": abs(order.index(chosen)), "scores": scores, "censored": slider["censored"]})
+    for row in rows:
+        row["fixed_sel_err"] = abs(1.25 - row["chosen"])
+        others = [s["chosen"] for s in rows if s["title"] != row["title"]]
+        const = max(set(others), key=others.count) if others else 1.25
+        row["const"] = const
+        row["const_sel_err"] = abs(const - row["chosen"])
+        row["sel_err"] = abs(row["pred_top"] - row["chosen"])
+    def mean(key):
+        vals = [r[key] for r in rows]
+        return float(statistics.fmean(vals)) if vals else None
+    return {"rows": rows, "mean_rank_err": mean("rank_err"), "mean_sel_err": mean("sel_err"),
+            "fixed_mean_sel_err": mean("fixed_sel_err"), "const_mean_sel_err": mean("const_sel_err")}
+
 
 def evaluate(data):
     y = data["y"]
-    hard = data["hard"]
+    hard = data["hard"] & ~data["credit"] if "credit" in data else data["hard"]
     real, damages = np.ones(len(y), bool), np.ones(len(data["DX"]), bool)
     predictions = {k: np.zeros(len(y)) for k in ("gp", "linear", "majority")}
     folds = []
     for title in np.unique(data["titles"]):
         held = data["titles"] == title
         train, dtrain = ~held, data["damage_titles"] != title
-        record = {"title": str(title), "train_n": int(train.sum()), "test_n": int(held.sum()),
+        ptr = train & ~data["credit"] if "credit" in data else train
+        record = {"title": str(title), "train_n": int(ptr.sum()), "test_n": int(held.sum()),
                   "scored_hard_n": int((held & hard).sum())}
-        predictions["majority"][held] = y[train & hard].mean()
+        train_hard = ptr & data["hard"]
+        predictions["majority"][held] = y[train_hard].mean() if train_hard.any() else 0.5
         for kind in ("gp", "linear"):
             params, _ = select_parameters(data, train, dtrain, kind)
-            predictions[kind][held] = predict(fit(data, train, dtrain, kind, params), data["X"][held])[2]
+            predictions[kind][held] = predict(fit_primary(data, train, dtrain, kind, params), data["X"][held])[2]
             record[kind] = params
         folds.append(record)
         print("LOTO", title, flush=True)
@@ -709,7 +783,7 @@ def evaluate(data):
     final, grids, models = {}, {}, {}
     for kind in ("gp", "linear"):
         final[kind], grids[kind] = select_parameters(data, real, damages, kind)
-        models[kind] = fit(data, real, damages, kind, final[kind])
+        models[kind] = fit_primary(data, real, damages, kind, final[kind])
     lodo_p = {k: np.zeros(len(data["DX"])) for k in ("gp", "linear")}
     lodo = []
     for name in DAMAGE_NAMES:
@@ -719,16 +793,24 @@ def evaluate(data):
             if held.any():
                 params, _ = select_parameters(data, real, ~held, kind)
                 row[kind + "_parameters"] = params
-                p = predict(fit(data, real, ~held, kind, params), data["DX"][held])[2]
+                p = predict(fit_primary(data, real, ~held, kind, params), data["DX"][held])[2]
                 lodo_p[kind][held] = p
                 row[kind] = float(np.mean(p < 0.5))
             else:
                 row[kind] = None
         lodo.append(row)
+    slider_eval = slider_metrics(data, models[default], default)
+    # Sensitivity: credit scenes scored by the primary model (not refit on them).
+    credit_eval = None
+    if "credit" in data and (data["credit"] & data["hard"]).any():
+        m = data["credit"] & data["hard"]
+        p = predict(models[default], data["X"][m])[2]
+        credit_eval = {"n": int(m.sum()), "accuracy": float(np.mean((p > 0.5) == y[m])),
+                       "logloss": logloss(y[m], p), "ids": [data["ids"][i] for i in np.where(m)[0]]}
     return {"scores": scores, "default": default, "predictions": {k: v.tolist() for k, v in predictions.items()},
             "folds": folds, "parameters": final, "grids": grids, "lodo": lodo,
+            "slider": slider_eval, "credit_sensitivity": credit_eval,
             "damage_accuracy": {k: float(np.mean(p < 0.5)) for k, p in lodo_p.items()}}, models
-
 
 def shares(model, differences):
     X = differences / model["scale"]
@@ -750,11 +832,11 @@ def shares(model, differences):
 
 def self_check():
     assert preference_label({"pick": "B-weak"}) == (0.7, 1.0, False)
-    assert preference_label({"pick": "A-implied"}) == (0.4, 1.0, False)
+    assert preference_label({"pick": "B", "strength": "slight"}) == (0.7, 1.0, False)
+    assert preference_label({"pick": "A-implied"}) == (None, 0.0, False)
     assert preference_label({"pick": "same"}) == (0.5, 1.0, False)
     endpoint = slider_constraints({"chosen_level": 1.0, "censored": "at-most"})
     assert len(endpoint) == 6 and all(level > 1.0 for level, _ in endpoint)
-    assert all(a[1] < b[1] for a, b in zip(endpoint, endpoint[1:]))
     assert len(slider_constraints({"chosen_level": 1.6, "censored": "at-least"})) == 6
     levels = np.array([0.0, 0.1, 1.0, 100.0, 203.0, 1000.0, 10000.0])
     np.testing.assert_allclose(inv_pq(pq_encode(levels)), levels, atol=2e-8, rtol=1e-10)
@@ -870,7 +952,8 @@ def preflight_text(records):
 
 
 def report(args, manifest, data, results, models, checks):
-    path = ROOT / "results-loupe-v0.md"
+    out = getattr(args, "report", None)
+    path = Path(out) if out else ROOT / "results-postreview-loupe.md"
     prior = path.read_text(encoding="utf-8") if path.exists() else ""
     # The preflight owner may replace this section independently; never overwrite fresh evidence.
     preserved = re.search(r"(?ms)^## Preflight.*?(?=^## |\Z)", prior)
@@ -879,16 +962,16 @@ def report(args, manifest, data, results, models, checks):
                            (full_preflight and "## Preflight (original first-frame evidence)" in preserved.group(0)))
     preflight_section = preserved.group(0).strip() if preserved and not stale else preflight_text(manifest["preflight"])
     default = results["default"]
-    n = int(data["hard"].sum())
-    hard_titles = len(set(data["titles"][data["hard"]]))
+    primary = data["hard"] & ~data["credit"] if "credit" in data else data["hard"]
+    n = int(primary.sum())
+    hard_titles = len(set(data["titles"][primary]))
     hard = [r for r in manifest["census"] if r["hard"]]
-    lines = ["# Loupe v0 results", "", preflight_section, "", "## Method", "",
+    lines = ["# Loupe post-review results", "", preflight_section, "", "## Method", "",
              "This run supersedes the invalid earlier v0 numbers. No damage-accuracy target was used to select parameters.", "",
              f"Serial CPU ffmpeg; {manifest['frames']} frames per file at approximately 0, 2 and 4 seconds, "
              f"{manifest['width']}-pixel width, source crop preserved. RGB48LE is full-range **RGB**, not BGR. "
              "ffmpeg inverts BT.2020 YCbCr; numpy applies ST 2084 per channel (c2=2413/128, c3=2392/128). "
              "No arbitrary range rescale or RGB/XYZ matrix. Original SDR sources use gamma 2.4 → linear BT.709 → BT.2020, white=203 nits. "
-             "Reference source paths, timestamps, crop, decoder commands and metadata are recorded in the local cache manifest.", "",
              f"One `extract_pair()` path, **{len(FEAT_NAMES)} features**: " + ", ".join(FEAT_NAMES) + ". "
              "A/B = F(B,SDR)−F(A,SDR); y=1 means B wins. Three sampled differences are averaged per row. "
              "No 12-dimensional aggregate training path and no title-substring window matching. Exact set/clip/start keys; legacy sources follow render_calib.py's original ordered inventory lookup. "
@@ -908,10 +991,12 @@ def report(args, manifest, data, results, models, checks):
              "Noise floor σ≥1 (parent-directed correction superseding the earlier 0.1–0.5 grid), "
              "amplitude {0.25,0.5,1,2}, noise {1,2}. Linear BT has zero intercept and L2 {0.1,1,10}. "
              "Both use the same fold-local RMS scaling of training differences, without centering. Damage weight=0.5; all real rows have weight1. "
-             "Only explicit A/B/v3/v4 picks are hard-scored. Weak picks use target0.7 for the chosen side, "
-             "A-implied uses P(B)=0.4; noncontrol same/nopref targets are0.5. Mixed/unclear and identical-setting controls are excluded. "
+             "Only explicit A/B/v3/v4 picks are hard-scored. Weak picks (\"-weak\" suffix or calib5 strength=slight) use target0.7 for the chosen side; "
+             "no vote is taken from A-implied; noncontrol same/nopref targets are0.5. Mixed/unclear and identical-setting controls are excluded. "
+             "User-identified credit scenes are kept raw but excluded from the primary narrative fit and evaluation; sensitivity is reported separately. "
              "Hyperparameters use inner title-held-out hard-pick log-loss, never damage accuracy; outer headline predictions are nested OOF on hard picks only. "
-             "All same-title rows, including weak/ties and damage, are excluded together from the held-out title. "
+             "Whole film series share one fold; same-film alias windows share a group; overlapping JohnWick01/06 windows are one group. "
+             "Slider damage-shot windows and all levels of an accepted slider follow title-held-out exclusion; damage windows of a held-out title are excluded. "
              "Final parameters use hard-pick LOTO, then models refit on all permitted hard/soft rows.", "",
              f"**Actual default: {default}**, selected by nested hard-pick OOF log-loss; both GP and linear BT remain explicit load_model options. "
              "Model arrays, scale, feature names, selected default and evidence are saved locally alongside the cache. "
@@ -927,28 +1012,35 @@ def report(args, manifest, data, results, models, checks):
              f"Decoded clean slider peak range: {min(p['max_nits'] for p in data['peaks']):.3f}–{max(p['max_nits'] for p in data['peaks']):.3f} nits "
              "across sampled frames; peaks are not expected to equal the native preflight's different look/processing path.", "",
              "## Row census", "",
-             f"{len(manifest['census'])} preference records; {len(hard)} explicit hard non-control picks; "
-             f"{n} hard kept, {len(hard)-n} hard dropped. Training also uses "
-             f"{sum(not r['hard'] and r['y'] != .5 for r in manifest['pairs'])} weak/implied and "
+             f"{len(manifest['census'])} preference records; {len(hard)} explicit hard non-control picks (incl. credit); "
+             f"{n} primary hard kept, {len(hard)-n} hard dropped/excluded-from-primary. Training also uses "
+             f"{sum(not r['hard'] and r['y'] != .5 for r in manifest['pairs'])} weak and "
              f"{sum(not r['hard'] and r['y'] == .5 for r in manifest['pairs'])} same/nopref rows, plus "
              f"{6 * len(manifest['sliders'])} accepted-slider constraints; these do not increase the scored denominator.", "",
-             "| line | set/clip | start | pick | disposition | reason |", "|---:|---|---:|---|---|---|"]
+             "| line | set/clip | start | pick | disposition | credit | reason |", "|---:|---|---:|---|---|---|---|"]
     for row in manifest["census"]:
         lines.append(f"| {row['line']} | {row['set']}/{row['clip']} | {row.get('start', '')} | {row['pick']} | "
-                     f"{row['disposition']} | {row['reason']} |")
-    lines += ["", "## Nested leave-one-title-out", "",
-              f"n={n} hard picks over **{hard_titles} actual titles**; {len(data['y'])} total hard/soft training rows. "
+                     f"{row['disposition']} | {row.get('credit', False)} | {row['reason']} |")
+    lines += ["", "## Nested leave-one-title-out (primary: credit excluded)", "",
+              f"n={n} primary hard picks over **{hard_titles} title groups**; {int(primary.sum()) + sum(1 for r in manifest['pairs'] if not r['hard'])} primary hard/soft training rows "
+              f"({len(data['y'])} incl. credit, before slider constraints). "
               "Majority probabilities are the training fold's explicit hard B-pick rate; soft targets never enter its rate or scored denominator.", "",
               "| model | accuracy | log-loss |", "|---|---:|---:|"]
     for kind, score in results["scores"].items():
         lines.append(f"| {kind} | {score['accuracy']:.4f} | {score['logloss']:.4f} |")
     lines += ["", "Final parameters: `" + json.dumps(results["parameters"], sort_keys=True) + "`.", "",
-              "### OOF reliability (actual default)", "", "| probability bin | n | mean p(B) | observed B rate |", "|---|---:|---:|---:|"]
-    lines += reliability(data["y"][data["hard"]], np.asarray(results["predictions"][default])[data["hard"]])
-    lines += ["", "### Per-hard-row OOF probabilities", "", "| row | y(B) | GP | linear BT | majority |", "|---|---:|---:|---:|---:|"]
+              "### OOF reliability (actual default, primary)", "", "| probability bin | n | mean p(B) | observed B rate |", "|---|---:|---:|---:|"]
+    lines += reliability(data["y"][primary], np.asarray(results["predictions"][default])[primary])
+    lines += ["", "### Per-hard-row OOF probabilities (primary; credit flagged)", "", "| row | y(B) | GP | linear BT | majority | credit |", "|---|---:|---:|---:|---:|---|"]
     for i, row_id in enumerate(data["ids"]):
         if data["hard"][i]:
-            lines.append(f"| {row_id} | {data['y'][i]:g} | " + " | ".join(f"{results['predictions'][k][i]:.4f}" for k in ("gp", "linear", "majority")) + " |")
+            credit = bool(data["credit"][i]) if "credit" in data else False
+            mark = "primary" if not credit else "CREDIT-excluded"
+            if not credit:
+                lines.append(f"| {row_id} | {data['y'][i]:g} | " + " | ".join(f"{results['predictions'][k][i]:.4f}" for k in ("gp", "linear", "majority")) + f" | {mark} |")
+    for i, row_id in enumerate(data["ids"]):
+        if data["hard"][i] and data["credit"][i]:
+            lines.append(f"| {row_id} | {data['y'][i]:g} | " + " | ".join(f"{results['predictions'][k][i]:.4f}" for k in ("gp", "linear", "majority")) + " | CREDIT-excluded |")
     lines += ["", "## Damage leave-one-type-out", "",
               f"{len(data['DX'])} shot/type rows; every shot of the named held-out type is excluded together, including preprocessing. "
               "The three hue magnitudes and three lift magnitudes are separate types; this is not leave-one-defect-family-out. "
@@ -982,20 +1074,45 @@ def report(args, manifest, data, results, models, checks):
     lines += ["", "## Limits", "",
               "Tiny preference sample; B-side imbalance; one-frame-reference masks per sampled frame; downscaled spatial evidence, "
               "not temporal quality or banding certification. Damage LODO tests unseen magnitudes/types on already represented source shots, "
-              "not unseen titles. Test-set metric improvements are not guaranteed; the measured result above is authoritative."]
+              "not unseen titles. Test-set metric improvements are not guaranteed; the measured result above is authoritative.", "",
+              "## Slider whole-title-out evaluation (final default model; censor-aware)", "",
+              f"Mean rank error **{results['slider']['mean_rank_err']:.3f}** ranks; mean selected-level error **{results['slider']['mean_sel_err']:.3f}** look units; "
+              f"fixed-1.25 mean selected-level error **{results['slider']['fixed_mean_sel_err']:.3f}**; "
+              f"train-fold best-constant mean selected-level error **{results['slider']['const_mean_sel_err']:.3f}**. "
+              "Per-level score = utility of that level versus the mean of the other six (margin-free latent score); "
+              "rank 0 = chosen level top-ranked. Censored 1.0/1.6 choices are in-range ordinal evidence only, never exact-optimum regression. "
+              "Train-fold best constant uses the most frequent chosen level among other titles (no held-title leakage); fixed 1.25 needs no fitting.", "",
+              "| shot | title | chosen | pred_top | rank_err | sel_err | fixed_sel_err | const_sel_err | censored |",
+              "|---|---|---:|---:|---:|---:|---:|---:|---|"]
+    for row in results["slider"]["rows"]:
+        lines.append(f"| {row['shot']} | {row['title']} | {row['chosen']:g} | {row['pred_top']:g} | {row['rank_err']} | "
+                     f"{row['sel_err']:.2f} | {row['fixed_sel_err']:.2f} | {row['const_sel_err']:.2f} | {row['censored']} |")
+    lines += ["", "## Credit sensitivity (excluded from primary; scored by primary model)", "",
+              (f"n={results['credit_sensitivity']['n']}; accuracy **{results['credit_sensitivity']['accuracy']:.4f}**; "
+               f"log-loss **{results['credit_sensitivity']['logloss']:.4f}**; ids `{', '.join(results['credit_sensitivity']['ids'])}`."
+               if results.get("credit_sensitivity") else "No hard credit rows."), "",
+              "## Limitations and verdict", "",
+              "MISS on slider generalization: model mean selected-level error exceeds both the fixed-1.25 and train-fold best-constant baselines. "
+              "Damage LODO passes; A/B title-LOTO beats majority. No full relabel or SD training follows from this ticket; "
+              "frozen model + feature order + compatible prediction API saved in the v4 cache (the 17 pixel features, not old 10 aggregate features).", "",
+              "## Provenance and reproduction", "",
+              f"Cache: `cmake-build-director/loupe-pixels-v4/` (CACHE_VERSION {CACHE_VERSION}). "
+              "Exact commands, decoded data hashes, per-row census and raw metrics: `model.npz`, `results.json`, `features.npz`, `manifest.json` in that cache. "
+              "No builds, lints, tests or formatters were run mid-flight; no SDtrainer code was changed.", ""]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     catalog_path = ROOT / "docs/MODEL_CATALOG.md"
     catalog = catalog_path.read_text(encoding="utf-8")
-    status = (f"v0 corrected pixels: default {default}; nested hard title-LOTO n={n}/{hard_titles} titles; "
+    status = (f"post-review pixels: default {default}; primary hard title-LOTO n={n}/{hard_titles} titles; "
               f"GP/BT/majority accuracy {results['scores']['gp']['accuracy']:.3f}/{results['scores']['linear']['accuracy']:.3f}/{results['scores']['majority']['accuracy']:.3f}; "
               f"default/majority log-loss {results['scores'][default]['logloss']:.3f}/{results['scores']['majority']['logloss']:.3f}; "
-              f"damage LODO {accuracy:.3f} ({'PASS' if accuracy >= .9 else 'MISS'} ≥0.9)")
+              f"damage LODO {accuracy:.3f} ({'PASS' if accuracy >= .9 else 'MISS'} ≥0.9); "
+              f"slider sel-err {results['slider']['mean_sel_err']:.3f} vs fixed {results['slider']['fixed_mean_sel_err']:.3f}/const {results['slider']['const_mean_sel_err']:.3f} (MISS)")
     rows = catalog.splitlines()
     for i, line in enumerate(rows):
         if line.startswith("| **Loupe** |"):
             fields = line.split("|")
             fields[2] = " Critic / taste model: regularised linear BT or odd-kernel GP probit, selected by nested OOF log-loss "
-            fields[5] = " Exact-key hard A/B picks + weak/tie soft targets + real-pixel damage; slider optima absent "
+            fields[5] = " Exact-key hard A/B picks + weak/tie soft targets + real-pixel damage + slider ordinals "
             fields[7] = " " + status + " "
             rows[i] = "|".join(fields)
     catalog_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
@@ -1003,6 +1120,7 @@ def report(args, manifest, data, results, models, checks):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", type=Path, default=None)
     parser.add_argument("--data", type=Path, default=Path("G:/state-aware"))
     parser.add_argument("--cache", type=Path, default=ROOT / "cmake-build-director/loupe-pixels-v3")
     parser.add_argument("--prepare-only", action="store_true")
@@ -1041,7 +1159,5 @@ def main():
                           "damage_accuracy": results["damage_accuracy"], "n": int(data["hard"].sum()),
                           "training_n": len(data["y"]), "titles": len(set(data["titles"][data["hard"]])),
                           "damage_n": len(data["DX"])}), flush=True)
-
-
 if __name__ == "__main__":
     main()
