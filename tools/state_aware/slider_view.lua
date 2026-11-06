@@ -17,14 +17,34 @@ local count = #looks
 local cur = session.start_index
 local pending = nil
 local accepted = false
+local marking = false
+local chosen = nil
+local pick_elapsed = nil
+local marks = {}
 local started = mp.get_time()
+local reasons = session.reasons or {}
+
+local function tags(level)
+    local list = {}
+    for _, r in ipairs(reasons) do
+        if marks[level] and marks[level][r.name] then
+            list[#list + 1] = r.name
+        end
+    end
+    return #list > 0 and table.concat(list, ",") or "ok"
+end
 
 local function show()
-    mp.osd_message(string.format("%s  look %.1f (%d/%d)", session.shot_id, looks[cur + 1], cur + 1, count), 1.5)
+    if marking then
+        mp.osd_message(string.format("MARK  look %.1f (%d/%d): %s   [Enter: done]", looks[cur + 1], cur + 1, count,
+            tags(cur)), 3)
+    else
+        mp.osd_message(string.format("%s  look %.1f (%d/%d)", session.shot_id, looks[cur + 1], cur + 1, count), 1.5)
+    end
 end
 
 local function set_level(n)
-    if accepted or n < 0 or n >= count or n == cur then
+    if (accepted and not marking) or n < 0 or n >= count or n == cur then
         return
     end
     if pending == nil then
@@ -38,20 +58,58 @@ local function set_level(n)
     mp.set_property_number("playlist-pos", n)
 end
 
-local function accept()
-    if accepted or pending ~= nil then
-        return
-    end
+local function finish()
     accepted = true
+    local out_marks = {}
+    for level, set in pairs(marks) do
+        local list = {}
+        for name, on in pairs(set) do
+            if on then list[#list + 1] = name end
+        end
+        if #list > 0 then
+            table.sort(list)
+            out_marks[tostring(level)] = list
+        end
+    end
     local out = io.open(session.result_path .. ".tmp", "w")
-    out:write(utils.format_json({ chosen_index = cur, elapsed = mp.get_time() - started }))
+    out:write(utils.format_json({ chosen_index = chosen, elapsed = pick_elapsed,
+        marking_elapsed = mp.get_time() - started - pick_elapsed, marks = out_marks }))
     out:close()
     os.rename(session.result_path .. ".tmp", session.result_path)
     mp.command("quit")
 end
 
+local function accept()
+    if pending ~= nil then
+        return
+    end
+    if marking then
+        marking = false
+        finish()
+    elseif not accepted then
+        accepted = true
+        chosen = cur
+        pick_elapsed = mp.get_time() - started
+        if #reasons > 0 then
+            marking = true
+            show()
+        else
+            finish()
+        end
+    end
+end
+
+local function toggle(name)
+    if not marking then
+        return
+    end
+    marks[cur] = marks[cur] or {}
+    marks[cur][name] = not marks[cur][name]
+    show()
+end
+
 local function abort()
-    if accepted then
+    if accepted and not marking then
         return
     end
     mp.command("quit")
@@ -80,7 +138,11 @@ mp.add_forced_key_binding("SPACE", "slider-accept-space", accept)
 mp.add_forced_key_binding("q", "slider-abort-q", abort)
 mp.add_forced_key_binding("Q", "slider-abort-Q", abort)
 mp.add_forced_key_binding("ESC", "slider-abort-esc", abort)
+for _, r in ipairs(reasons) do
+    mp.add_forced_key_binding(r.key, "slider-mark-" .. r.name, function() toggle(r.name) end)
+end
 
 mp.register_script_message("slider-level", function(n) set_level(tonumber(n) - 1) end)
 mp.register_script_message("slider-accept", accept)
 mp.register_script_message("slider-abort", abort)
+mp.register_script_message("slider-mark", toggle)

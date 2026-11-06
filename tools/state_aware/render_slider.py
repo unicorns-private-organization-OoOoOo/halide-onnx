@@ -202,7 +202,7 @@ def main():
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--ffprobe", default="ffprobe")
     parser.add_argument("--work-dir", type=Path, default=Path("C:/tmp/slider-render"))
-    parser.add_argument("--proof-shots", nargs="+", default=["slider01", "slider02", "slider18"])
+    parser.add_argument("--proof-shots", nargs="*", default=["slider01", "slider02", "slider18"])
     args = parser.parse_args()
     if args.archive_existing and args.resume:
         parser.error("archive-existing and resume are mutually exclusive")
@@ -214,8 +214,8 @@ def main():
     stream_hash = C.sha256(R.STREAM)
     shots_text = (args.output / "shots.json").read_text(encoding="utf-8")
     shots = json.loads(shots_text)
-    if len(shots) != 20 or len({shot["shot_id"] for shot in shots}) != 20:
-        raise ValueError("Expected exactly 20 distinct slider shots")
+    if not shots or len({shot["shot_id"] for shot in shots}) != len(shots):
+        raise ValueError("Expected distinct slider shots")
     if not set(args.proof_shots).issubset({shot["shot_id"] for shot in shots}):
         raise ValueError("Unknown proof shot")
     if args.archive_existing:

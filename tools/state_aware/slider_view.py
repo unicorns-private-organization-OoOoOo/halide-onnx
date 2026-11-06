@@ -42,12 +42,12 @@ def resolve_mpv(mpv):
     return found
 
 
-def view_shot(shot_id, files, start_index, mpv, ipc):
+def view_shot(shot_id, files, start_index, mpv, ipc, reasons):
     with tempfile.TemporaryDirectory(prefix="slider-") as tmp:
         session = Path(tmp) / "session.json"
         result = Path(tmp) / "result.json"
         session.write_text(json.dumps({"shot_id": shot_id, "looks": LOOKS, "start_index": start_index,
-                                       "result_path": str(result)}))
+                                       "result_path": str(result), "reasons": reasons}))
         args = [mpv, f"--script={SCRIPT}", "--loop-file=inf", "--keep-open=yes", "--osd-level=1",
                 f"--playlist-start={start_index}"]
         if ipc:
@@ -87,6 +87,11 @@ def main():
             raise SystemExit(f"unknown argument: {a}")
     mpv = resolve_mpv(mpv)
     shots = json.loads((root / "shots.json").read_text())
+    reasons_path = root / "reasons.json"
+    reasons = json.loads(reasons_path.read_text()) if reasons_path.exists() else []
+    if reasons:
+        print("after accepting a pick: move between levels, toggle reasons on broken levels, Enter to finish:\n  "
+              + "  ".join(f"{r['key']}={r['name']}" for r in reasons), flush=True)
     done = logged_shots(log)
     rng = random.Random()
     order = shots[:]
@@ -105,13 +110,15 @@ def main():
         if missing:
             raise SystemExit(f"missing slider files for {shot_id}: {missing}")
         start_index = rng.randrange(len(LOOKS))
-        result = view_shot(shot_id, files, start_index, mpv, ipc)
+        result = view_shot(shot_id, files, start_index, mpv, ipc, reasons)
         if result is None:
             print(f"{shot_id}: aborted, nothing logged", flush=True)
             return
         level = LOOKS[int(result["chosen_index"])]
         rec = {"shot": shot_id, "chosen_level": level, "start_level": LOOKS[start_index],
                "seconds": round(float(result["elapsed"]), 1), "condition": condition}
+        if reasons:
+            rec["marks"] = {f"{LOOKS[int(i)]:.1f}": names for i, names in (result.get("marks") or {}).items()}
         if level == LOOKS[0]:
             rec["censored"] = "at-most"
         elif level == LOOKS[-1]:
