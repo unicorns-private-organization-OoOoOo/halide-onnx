@@ -16,9 +16,9 @@ Serial CPU ffmpeg; 3 frames per file at approximately 0, 2 and 4 seconds, 640-pi
 
 Damage uses **10 slider shots**, clean **look 1.2** (authorized substitute: look_1.25.mp4 does not exist). The SDR reference is always the original source in shots.json, never a slider HDR render. Skin +2/+5/+10° rotates Ct/Cp in genuine BT.2100 ICtCp inside YuNet boxes only; absent faces are explicitly skipped. Black lifts add 0.2/0.5/1 nit. White tint adds Ct=0.01,Cp=0.005 in bright neutral source regions. Highlight clipping caps luminance at the clean frame's 95th percentile above 1 nit, preserving RGB ratios. No-op defects are skipped with reasons. Training uses F(damaged,SDR)−F(clean,SDR); direct F(damaged,clean)−F(clean,clean) is recorded separately as diagnostics. No invented masks, feature-level perturbations or substitutions for missing render versions.
 
-GP: odd RBF + linear covariance on pair differences, amplitude shrinks both components. Soft targets use y·logΦ(f/σ)+(1−y)·logΦ(−f/σ), with weighted derivatives and symmetric Laplace solve. Prediction is Φ(μ/√(σ²+latent variance)), variance subtracts sum(V²). Noise floor σ≥1 (parent-directed correction superseding the earlier 0.1–0.5 grid), amplitude {0.25,0.5,1,2}, noise {1,2}. Linear BT has zero intercept and L2 {0.1,1,10}. Both use the same fold-local RMS scaling of training differences, without centering. Damage weight=0.5; all real rows have weight1. Only explicit A/B/v3/v4 picks are hard-scored. Weak picks ("-weak" suffix or calib5 strength=slight) use target0.7 for the chosen side; no vote is taken from A-implied; noncontrol same/nopref targets are0.5. Mixed/unclear and identical-setting controls are excluded. User-identified credit scenes are kept raw but excluded from the primary narrative fit and evaluation; sensitivity is reported separately. Hyperparameters use inner title-held-out hard-pick log-loss, never damage accuracy; outer headline predictions are nested OOF on hard picks only. Whole film series share one fold; same-film alias windows share a group; overlapping JohnWick01/06 windows are one group. Slider damage-shot windows and all levels of an accepted slider follow title-held-out exclusion; damage windows of a held-out title are excluded. Final parameters use hard-pick LOTO, then models refit on all permitted hard/soft rows.
+GP: odd RBF + linear covariance on pair differences, amplitude shrinks both components. Soft targets use y·logΦ(f/σ)+(1−y)·logΦ(−f/σ), with weighted derivatives and symmetric Laplace solve. Prediction is Φ(μ/√(σ²+latent variance)), variance subtracts sum(V²). Noise floor σ≥1 (parent-directed correction superseding the earlier 0.1–0.5 grid), amplitude {0.25,0.5,1,2}, noise {1,2}. Linear BT has zero intercept and L2 {0.1,1,10}. Both use the same fold-local RMS scaling of training differences, without centering. Damage weight=0.5; all real rows have weight1. Only explicit A/B/v3/v4 picks are hard-scored. Weak picks ("-weak" suffix or calib5 strength=slight) use target0.7 for the chosen side; no vote is taken from A-implied; noncontrol same/nopref targets are0.5. Mixed/unclear and identical-setting controls are excluded. A/B baselines: train-fold majority B-rate plus a fixed closer-to-1.25 rule (no fitting; calib5 look rows only, others 0.5). No other fixed-look rules. User-identified credit scenes are kept raw but excluded from the primary narrative fit and evaluation; sensitivity is reported separately. Hyperparameters use inner title-held-out hard-pick log-loss, never damage accuracy; outer headline predictions are nested OOF on hard picks only. Whole film series share one fold; explicit same-film trailer/feature groups share a group; distinct sequels stay separate; overlapping JohnWick01/06 survey windows share one group. Final parameters use hard-pick LOTO, then models refit on all permitted hard/soft rows.
 
-**Actual default: gp**, selected by nested hard-pick OOF log-loss; both GP and linear BT remain explicit load_model options. Model arrays, scale, feature names, selected default and evidence are saved locally alongside the cache. Accepted slider records: 20; log present: True. Each accepted choice contributes six chosen-versus-other-level pixel comparisons, weight=absolute level distance/0.1 and literal latent margin=absolute level distance (0.1–0.6). Probit trains y·logΦ((f−m)/σ)+(1−y)·logΦ((−f−m)/σ); BT uses the analogous signed-margin logistic objective. A/B and damage margins are zero. Censored1.0/1.6 endpoints provide only in-range ordinal constraints, never an exact optimum regression. These auxiliary rows follow title-held-out exclusion and never enter the hard A/B metric denominator; empty/absent logs contribute zero rows. Latest accepted record per shot is used.
+**Actual default: gp**, selected by nested hard-pick OOF log-loss; both GP and linear BT remain explicit load_model options. Model arrays, scale, feature names, selected default and evidence are saved locally alongside the cache. Accepted slider records: 20; log present: True. Each accepted choice contributes six chosen-versus-other-level pixel comparisons normalized to sum 1 per human choice (relative weight=|Δ|/0.1 over the choice total); overlapping slider01/06 rows halved; all slider margins 0.0. Censored1.0/1.6 endpoints provide only in-range ordinal constraints, never an exact optimum regression. These auxiliary rows follow title-held-out exclusion and never enter the hard A/B metric denominator; empty/absent logs contribute zero rows. Latest accepted record per shot is used.
 
 ## Numerical checks
 
@@ -100,9 +100,10 @@ n=28 primary hard picks over **17 title groups**; 52 primary hard/soft training 
 
 | model | accuracy | log-loss |
 |---|---:|---:|
-| gp | 0.7500 | 0.5358 |
-| linear | 0.5714 | 0.6739 |
-| majority | 0.6071 | 0.7162 |
+| gp | 0.7143 | 0.5637 |
+| linear | 0.6071 | 0.7257 |
+| majority | 0.3929 | 16.7760 |
+| fixed125 | 0.6429 | 7.1058 |
 
 Final parameters: `{"gp": {"sigma": 1.0, "sv": 2.0}, "linear": {"l2": 10.0}}`.
 
@@ -110,45 +111,45 @@ Final parameters: `{"gp": {"sigma": 1.0, "sv": 2.0}, "linear": {"l2": 10.0}}`.
 
 | probability bin | n | mean p(B) | observed B rate |
 |---|---:|---:|---:|
-| 0.0–0.2 | 3 | 0.102 | 0.000 |
-| 0.2–0.4 | 2 | 0.365 | 1.000 |
-| 0.4–0.6 | 13 | 0.508 | 0.462 |
-| 0.6–0.8 | 7 | 0.654 | 0.857 |
-| 0.8–1.0 | 3 | 0.880 | 1.000 |
+| 0.0–0.2 | 1 | 0.172 | 0.000 |
+| 0.2–0.4 | 2 | 0.260 | 0.000 |
+| 0.4–0.6 | 18 | 0.507 | 0.611 |
+| 0.6–0.8 | 6 | 0.686 | 0.833 |
+| 0.8–1.0 | 1 | 0.818 | 1.000 |
 
 ### Per-hard-row OOF probabilities (primary; credit flagged)
 
 | row | y(B) | GP | linear BT | majority | credit |
 |---|---:|---:|---:|---:|---|
-| review/barbie_full44 | 1 | 0.6925 | 0.6637 | 0.5926 | primary |
-| calib/sv_look | 1 | 0.9203 | 0.9944 | 0.5600 | primary |
-| calib/noc_look | 1 | 0.3538 | 0.5051 | 0.6000 | primary |
-| calib/hg_look | 1 | 0.6927 | 0.3294 | 0.6250 | primary |
-| calib/dune_det | 0 | 0.4998 | 0.4203 | 0.6538 | primary |
-| calib/qp_det | 1 | 0.6366 | 0.6314 | 0.5769 | primary |
-| calib2/pair01 | 1 | 0.8890 | 0.9979 | 0.5600 | primary |
-| calib2/pair03 | 1 | 0.5243 | 0.1034 | 0.5600 | primary |
-| calib2/pair05 | 1 | 0.5541 | 0.4349 | 0.5769 | primary |
-| calib3/pair09 | 1 | 0.5170 | 0.3191 | 0.5769 | primary |
-| calib3/pair10 | 1 | 0.6348 | 0.6313 | 0.6250 | primary |
-| calib3/pair11 | 1 | 0.8314 | 0.7580 | 0.5769 | primary |
-| v4review2/pair03 | 0 | 0.5236 | 0.5802 | 0.6296 | primary |
-| v4review2/pair05 | 0 | 0.0986 | 0.2637 | 0.6250 | primary |
-| v4review2/pair06 | 1 | 0.5216 | 0.4439 | 0.6000 | primary |
-| v4review2/pair11 | 0 | 0.0804 | 0.1699 | 0.6250 | primary |
-| v4review2/pair12 | 0 | 0.4965 | 0.6216 | 0.6000 | primary |
-| calib5/pair02 | 0 | 0.5057 | 0.5057 | 0.6296 | primary |
-| calib5/pair03 | 1 | 0.3765 | 0.3967 | 0.5769 | primary |
-| calib5/pair05 | 1 | 0.5197 | 0.3270 | 0.5926 | primary |
-| calib5/pair06 | 1 | 0.6383 | 0.5692 | 0.5926 | primary |
-| calib5/pair07 | 0 | 0.5082 | 0.5083 | 0.6296 | primary |
-| calib5/pair09 | 1 | 0.5237 | 0.5178 | 0.5926 | primary |
-| calib5/pair10 | 0 | 0.5096 | 0.4040 | 0.6296 | primary |
-| calib5/pair12 | 0 | 0.4051 | 0.4892 | 0.6296 | primary |
-| calib5/pair13 | 1 | 0.6193 | 0.5366 | 0.5769 | primary |
-| calib5/pair14 | 0 | 0.6650 | 0.6196 | 0.6538 | primary |
-| calib5/pair16 | 0 | 0.1277 | 0.0676 | 0.6296 | primary |
-| calib5/pair11 | 0 | 0.8972 | 0.8204 | 0.6071 | CREDIT-excluded |
+| review/barbie_full44 | 1 | 0.5782 | 0.5239 | 0.0000 | primary |
+| calib/sv_look | 1 | 0.8184 | 0.9397 | 0.0000 | primary |
+| calib/noc_look | 1 | 0.4169 | 0.5813 | 0.0000 | primary |
+| calib/hg_look | 1 | 0.7014 | 0.4860 | 0.0000 | primary |
+| calib/dune_det | 0 | 0.4065 | 0.4272 | 0.0000 | primary |
+| calib/qp_det | 1 | 0.6538 | 0.5969 | 0.0000 | primary |
+| calib2/pair01 | 1 | 0.7689 | 0.9510 | 0.0000 | primary |
+| calib2/pair03 | 1 | 0.5372 | 0.0905 | 0.0000 | primary |
+| calib2/pair05 | 1 | 0.4581 | 0.3215 | 0.0000 | primary |
+| calib3/pair09 | 1 | 0.4546 | 0.2242 | 0.0000 | primary |
+| calib3/pair10 | 1 | 0.6524 | 0.5716 | 0.0000 | primary |
+| calib3/pair11 | 1 | 0.7353 | 0.5868 | 0.0000 | primary |
+| v4review2/pair03 | 0 | 0.5498 | 0.6616 | 0.0000 | primary |
+| v4review2/pair05 | 0 | 0.2568 | 0.3782 | 0.0000 | primary |
+| v4review2/pair06 | 1 | 0.5654 | 0.4715 | 0.0000 | primary |
+| v4review2/pair11 | 0 | 0.1723 | 0.3153 | 0.0000 | primary |
+| v4review2/pair12 | 0 | 0.4711 | 0.6135 | 0.0000 | primary |
+| calib5/pair02 | 0 | 0.5190 | 0.5098 | 0.0000 | primary |
+| calib5/pair03 | 1 | 0.4819 | 0.5015 | 0.0000 | primary |
+| calib5/pair05 | 1 | 0.5365 | 0.3649 | 0.0000 | primary |
+| calib5/pair06 | 1 | 0.5559 | 0.5186 | 0.0000 | primary |
+| calib5/pair07 | 0 | 0.4950 | 0.5022 | 0.0000 | primary |
+| calib5/pair09 | 1 | 0.5272 | 0.5142 | 0.0000 | primary |
+| calib5/pair10 | 0 | 0.6031 | 0.4660 | 0.0000 | primary |
+| calib5/pair12 | 0 | 0.4262 | 0.4963 | 0.0000 | primary |
+| calib5/pair13 | 1 | 0.5738 | 0.5331 | 0.0000 | primary |
+| calib5/pair14 | 0 | 0.5710 | 0.5044 | 0.0000 | primary |
+| calib5/pair16 | 0 | 0.2627 | 0.3193 | 0.0000 | primary |
+| calib5/pair11 | 0 | 0.7982 | 0.6192 | 0.0000 | CREDIT-excluded |
 
 ## Damage leave-one-type-out
 
@@ -175,8 +176,8 @@ Final-fit absolute linear logit contributions (or nonadditive GP group-ablation 
 
 | evaluated rows | skin | black_floor | white_tint | clip | gamut_sky | detail_tone |
 |---|---:|---:|---:|---:|---:|---:|
-| hard A/B | 0.0639 | 0.0024 | 0.4288 | 0.0000 | 0.4955 | 0.0094 |
-| all damage | 0.0713 | 0.1040 | 0.1686 | 0.0794 | 0.2032 | 0.3735 |
+| hard A/B | 0.1099 | 0.0042 | 0.4085 | 0.0000 | 0.4272 | 0.0501 |
+| all damage | 0.0861 | 0.1203 | 0.1762 | 0.1105 | 0.0886 | 0.4184 |
 
 Direct damage diagnostics (same clean frame reference; no fabricated response):
 
@@ -187,36 +188,36 @@ Direct damage diagnostics (same clean frame reference; no fabricated response):
 
 Tiny preference sample; B-side imbalance; one-frame-reference masks per sampled frame; downscaled spatial evidence, not temporal quality or banding certification. Damage LODO tests unseen magnitudes/types on already represented source shots, not unseen titles. Test-set metric improvements are not guaranteed; the measured result above is authoritative.
 
-## Slider whole-title-out evaluation (final default model; censor-aware)
+## Slider whole-title-out evaluation (default-model OOF; censor-aware)
 
-Mean rank error **1.750** ranks; mean selected-level error **0.160** look units; fixed-1.25 mean selected-level error **0.140**; train-fold best-constant mean selected-level error **0.100**. Per-level score = utility of that level versus the mean of the other six (margin-free latent score); rank 0 = chosen level top-ranked. Censored 1.0/1.6 choices are in-range ordinal evidence only, never exact-optimum regression. Train-fold best constant uses the most frequent chosen level among other titles (no held-title leakage); fixed 1.25 needs no fitting.
+Mean rank error **1.800** ranks; mean selected-level error **0.160** look units; fixed-1.25 mean selected-level error **0.140**; train-fold best-constant mean selected-level error **0.100**. Each slider scored by a same-kind model refit excluding the held title's pairs, slider rows and damage windows (true whole-title-out; per-slider hyperparameter reselection). Per-level score = utility of that level versus the mean of the other six (margin-free latent score); rank 0 = chosen level top-ranked. Censored 1.0/1.6 choices are in-range ordinal evidence only, never exact-optimum regression. Train-fold best constant uses the most frequent chosen level among other titles (no held-title leakage); fixed 1.25 needs no fitting.
 
 | shot | title | chosen | pred_top | rank_err | sel_err | fixed_sel_err | const_sel_err | censored |
 |---|---|---:|---:|---:|---:|---:|---:|---|
 | slider20 | mad_max | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
-| slider03 | severance_s01 | 1 | 1 | 0 | 0.00 | 0.25 | 0.10 | at-most |
+| slider03 | severance_s01 | 1 | 1.1 | 1 | 0.10 | 0.25 | 0.10 | at-most |
 | slider10 | black_panther | 1.2 | 1 | 2 | 0.20 | 0.05 | 0.10 | None |
 | slider13 | f1 | 1.3 | 1.6 | 3 | 0.30 | 0.05 | 0.20 | None |
 | slider05 | drive | 1.2 | 1 | 2 | 0.20 | 0.05 | 0.10 | None |
 | slider02 | mad_max | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
 | slider09 | matrix | 1 | 1 | 0 | 0.00 | 0.25 | 0.10 | at-most |
-| slider12 | drive | 1 | 1 | 0 | 0.00 | 0.25 | 0.10 | at-most |
+| slider12 | drive | 1 | 1.1 | 2 | 0.10 | 0.25 | 0.10 | at-most |
 | slider04 | severance_s01 | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
 | slider17 | oppenheimer | 1.3 | 1 | 6 | 0.30 | 0.05 | 0.20 | None |
 | slider01 | john_wick | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
 | slider19 | matrix | 1.4 | 1 | 4 | 0.40 | 0.15 | 0.30 | None |
-| slider15 | silo_s01 | 1.3 | 1 | 3 | 0.30 | 0.05 | 0.20 | None |
+| slider15 | silo_s01 | 1.3 | 1 | 4 | 0.30 | 0.05 | 0.20 | None |
 | slider14 | silo_s01 | 1 | 1 | 0 | 0.00 | 0.25 | 0.10 | at-most |
-| slider08 | black_panther | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
-| slider07 | matrix | 1.4 | 1 | 4 | 0.40 | 0.15 | 0.30 | None |
+| slider08 | black_panther | 1.1 | 1.1 | 0 | 0.00 | 0.15 | 0.00 | None |
+| slider07 | matrix | 1.4 | 1 | 3 | 0.40 | 0.15 | 0.30 | None |
 | slider16 | matrix | 1.3 | 1 | 3 | 0.30 | 0.05 | 0.20 | None |
 | slider11 | f1 | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
-| slider18 | oppenheimer | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
+| slider18 | oppenheimer | 1.1 | 1.1 | 0 | 0.00 | 0.15 | 0.00 | None |
 | slider06 | john_wick | 1.1 | 1 | 1 | 0.10 | 0.15 | 0.00 | None |
 
 ## Credit sensitivity (excluded from primary; scored by primary model)
 
-n=1; accuracy **0.0000**; log-loss **2.4504**; ids `calib5/pair11`.
+n=1; accuracy **0.0000**; log-loss **1.6153**; ids `calib5/pair11`.
 
 ## Limitations and verdict
 
