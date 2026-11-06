@@ -1,12 +1,43 @@
-# Resume: completed ratings, corrected Loupe/PL refit
+# Resume: overnight feature/context comparison complete
 
 ## Current stop point
 
 All 20 slider1 choices and 19 calib5 responses are saved. Calib5 pair19 was intentionally skipped: it is an identical control on pair01's footage. Two mistaken pre-reset slider entries remain archived under `G:/state-aware/director/invalid-ratings/` and are excluded.
 
-The corrected refit completed. **No production SD-net retraining or film relabelling was launched:** the teacher failed its slider-selection gate. Do not rerun the old `sd_net_v4_1` training as if it used the newly completed ratings.
+The overnight comparison is complete: all five variants missed the teacher gate. **No production SD-net retraining, film relabelling or deployment was launched.** Do not rerun old `sd_net_v4_1` training as if it used these ratings or a validated new teacher.
 
-## Valid artifacts
+## Latest results and verification
+
+Read [results-overnight-loupe.md](results-overnight-loupe.md) for the complete spoiler-free comparison, both model bases, paired title-bootstrap intervals and caveats.
+
+Selected-basis slider MAEs: baseline 0.200; PsychoV 0.195; trained context 0.195; combined 0.210; random context 0.165. Random-context linear/quadratic are numerically tied. Every variant is worse than the training-fold-only constant (0.100); fixed1.25 is 0.140. No learned-context advantage was established. This does not select a fixed shipping look or trigger another ratings round.
+
+The scene encoder was a small VICReg-style same-shot pilot, not an exact JEPA/PRH reproduction: 649 unrated-title pairs, 60 epochs, 20,608 parameters, 123 trained and 123 random contexts. Its held-SSL matched-view retrieval was 44/63 versus random 48/63. Preprocessing caveats and partial body-dimension collapse are documented in the report.
+
+The combined 250-iteration run failed at a numerical iteration cap, not an established process-lifecycle failure. A uniform 1,000-iteration ceiling completed all five variants (12,060 fits); the isolated failure converged at 257 iterations. The four completed controls reproduced their original full reports and model files exactly. No objective, tolerance, split, target, weight or gate relaxation occurred.
+
+Verification: 47 focused tests and the actual CLI self-test passed; all ten saved models reproduced their training objectives exactly with full 28 A/B / 20 slider / 50 damage coverage. Corrected feature provenance re-extracted all 346 candidate vectors byte-identically. Actual export-only on temporary checkpoint copies reproduced every context vector exactly and preserved training telemetry. All experiment jobs completed.
+
+## Latest artifacts and safe continuation
+
+Under `cmake-build-director/overnight-v1/`:
+
+- `ablations-converged/<variant>/`: complete `results.json`, `models.json`, `input_signature.json`, and real optimizer/validation `progress.jsonl`.
+- `ablations-converged/ablation_summary.json`: all aggregate outcomes and shared-resample paired bootstrap.
+- `teacher-gate.json`: explicit MISS and no-distillation decision.
+- `verification.json`, `provenance-audit.json`, `convergence-evidence.json`, `source-frozen/`: parent verification and exact fitted-source snapshots.
+- `encoder/`: trained/random checkpoints, context exports, report and `training_progress.jsonl` with actual SSL losses.
+- `contract.json`, `encoder-data/dataset.json`, `comparison-frames.json`: frozen source identities and exclusions.
+- `psychov-features.json`: immutable fitting input; its manifest digest is newline-normalized text. `psychov-features-provenance-verified.json` has identical feature bytes and corrected raw-file hash provenance.
+
+Preserve `ablations-final/` as the earlier 250-cap evidence; its combined directory is explicitly marked `FAILED.json`. Never treat that incomplete run as a teacher artifact.
+
+Reporting/guard/self-test repairs after fitting changed the runner's full-file hash, not its model mathematics. Existing signatures retain the as-run hashes; `source-frozen/` preserves those bytes, and the summary records reporting-code hashes separately. `--summarize` is safe; use a fresh output directory for any new fitting experiment rather than overwriting or silently relabelling these runs.
+
+Detailed JSON/evidence can expose reviewed choices. Share only aggregate Markdown unless the user asks to unblind.
+
+
+## Frozen v5 baseline artifacts
 
 - `cmake-build-director/loupe-pixels-v5/manifest.json`: source paths, exact starts/crops, pinned decoder commands, key/rating hashes; 53 resolved A/B rows and 20 sliders.
 - `features.npz`, `choice-data.json`: actual original-SDR-relative pixel features and per-render choice sets.
@@ -18,7 +49,7 @@ The corrected refit completed. **No production SD-net retraining or film relabel
 
 The previous `loupe-pixels-v4` artifact is invalid (wrong SDR seek times and zero-count damage folds); preserved with `INVALIDATED.json`. Do not train from it.
 
-## Outcome
+## Frozen v5 baseline outcome
 
 28 hard noncredit A/B picks. Corrected GP accuracy 0.5714 / log-loss 0.7301; linear BT 0.5000 / 0.7407; training-fold majority 0.6071 / 0.7162.
 
@@ -32,9 +63,9 @@ Damage evaluation really scored all 50 rows: pairwise GP/BT 0.72; PL linear 0.90
 
 `training_progress.py` streams `TRAIN run=... phase=... model=... iteration=... max_iterations=... loss=... elapsed_s=...` and writes JSONL for the existing job widget. No fake progress or sleep polling. SD-net emits real epoch/optimizer totals and online weighted MSE; two-epoch telemetry smoke passed with bit-identical weights to silent training. This smoke was not new model training.
 
-## Next research, already queued by the user
+## Next research boundary
 
-PsychoV-derived diagnostics and a JEPA scene-encoder ablation may address the missing visual/context information. Compare under frozen title splits and against the corrected baselines before distilling. Do not silently convert this into fixed-v4 shipping or request another ratings round merely because a model misses.
+The PsychoV and same-shot scene-context pilot is now completed and reported above. A better representation/teacher remains research, not an approved production model. Do not silently convert this result into fixed-v4 shipping, repeat a completed fit without a new experimental question, or request another ratings round merely because these models missed.
 
 The film manifest has 354 shots, but no film `sa_features` grids. The existing SD trainer still uses the old trailer dataset. A film adapter and a valid critic-to-label bridge are prerequisites: the 17 pixel features cannot be substituted by the old ten aggregate features. Preserve title/series grouping, overlap weighting and held-out film boundaries.
 

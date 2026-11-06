@@ -8,6 +8,7 @@ from loupe_choice import fit_choice, predict_choice, predict_utility
 
 L2_GRID = (0.01, 0.1, 1.0)
 BASES = ("linear", "quadratic")
+_MAX_ITERATIONS = 1000
 
 
 def _loss(decision, probabilities):
@@ -69,15 +70,17 @@ def evaluate_choices(decisions, emit):
                 values = dict(values)
                 values["fit_elapsed_s"] = values.pop("elapsed_s")
                 emit("fit", model="pl_" + basis, **values)
-            model = fit_choice(training, basis=basis, l2=l2, maxiter=250,
+            model = fit_choice(training, basis=basis, l2=l2, maxiter=_MAX_ITERATIONS,
                                callback=callback if live else None)
             if not model["converged"]:
-                raise RuntimeError(f"PL {basis} did not converge: {model['termination_reason']}")
+                raise RuntimeError(f"PL {basis} did not converge (l2={l2}, excluded={excluded}, "
+                                   f"damage_excluded={damage_excluded}, iterations={model['n_iter']}): "
+                                   f"{model['termination_reason']}")
             fitted[key] = model
             fit_count += 1
             if fit_count % 20 == 0:
                 emit("choice_search", model="pl_" + basis, fits_completed=fit_count,
-                     last_iterations=model["n_iter"], max_iterations=250)
+                     last_iterations=model["n_iter"], max_iterations=_MAX_ITERATIONS)
         return fitted[key]
 
     def select(basis, excluded=(), damage_excluded=()):
