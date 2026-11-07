@@ -228,6 +228,82 @@ mp.add_timeout(15, function() mp.msg.error("switch test timeout: " .. phase); mp
             self.assertEqual(preference["choice"], "same")
             self.assertEqual(set(preference["visited"]), {"a", "b"})
 
+    def test_switch_errors_exit_two_and_preserve_confirmed_ratings(self):
+        mpv = os.environ["BRIGHTNESS_MPV"]
+        media = Path(os.environ["BRIGHTNESS_TEST_MEDIA"]).resolve()
+        for failure in ("missing_destination", "rejected_start_option"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory(prefix="brightness-switch-error-") as directory:
+                root = Path(directory)
+                (root / "ratings").mkdir()
+                digest = hashlib.sha256(failure.encode()).hexdigest()
+                destination = root / "missing.mp4" if failure == "missing_destination" else media
+                manifest = {"shots": [{"id": "s", "critic_start_index": 0,
+                                        "candidates": [{"id": "c1", "file": str(media)},
+                                                       {"id": "c2", "file": str(destination)}]}],
+                            "trials": [{"id": "p1", "shot_id": "s", "A": "c1", "B": "c2", "start_index": 0}],
+                            "issues": [{"kind": "other", "directions": ["other"], "require_note": True}]}
+                preference = {"schema": 1, "manifest_sha256": digest, "phase": "preference", "trial_id": "p1",
+                              "shot_id": "s", "choice": "same", "A": "c1", "B": "c2", "start_index": 0,
+                              "visited": ["c1", "c2"], "elapsed_seconds": 2.0}
+                pref_path = root / "ratings/preferences.jsonl"
+                pref_path.write_text(json.dumps(preference) + "\n", encoding="utf-8")
+                pref_bytes = pref_path.read_bytes()
+                original = {"schema": 1, "manifest_sha256": digest, "phase": "critic", "shot_id": "s",
+                            "candidate_id": "c1", "verdict": "reject",
+                            "issues": [{"kind": "other", "direction": "other", "note": "Keep this confirmed issue"}],
+                            "elapsed_seconds": 1.0}
+                critic_path = root / "ratings/critic.jsonl"
+                critic_path.write_text(json.dumps(original) + "\n", encoding="utf-8")
+                script = review.SCRIPT
+                if failure == "rejected_start_option":
+                    script = root / "brightness_review.lua"
+                    script.write_text('''local original_set = mp.set_property
+mp.set_property = function(name, value)
+    if name == "file-local-options/start" and value ~= "none" then
+        return original_set(name, "invalid-time-for-error-test")
+    end
+    return original_set(name, value)
+end
+dofile(''' + json.dumps(review.SCRIPT.resolve().as_posix()) + ''')
+''', encoding="utf-8")
+                driver = root / "driver.lua"
+                driver.write_text('''local sent = false
+mp.register_event("playback-restart", function()
+    if sent then return end
+    sent = true
+    mp.add_timeout(0.1, function()
+        mp.commandv("script-message-to", "brightness_review", "bright-verdict", "usable")
+        mp.commandv("script-message-to", "brightness_review", "bright-side", "2")
+    end)
+end)
+mp.add_timeout(8, function() mp.commandv("quit", "3") end)
+''', encoding="utf-8")
+                real_launch = review._run_mpv
+                observed_exits = []
+                def headless_launch(*args, **kwargs):
+                    kwargs["extra_args"] = ("--no-config", "--load-scripts=no", "--vo=null", "--ao=null",
+                                            "--pause=yes", f"--script={driver}")
+                    result = real_launch(*args, **kwargs)
+                    observed_exits.append(result)
+                    return result
+                lock = review._lock_ratings(root)
+                try:
+                    with mock.patch.object(review, "SCRIPT", script), mock.patch.object(review, "_run_mpv", headless_launch):
+                        with self.assertRaises(review.SessionError):
+                            review.run_critic(root, manifest, digest, mpv, None, lock)
+                finally:
+                    lock.close()
+                self.assertEqual(observed_exits, [{"status": "error", "returncode": 2}])
+                self.assertEqual(pref_path.read_bytes(), pref_bytes)
+                preferences, latest = review.load_ratings(root, manifest, digest)
+                self.assertEqual(preferences["p1"], preference)
+                self.assertEqual(latest[("s", "c1")]["verdict"], "usable")
+                self.assertEqual(latest[("s", "c1")]["issues"], original["issues"])
+                self.assertNotIn(("s", "c2"), latest)
+                rows = [json.loads(line) for line in critic_path.read_text(encoding="utf-8").splitlines()]
+                self.assertEqual(rows[0], original)
+                self.assertEqual(len(rows), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
