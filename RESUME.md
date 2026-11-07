@@ -1,6 +1,17 @@
-# Resume: scene-aware controls and verified experiments
+# Resume: brightness1 is ready for human review
 
 ## Current stop point
+
+`G:/state-aware/brightness1/` is prepared and verified. Start/resume with `Start review.cmd`; participant instructions are in `README.txt`. There are **36 A/B preference trials, then 39 explicit candidate critiques**, covering all twelve previously rated retest1 source windows across six titles. Four crossed budget/AMP_MAX cells per shot produced 48 renders; full delivered-pixel deduplication removed nine identity edges and reused three equivalent comparisons. This is calibration, not a fresh holdout or repeatability test.
+
+The viewer enforces all preferences before critique; Other requires text; every candidate must be explicitly usable/reject/uncertain/skipped. Unreviewed is never usable. Confirmed critique rows survive quit/resume; preference and critique logs are separate and bound to the frozen manifest. A pair winner can still be rejected as needing correction.
+
+Protocol: [brightness1-protocol.md](docs/research/brightness1-protocol.md). Source plan SHA-256 `906423a514210717469c61552023d062f06322f6361ef8e983faa82b617a8bd3`; public manifest SHA-256 `41f052857395b0eb6cdef8ee649281a922510a5e6387395e6f535868614509a3`. All 12 original-source window hashes match retest1. All 48 cell/timing identities and private white logs were checked; earlier rating logs were unchanged. No human brightness1 ratings existed at handoff preparation.
+
+Preparation verification: 23 focused regression tests, real four-cell render/dedup/resume smoke, actual mpv UI/text-entry/partial-save checks, and analysis/phase-barrier smoke passed. Evidence is under `cmake-build-director/brightness-validation/verification.json`; automated fixture rows there are NOT human ratings.
+
+While rating, `python tools/state_aware/brightness_analyze.py --root G:/state-aware/brightness1 --progress` reports progress without unblinding. Only after BOTH passes finish, omit `--progress` to generate the private descriptive analysis. Keep structural identity, perceptual tie and skipped/uncertain responses separate; report conditional directions by shot and title, not cardinal utility interaction or a shipping winner. Do not rerender a rated session or mix these logs into old training data.
+
 
 All 20 slider1 choices and 19 calib5 responses are saved. Calib5 pair19 was intentionally skipped: it is an identical control on pair01's footage. Two mistaken pre-reset slider entries remain archived under `G:/state-aware/director/invalid-ratings/` and are excluded.
 
@@ -18,7 +29,7 @@ Build and smoke completed: analytical neutral/black cases, textured budget/peak 
 
 Retest1 was completed separately; preserve its picks and ambiguous marks as recorded. Its slider varied LOOK, primarily colour, rather than the new budget axis. No retest media, keys or ratings were overwritten, and no new rating set was prepared by the budget-control work.
 
-Next experimental boundary: hold colour/detail fixed to isolate budget and AMP_MAX, then check crossed combinations before treating their preferences as additive. Default output parity is established on the exercised cases; perceptual improvement is not. No SD-net training or automatic shipping choice follows from these control tests.
+The crossed brightness comparison is now prepared above. Colour/detail control settings remain fixed, while induced JD4/shot-white responses remain part of the total intervention. Default output parity was established on the earlier exercised cases; perceptual improvement still requires the new human judgments. No SD-net training or automatic shipping choice follows from control tests alone.
 
 
 ## Latest results and verification

@@ -127,10 +127,13 @@ def decode_to_file(source, start, seconds, rate, work, hwaccel=False):
     return raw, height, frames, command
 
 
-def render_side(raw, height, frames, rate, setting, hevc, work, tag):
+def render_side(raw, height, frames, rate, setting, hevc, work, tag, *, white_log=None):
     frame_bytes = R.WIDTH * height * 6
     stream_cmd = [R.STREAM, str(R.WIDTH), str(height), ORDER, "1.6", "4", str(setting["emult"]),
-                  str(setting["look"]), str(setting["amp_max"]), "--budget-factor", str(setting["budget_factor"])]
+                  str(setting["look"]), str(setting["amp_max"])]
+    if white_log is not None:
+        stream_cmd += ["ptw,taper,sky", "shot", str(white_log)]
+    stream_cmd += ["--budget-factor", str(setting["budget_factor"])]
     encode_cmd = R.encode_command(height, rate, hevc)
     stream_err, encode_err = work / f"{tag}.stream.err", work / f"{tag}.encode.err"
     max_cll, max_fall, written = 0.0, 0.0, 0
@@ -274,6 +277,7 @@ def probe_output(ffprobe, path, entry, problems):
         if observed_light != light_wanted:
             problems.append(f"{name}: frame {index} light {observed_light} != {light_wanted}")
     first = frames[0] if frames else {}
+    timing = [(f.get("pts_time"), f.get("duration_time", f.get("pkt_duration_time"))) for f in frames]
     return {"command": command, "sha256": sha256(path), "codec": stream.get("codec_name"),
             "profile": stream.get("profile"), "pix_fmt": stream.get("pix_fmt"),
             "color_transfer": stream.get("color_transfer"), "color_primaries": stream.get("color_primaries"),
@@ -281,6 +285,8 @@ def probe_output(ffprobe, path, entry, problems):
             "width": stream.get("width"), "height": stream.get("height"),
             "r_frame_rate": stream.get("r_frame_rate"), "avg_frame_rate": stream.get("avg_frame_rate"),
             "frame_count": len(frames), "key_frames": key_frames, "sei_checked_frames": checked,
+            "frame_timing_sha256": hashlib.sha256(json.dumps(timing, separators=(",", ":")).encode()).hexdigest(),
+            "frame_timing_complete": bool(timing) and all(pts is not None for pts, duration in timing),
             "stream_start_time": stream.get("start_time"), "format_start_time": data["format"].get("start_time"),
             "duration": data["format"].get("duration"), "first_pts": first.get("pts"),
             "first_pts_time": first.get("pts_time"), "light": list(light_wanted)}
