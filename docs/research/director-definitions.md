@@ -86,7 +86,7 @@ where:
 - **Colour volume (separate axis):** chroma expansion beyond the SDR gamut. It is not counted as "strength" unless we decide otherwise.
 
 **Measured (2026-11-07, 22 retest shots, every 12th frame):**
-- **`LOOK` 1.0→1.6 does not change luminance at all.** p99.9, the share above 203 nit and the median are unchanged to within 1 nit; only saturation rises (median relative chroma typically +0.06 to +0.2). The slider sessions therefore rated **colour**, not HDR strength.
+- **`LOOK` 1.0→1.6 leaves luminance flat but raises colour.** p99.9 luminance, the share above 203 nit and the median are unchanged to within 1 nit. Formation scales channels as `tone*(1+cc*z)`, which holds luminance while raising saturation (median relative chroma typically +0.06 to +0.2). The brightest single channel (render MaxCLL) moves a little: within −13 to +19 nit, under 3% in all but one shot. Each shot's HDR10 metadata uses the maximum over its levels, so all levels share identical metadata. The slider sessions therefore rated **colour**, not HDR strength.
 - **`AMP_MAX` controls highlights** in some shots. At `LOOK` 1.25 and AMP_MAX 300→1500, p99.9 rose 158→346 nit, 136→244 and 133→228 in three shots, while mid-tones did not move. In most shots it plateaus by 700, because the per-frame budget (1.1·203·mean luminance) binds. Dark shots barely change at any setting.
 - Data: `G:/state-aware/retest1/look_measurements.json` and `amp_max_measurements.json`.
 
