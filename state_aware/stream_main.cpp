@@ -9,6 +9,7 @@
 
 #include "HalideBuffer.h"
 #include "HalideRuntimeCuda.h"
+#include "budget_controls.h"
 #include "sa_budget.h"
 #include "sa_cutdetect.h"
 #include "sa_deband.h"
@@ -34,30 +35,73 @@ using state_aware::ShotWhite;
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: state_aware_stream WIDTH HEIGHT [ORDER] [GAIN] [DEBAND_FLOOR] [E_MULT] [LOOK] [AMP_MAX] [V4_FIXES] [WHITE] [WHITE_LOG] [DUMP DUMP_EVERY]\n"
+        std::fprintf(stderr, "usage: state_aware_stream WIDTH HEIGHT [ORDER] [GAIN] [DEBAND_FLOOR] [E_MULT] [LOOK] [AMP_MAX] [V4_FIXES] [WHITE] [WHITE_LOG] [DUMP DUMP_EVERY] [--budget-factor VALUE]\n"
                              "ORDER: stages D, E, J, F, V separated by '>'; default D>J>V (v4 formation); D>J>F selects v3\n"
                              "E_MULT: excess-gain multiplier in [0,1.5], scales (gain-1); 1 = unchanged\n"
                              "LOOK/AMP_MAX: formation look and amplitude ceiling; defaults 1.25/700\n"
                              "V4_FIXES: comma list of ptw,taper,sky (default all) or none\n"
                              "WHITE: shot (ShotWhite EMA, reset on sa_cutdetect cuts; default) or frame (current-frame white)\n"
                              "WHITE_LOG: optional text file, one line per frame: frame cut raw[lms c Y] used[lms c Y]\n"
-                             "DUMP DUMP_EVERY: optional float32 file; every DUMP_EVERY-th frame appends planar x0 then the V input\n");
+                             "DUMP DUMP_EVERY: optional float32 file; every DUMP_EVERY-th frame appends planar x0 then the V input\n"
+                             "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.1; may follow any existing positional prefix\n"
+                             "AMP_MAX: finite >= 203 with float32 5*(amp_max-203) finite\n");
         return 2;
     }
+    const int tail = 3;
+    auto isFlag = [](const char *s) { return s && s[0] == '-' && s[1] == '-'; };
+    int posEnd = tail;
+    while (posEnd < argc && !isFlag(argv[posEnd])) ++posEnd;
+    if (posEnd - tail > 11) {
+        std::fprintf(stderr, "too many positional arguments\n");
+        return 2;
+    }
+    auto posAt = [&](int k) -> const char * { return (tail + k < posEnd) ? argv[tail + k] : nullptr; };
     const int W = std::stoi(argv[1]), H = std::stoi(argv[2]);
-    const std::string order = argc > 3 ? argv[3] : "D>J>V";
-    const float gain = argc > 4 ? std::stof(argv[4]) : 1.6f;
-    const float floor = argc > 5 ? std::stof(argv[5]) : 4.0f;
-    const float emult = argc > 6 ? std::stof(argv[6]) : 1.0f;
+    const char *orderArg = posAt(0);
+    const std::string order = orderArg ? orderArg : "D>J>V";
+    const float gain = posAt(1) ? std::stof(posAt(1)) : 1.6f;
+    const float floor = posAt(2) ? std::stof(posAt(2)) : 4.0f;
+    const float emult = posAt(3) ? std::stof(posAt(3)) : 1.0f;
     if (!std::isfinite(emult) || emult < 0.0f || emult > 1.5f) {
         std::fprintf(stderr, "E_MULT must be finite and in [0,1.5]\n");
         return 2;
     }
     const float egain = 1.0f + (gain - 1.0f) * emult;
-    const float look = argc > 7 ? std::stof(argv[7]) : 1.25f;
-    const float amp_max = argc > 8 ? std::stof(argv[8]) : 700.0f;
-    const std::string fixes = argc > 9 ? argv[9] : "ptw,taper,sky";
-    const std::string policy = argc > 10 ? argv[10] : "shot";
+    const float look = posAt(4) ? std::stof(posAt(4)) : 1.25f;
+    float amp_max = 700.0f;
+    if (posAt(5) && !state_aware::ParseBudgetScalar(posAt(5), amp_max)) {
+        std::fprintf(stderr, "AMP_MAX must be a finite number\n");
+        return 2;
+    }
+    float budget_factor = 1.1f;
+    const char *fixesArg = posAt(6), *policyArg = posAt(7);
+    const char *whiteLogArg = posAt(8), *dumpArg = posAt(9), *dumpEveryArg = posAt(10);
+    for (int i = posEnd; i < argc; ++i) {
+        const std::string k = argv[i];
+        if (k == "--budget-factor") {
+            if (++i >= argc) {
+                std::fprintf(stderr, "missing value for %s\n", k.c_str());
+                return 2;
+            }
+            float parsed = 0.0f;
+            if (!state_aware::ParseBudgetScalar(argv[i], parsed)) {
+                std::fprintf(stderr, "%s must be a finite number\n", k.c_str());
+                return 2;
+            }
+            budget_factor = parsed;
+        } else {
+            std::fprintf(stderr, "unknown option %s\n", k.c_str());
+            return 2;
+        }
+    }
+    std::string reject;
+    if (!state_aware::ValidateBudgetFactor(budget_factor, reject) ||
+        !state_aware::ValidateAmpMax(amp_max, reject)) {
+        std::fprintf(stderr, "%s\n", reject.c_str());
+        return 2;
+    }
+    const std::string fixes = fixesArg ? fixesArg : "ptw,taper,sky";
+    const std::string policy = policyArg ? policyArg : "shot";
     if (policy != "shot" && policy != "frame") {
         std::fprintf(stderr, "WHITE must be shot or frame\n");
         return 2;
@@ -66,15 +110,15 @@ int main(int argc, char **argv) {
     const bool taper = fixes.find("taper") != std::string::npos;
     const bool sky = fixes.find("sky") != std::string::npos;
     const bool shotWhite = policy == "shot";
-    FILE *whiteLog = argc > 11 ? std::fopen(argv[11], "w") : nullptr;
-    if (argc > 11 && !whiteLog) {
-        std::fprintf(stderr, "cannot open %s\n", argv[11]);
+    FILE *whiteLog = whiteLogArg ? std::fopen(whiteLogArg, "w") : nullptr;
+    if (whiteLogArg && !whiteLog) {
+        std::fprintf(stderr, "cannot open %s\n", whiteLogArg);
         return 2;
     }
-    FILE *dump = argc > 12 ? std::fopen(argv[12], "wb") : nullptr;
-    const long dumpEvery = argc > 13 ? std::stol(argv[13]) : 1;
-    if ((argc > 12 && !dump) || dumpEvery <= 0) {
-        std::fprintf(stderr, "cannot open dump %s\n", argc > 12 ? argv[12] : "");
+    FILE *dump = dumpArg ? std::fopen(dumpArg, "wb") : nullptr;
+    const long dumpEvery = dumpEveryArg ? std::stol(dumpEveryArg) : 1;
+    if ((dumpArg && !dump) || dumpEvery <= 0) {
+        std::fprintf(stderr, "cannot open dump %s\n", dumpArg ? dumpArg : "");
         return 2;
     }
     std::vector<std::string> stages;
@@ -116,7 +160,7 @@ int main(int argc, char **argv) {
     while (std::fread(in.data(), 1, bytes, stdin) == bytes) {
         in.set_host_dirty();
         int status = sa_linearize(in, x0);
-        status = status ? status : sa_budget(x0, budget);
+        status = status ? status : sa_budget(x0, budget_factor, budget);
         Image *current = &x0;
         bool formed = false;
         bool cutHere = frames == 0;
@@ -135,7 +179,7 @@ int main(int argc, char **argv) {
             Image *next = current == &ping ? &pong : &ping;
             if (s == "D") status = status ? status : sa_deband(*current, 1.0f, floor, *next);
             else if (s == "E") status = status ? status : sa_detail_pre(*current, gain, Halide::Runtime::Buffer<float, 2>(1, 1), *next);
-            else if (s == "J") status = status ? status : sa_detail_jd4(*current, x0, egain, 3.5f, *next);
+            else if (s == "J") status = status ? status : sa_detail_jd4(*current, x0, egain, 3.5f, budget_factor, amp_max, *next);
             else if (s == "F") {
                 status = status ? status : sa_formation(*current, budget, look, amp_max, *next);
                 formed = true;

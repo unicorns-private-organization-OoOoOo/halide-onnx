@@ -32,6 +32,7 @@ extern "C" {
 
 #include "HalideBuffer.h"
 #include "HalideRuntimeCuda.h"
+#include "budget_controls.h"
 #include "gpu_color.h"
 #include "sa_budget.h"
 #include "sa_deband.h"
@@ -117,6 +118,7 @@ struct Options {
     float emult = 1.0f;
     float look = 1.25f;
     float amp_max = 700.0f;
+    float budget_factor = 1.1f;
     std::string v4_fixes = "ptw,taper,sky";
     std::string white = "shot";
     std::string dump_pq;
@@ -141,7 +143,8 @@ Options parse(int argc, char** argv)
         else if (key == "--deband-floor") o.deband_floor = std::stof(value);
         else if (key == "--emult") o.emult = std::stof(value);
         else if (key == "--look") o.look = std::stof(value);
-        else if (key == "--amp-max") o.amp_max = std::stof(value);
+        else if (key == "--amp-max") { if (!state_aware::ParseBudgetScalar(value, o.amp_max)) throw std::runtime_error("--amp-max must be a finite number"); }
+        else if (key == "--budget-factor") { if (!state_aware::ParseBudgetScalar(value, o.budget_factor)) throw std::runtime_error("--budget-factor must be a finite number"); }
         else if (key == "--v4-fixes") o.v4_fixes = value;
         else if (key == "--white") o.white = value;
         else if (key == "--dump-pq") o.dump_pq = value;
@@ -157,8 +160,9 @@ Options parse(int argc, char** argv)
     if (o.input.empty() || o.output.empty())
         throw std::runtime_error("usage: state_aware_gpu --input PATH --output PATH.mkv [--order D>J>V|D>J>F|F|E>F] [--start s] "
                                  "[--seconds s] [--width 1920] [--crop W:H:X:Y] [--gain 1.6] [--deband-floor 4] [--emult 1] "
-                                 "[--look 1.25] [--amp-max 700] [--v4-fixes ptw,taper,sky|none] [--white shot|frame] "
-                                 "[--dump-pq PATH] [--dump-p010 PATH]");
+                                 "[--look 1.25] [--amp-max 700] [--budget-factor 1.1] [--v4-fixes ptw,taper,sky|none] [--white shot|frame] "
+                                 "[--dump-pq PATH] [--dump-p010 PATH] "
+                                 "--budget-factor: finite >= 1 with float32 factor*203 finite; --amp-max: finite >= 203 with float32 5*(amp_max-203) finite");
     if (o.white != "shot" && o.white != "frame")
         throw std::runtime_error("--white must be shot or frame");
     if (o.width <= 0 || o.width % 2)
@@ -168,6 +172,12 @@ Options parse(int argc, char** argv)
     if (!std::isfinite(o.start) || !std::isfinite(o.seconds) || !std::isfinite(o.emult) ||
         o.emult < 0.0f || o.emult > 1.5f)
         throw std::runtime_error("timestamps must be finite and --emult must be in [0,1.5]");
+    {
+        std::string reject;
+        if (!state_aware::ValidateBudgetFactor(o.budget_factor, reject) ||
+            !state_aware::ValidateAmpMax(o.amp_max, reject))
+            throw std::runtime_error(reject);
+    }
     return o;
 }
 
@@ -843,7 +853,7 @@ int run(const Options& o, Clock::time_point started)
         DeviceView y(frame->data[0], element, source_width, source_height, frame->linesize[0], true);
         DeviceView uv(frame->data[1], element, source_width, chroma_height, frame->linesize[1], true);
         check_halide("linearize failed", plan->linearize(y.get(), uv.get(), p010, full_range, x0));
-        check_halide("budget failed", sa_budget(x0, budget));
+        check_halide("budget failed", sa_budget(x0, o.budget_factor, budget));
         if (v4 && ptw && shot_white) {
             Stats &hist_in = (v4_frames & 1) ? hist_next : previous_hist;
             Stats &hist_out = (v4_frames & 1) ? previous_hist : hist_next;
@@ -857,7 +867,7 @@ int run(const Options& o, Clock::time_point started)
             Image* next = current == &ping ? &pong : &ping;
             if (s == "D") check_halide("deband failed", sa_deband(*current, 1.0f, o.deband_floor, *next));
             else if (s == "E") check_halide("detail failed", sa_detail_pre(*current, o.gain, detail_map, *next));
-            else if (s == "J") check_halide("detail_jd4 failed", sa_detail_jd4(*current, x0, egain, 3.5f, *next));
+            else if (s == "J") check_halide("detail_jd4 failed", sa_detail_jd4(*current, x0, egain, 3.5f, o.budget_factor, o.amp_max, *next));
             else if (s == "F") check_halide("formation failed", sa_formation(*current, budget, o.look, o.amp_max, *next));
             else if (ptw) {
                 Stats &held_in = (v4_frames & 1) ? held_next : held_state;
@@ -988,7 +998,7 @@ int run(const Options& o, Clock::time_point started)
                 break;
             // Keep NVDEC fed while the GPU works: if the decoder went dry,
             // queue the next packet now so decode of N+1 overlaps process(N).
-            // (Single send only — the receive loop above drains what's ready;
+            // (Single send only - the receive loop above drains what's ready;
             // no EAGAIN spin.)
             if (!got_frame) {
                 demux.rethrow_if_failed();

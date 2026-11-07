@@ -7,6 +7,7 @@
 
 #include "HalideBuffer.h"
 #include "HalideRuntimeCuda.h"
+#include "budget_controls.h"
 #include "sa_budget.h"
 #include "sa_chroma_observe.h"
 #include "sa_cutdetect.h"
@@ -75,13 +76,15 @@ bool writeImage(FILE *dump, Image &image) {
 
 int main(int argc, char **argv) {
     if (argc < 5) {
-        std::fprintf(stderr, "usage: calib_observe WIDTH HEIGHT INPUT.gbr16 OUTPUT.jsonl [ORDER] [--looks CSV] [--sample-every N] [--dump PATH] [--white shot|frame]\n"
+        std::fprintf(stderr, "usage: calib_observe WIDTH HEIGHT INPUT.gbr16 OUTPUT.jsonl [ORDER] [--looks CSV] [--sample-every N] [--dump PATH] [--white shot|frame] [--budget-factor VALUE] [--amp-max VALUE]\n"
                              "input: raw gbrp16le frames, planes G,B,R each WIDTH*HEIGHT uint16\n"
                              "ORDER: D>J>V (v4, all fixes; default) or D>J>F (v3)\n"
                              "--looks: comma list of positive looks; default 1.1,1.25,1.5\n"
                              "--sample-every: observe every N-th frame starting at 0; default 1\n"
                              "--dump: float32 file; per sampled frame planar x0 [3,H,W] then formed [3,H,W] per look\n"
-                             "--white: frame (current-frame white; default) or shot (ShotWhite EMA reset on cuts, D>J>V only)\n");
+                             "--white: frame (current-frame white; default) or shot (ShotWhite EMA reset on cuts, D>J>V only)\n"
+                             "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.1\n"
+                             "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 700\n");
         return 2;
     }
     int arg = 5;
@@ -98,6 +101,7 @@ int main(int argc, char **argv) {
     long sampleEvery = 1;
     const char *dumpPath = nullptr;
     std::string policy = "frame";
+    float budget_factor = 1.1f, amp_max = 700.0f;
     for (; arg < argc; arg += 2) {
         const std::string flag = argv[arg];
         if (arg + 1 >= argc) {
@@ -129,6 +133,16 @@ int main(int argc, char **argv) {
                 return 2;
             }
             policy = value;
+        } else if (flag == "--budget-factor") {
+            if (!state_aware::ParseBudgetScalar(value, budget_factor)) {
+                std::fprintf(stderr, "--budget-factor must be a finite number\n");
+                return 2;
+            }
+        } else if (flag == "--amp-max") {
+            if (!state_aware::ParseBudgetScalar(value, amp_max)) {
+                std::fprintf(stderr, "--amp-max must be a finite number\n");
+                return 2;
+            }
         } else {
             std::fprintf(stderr, "unknown option %s\n", flag.c_str());
             return 2;
@@ -139,6 +153,14 @@ int main(int argc, char **argv) {
     if (shotWhite && !v4) {
         std::fprintf(stderr, "--white shot requires ORDER D>J>V\n");
         return 2;
+    }
+    {
+        std::string reject;
+        if (!state_aware::ValidateBudgetFactor(budget_factor, reject) ||
+            !state_aware::ValidateAmpMax(amp_max, reject)) {
+            std::fprintf(stderr, "%s\n", reject.c_str());
+            return 2;
+        }
     }
     char *stop = nullptr;
     const long wide = std::strtol(argv[1], &stop, 10);
@@ -216,7 +238,7 @@ int main(int argc, char **argv) {
         const bool sampled = frame % sampleEvery == 0;
         status = sa_linearize(planes, x0);
         status = status ? status : sa_deband(x0, 1.0f, 4.0f, debanded);
-        status = status ? status : sa_detail_jd4(debanded, x0, 1.6f, 3.5f, detailed);
+        status = status ? status : sa_detail_jd4(debanded, x0, 1.6f, 3.5f, budget_factor, amp_max, detailed);
         bool cutHere = frame == 0;
         if (shotWhite && !status) {
             Summary &histIn = (frame & 1) ? histNext : previousHist;
@@ -247,7 +269,7 @@ int main(int argc, char **argv) {
             continue;
         }
         status = sa_gamma_reference(planes, gamma);
-        status = status ? status : sa_budget(x0, budget);
+        status = status ? status : sa_budget(x0, budget_factor, budget);
         if (!status && dump && !writeImage(dump, x0)) {
             std::fprintf(stderr, "dump write failed at frame %ld\n", frame);
             result = 1;
@@ -255,10 +277,10 @@ int main(int argc, char **argv) {
         }
         for (float look : looks) {
             if (v4) {
-                status = status ? status : sa_ptw_premap(detailed, budget, white, look, 700.0f, premap);
-                status = status ? status : sa_formation_v4(premap, budget, look, 700.0f, true, true, shaped);
+                status = status ? status : sa_ptw_premap(detailed, budget, white, look, amp_max, premap);
+                status = status ? status : sa_formation_v4(premap, budget, look, amp_max, true, true, shaped);
             } else {
-                status = status ? status : sa_formation(detailed, budget, look, 700.0f, shaped);
+                status = status ? status : sa_formation(detailed, budget, look, amp_max, shaped);
             }
             status = status ? status : sa_project(shaped, budget, formed);
             if (!status && dump && !writeImage(dump, formed)) {
@@ -271,7 +293,7 @@ int main(int argc, char **argv) {
             status = status ? status : observed.copy_to_host();
             status = status ? status : chroma.copy_to_host();
             if (status) break;
-            std::fprintf(out, "{\"frame\":%ld,\"look\":%.9g", frame, look);
+            std::fprintf(out, "{\"frame\":%ld,\"look\":%.9g,\"budget_factor\":%.9g,\"amp_max\":%.9g", frame, look, budget_factor, amp_max);
             writeNumber(out, "edge_gain", observed(0));
             writeNumber(out, "dark_edge_fraction", observed(1));
             writeNumber(out, "outside_709", observed(2));

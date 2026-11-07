@@ -36,9 +36,10 @@ Expr pqSlope(Expr nits) {
            (L * (0.8359375f + 18.8515625f * p) * (1.0f + 18.6875f * p));
 }
 
-Expr amp(Expr B, Expr m1, Expr m5) {
+Expr amp(Expr B, Expr m1, Expr m5, Expr amp_max) {
+    Expr cap = amp_max - 203.0f;
     Expr d = B - 203.0f * m1;
-    return select(m5 <= 0.0f || d <= 0.0f, 0.0f, d >= 497.0f * m5, 497.0f,
+    return select(m5 <= 0.0f || d <= 0.0f, 0.0f, d >= cap * m5, cap,
                   d / max(m5, 1e-30f));
 }
 
@@ -66,6 +67,8 @@ public:
     Input<Buffer<float, 3>> source{"source"};
     Input<float> g_star{"g_star", 1.6f};
     Input<float> g_max{"g_max", 3.5f};
+    Input<float> budget_factor{"budget_factor", 1.1f};
+    Input<float> amp_max{"amp_max", 700.0f};
     Output<Buffer<float, 3>> output{"output"};
 
     void generate() {
@@ -104,8 +107,8 @@ public:
         m5t_() = sum(m5sp_(rr5.x), "jd4_m5f");
         Expr m1 = m0t_() / max(cnt0, 1.0f);
         Expr m5 = m5t_() / max(cnt0, 1.0f);
-        Expr B = 1.1f * 203.0f * m1;
-        Expr A0 = amp(B, m1, m5);
+        Expr B = budget_factor * 203.0f * m1;
+        Expr A0 = amp(B, m1, m5, amp_max);
 
         lum_(x, y) = input(x, y, 0) * 0.2627002120112671f + input(x, y, 1) * 0.6779980715188708f +
                      input(x, y, 2) * 0.0593017164698620f;
@@ -208,7 +211,7 @@ public:
         p5t_() = sum(p5sp_(rr2.x), "jd4_p5f");
         Expr pm1 = p1t_() / max(cntD, 1.0f);
         Expr pm5 = p5t_() / max(cntD, 1.0f);
-        Expr Ah = amp(B, pm1, pm5);
+        Expr Ah = amp(B, pm1, pm5, amp_max);
         Expr tot = 203.0f * pm1 + Ah * pm5;
         Expr kh = select(tot > 0.0f, min(1.0f, B / tot), 1.0f);
         gainF_(x, y) = jd4Gain(lum_(x, y), mch_(x, y), sig_(x, y), det_(x, y), ramp_(x, y), Ah, kh, g_star, g_max);

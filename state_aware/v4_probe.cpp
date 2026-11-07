@@ -7,6 +7,7 @@
 
 #include "HalideBuffer.h"
 #include "HalideRuntimeCuda.h"
+#include "budget_controls.h"
 #include "sa_budget.h"
 #include "sa_formation.h"
 #include "sa_formation_v4.h"
@@ -69,15 +70,52 @@ double Timed(F &&fn, Halide::Runtime::Buffer<> probe) {
 
 int main(int argc, char **argv) {
     if (argc < 7) {
-        std::fprintf(stderr, "usage: v4_probe W H INPUT.f32 OUTDIR LOOK FIXES [ITERATIONS]\n"
-                             "INPUT/outputs: planar float32 CHW; FIXES: comma list of ptw,taper,sky or none\n");
+        std::fprintf(stderr, "usage: v4_probe W H INPUT.f32 OUTDIR LOOK FIXES [ITERATIONS] [--budget-factor VALUE] [--amp-max VALUE]\n"
+                             "INPUT/outputs: planar float32 CHW; FIXES: comma list of ptw,taper,sky or none\n"
+                             "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.1\n"
+                             "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 700\n");
+        return 2;
+    }
+    auto isFlag = [](const char *s) { return s && s[0] == '-' && s[1] == '-'; };
+    int tailEnd = 7;
+    while (tailEnd < argc && !isFlag(argv[tailEnd])) ++tailEnd;
+    if (tailEnd - 7 > 1) {
+        std::fprintf(stderr, "at most one positional ITERATIONS before flags\n");
         return 2;
     }
     const int W = std::stoi(argv[1]), H = std::stoi(argv[2]);
     const std::string outdir = argv[4];
     const float look = std::stof(argv[5]);
     const std::string fixes = argv[6];
-    const int iterations = argc > 7 ? std::stoi(argv[7]) : 1;
+    const int iterations = tailEnd > 7 ? std::stoi(argv[7]) : 1;
+    float budget_factor = 1.1f, amp_max = 700.0f;
+    for (int i = tailEnd; i < argc; ++i) {
+        const std::string k = argv[i];
+        if (k == "--budget-factor" || k == "--amp-max") {
+            if (++i >= argc) {
+                std::fprintf(stderr, "missing value for %s\n", k.c_str());
+                return 2;
+            }
+            float parsed = 0.0f;
+            if (!state_aware::ParseBudgetScalar(argv[i], parsed)) {
+                std::fprintf(stderr, "%s must be a finite number\n", k.c_str());
+                return 2;
+            }
+            if (k == "--budget-factor") budget_factor = parsed;
+            else amp_max = parsed;
+        } else {
+            std::fprintf(stderr, "unknown option %s\n", k.c_str());
+            return 2;
+        }
+    }
+    {
+        std::string reject;
+        if (!state_aware::ValidateBudgetFactor(budget_factor, reject) ||
+            !state_aware::ValidateAmpMax(amp_max, reject)) {
+            std::fprintf(stderr, "%s\n", reject.c_str());
+            return 2;
+        }
+    }
     const bool ptw = fixes.find("ptw") != std::string::npos;
     const bool taper = fixes.find("taper") != std::string::npos;
     const bool sky = fixes.find("sky") != std::string::npos;
@@ -103,18 +141,18 @@ int main(int argc, char **argv) {
     double tBudget = 0, tWhite = 0, tPremap = 0, tV4 = 0, tV3 = 0;
     int counted = 0;
     for (int it = 0; it < iterations; ++it) {
-        const double b = Timed([&] { return sa_budget(x0, budget); }, budget);
+        const double b = Timed([&] { return sa_budget(x0, budget_factor, budget); }, budget);
         Halide::Runtime::Buffer<float, 1> &heldIn = (it & 1) ? heldNext : heldState;
         Halide::Runtime::Buffer<float, 1> &heldOut = (it & 1) ? heldState : heldNext;
         const double w = Timed([&] { return sa_scene_white_frame(x0, cut, heldIn, white, heldOut); }, white);
         double p = 0, f4 = 0;
         if (ptw) {
-            p = Timed([&] { return sa_ptw_premap(x0, budget, white, look, 700.0f, premap); }, premap);
-            f4 = Timed([&] { return sa_formation_v4(premap, budget, look, 700.0f, taper, sky, v4); }, v4);
+            p = Timed([&] { return sa_ptw_premap(x0, budget, white, look, amp_max, premap); }, premap);
+            f4 = Timed([&] { return sa_formation_v4(premap, budget, look, amp_max, taper, sky, v4); }, v4);
         } else {
-            f4 = Timed([&] { return sa_formation_v4_noptw(x0, budget, look, 700.0f, taper, sky, v4); }, v4);
+            f4 = Timed([&] { return sa_formation_v4_noptw(x0, budget, look, amp_max, taper, sky, v4); }, v4);
         }
-        const double f3 = Timed([&] { return sa_formation(x0, budget, look, 700.0f, v3); }, v3);
+        const double f3 = Timed([&] { return sa_formation(x0, budget, look, amp_max, v3); }, v3);
         if (iterations == 1 || it > 0) {
             tBudget += b;
             tWhite += w;

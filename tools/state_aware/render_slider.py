@@ -38,14 +38,15 @@ def source_info(shot, ffprobe):
     return metadata, f"{rate.numerator}/{rate.denominator}"
 
 
-def render_level(raw, height, frames, rate, look, work, detail_proof):
+def render_level(raw, height, frames, rate, look, work, detail_proof, budget_factor, amp_max):
     tag = f"look_{look:.1f}"
     hevc = work / f"{tag}.hevc"
     dump = work / f"{tag}.detail.f32"
     native_log, encode_log = work / f"{tag}.native.log", work / f"{tag}.encode.log"
-    stream = [R.STREAM, str(R.WIDTH), str(height), ORDER, "1.6", "4", "1.0", str(look)]
+    stream = [R.STREAM, str(R.WIDTH), str(height), ORDER, "1.6", "4", "1.0", str(look), str(amp_max)]
     if detail_proof:
-        stream += ["700", "ptw,taper,sky", "shot", str(work / f"{tag}.white.log"), str(dump), "12"]
+        stream += ["ptw,taper,sky", "shot", str(work / f"{tag}.white.log"), str(dump), "12"]
+    stream += ["--budget-factor", str(budget_factor)]
     encode = R.encode_command(height, rate, hevc)
     started = time.monotonic()
     frame_bytes = R.WIDTH * height * 6
@@ -85,7 +86,8 @@ def render_level(raw, height, frames, rate, look, work, detail_proof):
             raise RuntimeError(f"{tag}: unexpected detail dump size")
         proof_hash = C.sha256(dump)
         dump.unlink()
-    return {"look": look, "detail_multiplier": 1.0, "stream_command": stream, "encode_command": encode,
+    return {"look": look, "detail_multiplier": 1.0, "budget_factor": float(budget_factor), "amp_max": float(amp_max),
+            "stream_command": stream, "encode_command": encode,
             "frames": written, "measured_light": [int(np.ceil(max_cll)), int(np.ceil(max_fall))],
             "source_and_preformation_sha256": proof_hash, "elapsed_seconds": time.monotonic() - started}
 
@@ -117,7 +119,8 @@ def render_shot(shot, args, stream_hash):
         source_hash = C.sha256(raw)
         levels = []
         for look in LOOKS:
-            result = render_level(raw, height, frames, rate, look, work, detail_proof)
+            result = render_level(raw, height, frames, rate, look, work, detail_proof,
+                                  args.budget_factor, args.amp_max)
             levels.append(result)
             print(json.dumps({"shot": shot["shot_id"], "look": look, "frames": frames,
                               "elapsed_seconds": round(result["elapsed_seconds"], 2),
@@ -136,6 +139,7 @@ def render_shot(shot, args, stream_hash):
             proof = measure(work, raw, R.WIDTH, height, frames, rate, R.FFMPEG, str(args.observer))
         elapsed = time.monotonic() - started
         provenance = {"status": "hdr_verified", "shot": shot, "order": ORDER, "detail_multiplier": 1.0,
+                      "budget_factor": args.budget_factor, "amp_max": args.amp_max,
                       "looks": list(LOOKS), "seconds": SECONDS, "source": source,
                       "stream": R.STREAM, "stream_sha256": stream_hash, "source_raw_sha256": source_hash,
                       "decode_command": decode, "levels": levels, "shared_light": light,
@@ -169,6 +173,7 @@ def resume_shot(shot, args, stream_hash):
     record = json.loads((directory / "provenance.json").read_text())
     if (record.get("status") != "hdr_verified" or record.get("order") != ORDER or
             record.get("detail_multiplier") != 1.0 or record.get("looks") != list(LOOKS) or
+            record.get("budget_factor") != args.budget_factor or record.get("amp_max") != args.amp_max or
             record.get("stream_sha256") != stream_hash):
         raise RuntimeError(f"Invalid provenance for resume: {directory}")
     for look in LOOKS:
@@ -203,7 +208,10 @@ def main():
     parser.add_argument("--ffprobe", default="ffprobe")
     parser.add_argument("--work-dir", type=Path, default=Path("C:/tmp/slider-render"))
     parser.add_argument("--proof-shots", nargs="*", default=["slider01", "slider02", "slider18"])
+    parser.add_argument("--budget-factor", type=float, default=1.1)
+    parser.add_argument("--amp-max", type=float, default=700.0)
     args = parser.parse_args()
+    args.budget_factor, args.amp_max = C.validate_budget(args.budget_factor, args.amp_max)
     if args.archive_existing and args.resume:
         parser.error("archive-existing and resume are mutually exclusive")
     if args.work_dir.drive.upper() == "G:":
@@ -237,7 +245,8 @@ def main():
         record = resume_shot(shot, args, stream_hash) if args.resume and directory.exists() else render_shot(shot, args, stream_hash)
         completed.append({"shot": shot["shot_id"], "status": record["status"], "elapsed_seconds": record["elapsed_seconds"],
                           "light": record["shared_light"], "detail_stage_identical": record["detail_stage_identical"]})
-    report = {"status": "hdr_verified", "order": ORDER, "detail_multiplier": 1.0, "looks": list(LOOKS),
+    report = {"status": "hdr_verified", "order": ORDER, "detail_multiplier": 1.0,
+              "budget_factor": args.budget_factor, "amp_max": args.amp_max, "looks": list(LOOKS),
               "shot_count": len(completed), "file_count": len(completed) * len(LOOKS), "proof_shots": args.proof_shots,
               "started_at": began, "completed_at": datetime.datetime.now().isoformat(timespec="seconds"),
               "elapsed_seconds": time.monotonic() - started, "shots": completed,

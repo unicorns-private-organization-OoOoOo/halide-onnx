@@ -38,19 +38,20 @@ The director acts on Loupe's diagnostics; it does not just reject candidates. Be
 | over-detail / grain | lower detail multiplier |
 | blocks in dark areas | higher deband floor, lower detail multiplier |
 
-**Action space:** existing native controls only; no new controls will be added. Inventory from `state_aware/stream_main.cpp` (CLI order `WIDTH HEIGHT ORDER GAIN DEBAND_FLOOR E_MULT LOOK AMP_MAX V4_FIXES WHITE`):
+**Action space:** the user has authorized a new runtime average-light budget control. Existing controls and their defaults remain; the director is not restricted to colour alone. `state_aware_stream` retains positional `WIDTH HEIGHT ORDER GAIN DEBAND_FLOOR E_MULT LOOK AMP_MAX V4_FIXES WHITE` and accepts the named suffix `--budget-factor VALUE` after any supplied positional prefix.
 
 | Control | What it does | Default |
 |---|---|---|
 | `GAIN` | base detail gain (`1+(gain-1)*ramp`) | 1.6 |
 | `E_MULT` | scales the detail excess for the JD4 stage, 0–1.5 | 1.0 |
 | `DEBAND_FLOOR` | deband threshold in 8-bit codes | 4 |
-| `LOOK` | chroma request and path-to-white pull strength; **not** luminance (measured below) | 1.25 |
-| `AMP_MAX` | highlight amplitude ceiling in nits; the per-frame light budget usually binds first | 700 |
+| `LOOK` | chroma request and path-to-white pull strength; primarily a colour control, not a calibrated brightness axis | 1.25 |
+| `AMP_MAX` | nominal tone endpoint at normalized luminance 1; caps the extra fifth-power amplitude at `AMP_MAX - 203`, subject to budget and output limits | 700 nit |
+| `--budget-factor` | permitted frame-average luminance relative to `203 * mean(original SDR linear luminance)` | 1.1 |
 | `V4_FIXES` | `ptw`, `taper`, `sky` on/off | all on |
 | `WHITE` | white estimate per shot (with cut detection) or per frame | shot |
 
-Every control is a single global value. Skin and sky protection exist only as internal masks that modulate `LOOK`; no control targets skin or sky directly. A "protect skin" repair can therefore only lower `LOOK` for the whole shot, or toggle the existing protections.
+Each CLI control is constant for one invocation, while the budget is recomputed from the original source each frame. A future scene policy can choose these values per shot; this change does not implement that policy or introduce a per-frame control stream. Skin and sky protections are internal masks; there is no separately adjustable skin-only scalar. Any proposed repair must be rendered and rechecked by Loupe, rather than assuming a control affects only the named defect.
 
 The director works in two steps:
 1. **Repair:** start from a proposal, ask Loupe what is wrong, and adjust the matching control. Repeat while each step removes damage.
@@ -85,12 +86,18 @@ where:
 - **Mid-tone anchoring:** median and mid-tone luminance shift against the SDR reference. Ideally about 0; this is a correctness term, not strength.
 - **Colour volume (separate axis):** chroma expansion beyond the SDR gamut. It is not counted as "strength" unless we decide otherwise.
 
-**Measured (2026-11-07, 22 retest shots, every 12th frame):**
-- **`LOOK` 1.0→1.6 leaves luminance flat but raises colour.** p99.9 luminance, the share above 203 nit and the median are unchanged to within 1 nit. Formation scales channels as `tone*(1+cc*z)`, which holds luminance while raising saturation (median relative chroma typically +0.06 to +0.2). The brightest single channel (render MaxCLL) moves a little: within −13 to +19 nit, under 3% in all but two shots (+4% and +13%). Each shot's HDR10 metadata uses the maximum over its levels, so all levels share identical metadata. The slider sessions therefore rated **colour**, not HDR strength.
-- **`AMP_MAX` controls highlights** in some shots. At `LOOK` 1.25 and AMP_MAX 300→1500, p99.9 rose 158→346 nit, 136→244 and 133→228 in three shots, while mid-tones did not move. In most shots it plateaus by 700, because the per-frame budget (1.1·203·mean luminance) binds. Dark shots barely change at any setting.
-- Data: `G:/state-aware/retest1/look_measurements.json` and `amp_max_measurements.json`.
+**Historical measurements (2026-11-07, 22 retest shots, every 12th frame):**
+- The `LOOK` sweep primarily changed colour. Sampled luminance summaries were nearly flat at the then-current budget and amplitude settings, but peak channels moved from -13 to +19 nit across 1.0 to 1.6. Each shot used identical HDR10 light metadata across its levels. This is not proof that `LOOK` preserves luminance under every control combination.
+- The earlier `AMP_MAX` sweep varied the formation endpoint with a fixed 1.1 budget factor. Some shots responded and others plateaued. The two limits can bind separately; the budget is not universally the limiting one.
+- Historical data: `G:/state-aware/retest1/look_measurements.json` and `amp_max_measurements.json`. Those nondefault-amplitude runs used the old JD4 predictor fixed at 700, so they must not be silently reused as results of the newly coherent control path.
 
-So with existing controls, "stronger HDR" means a higher `AMP_MAX`. The budget (`sa_budget.cpp`: 1.1·203·mean luminance) is hardcoded, not a control, and it caps most shots by about 700. Loosening it would be a native change outside the current action space.
+**New budget control:** for factor `b`, the budget is `B = (b * 203) * mean(Y_source)`. The default `b=1.1` is unchanged. Formation and path-to-white use that budget; final projection still enforces it and the 1000-nit channel ceiling. JD4 now uses the same budget factor and `AMP_MAX` for both of its amplitude predictions, retaining the original source as the budget reference.
+
+`b=1.6` permits 60% more frame-average luminance than the SDR-linear reference mapped at 203 nit, not a uniform 60% exposure increase. `AMP_MAX` can still limit the highlights before that allowance is used. Conversely, a tight budget can make a higher `AMP_MAX` ineffective. Neither control changes the 203-nit reference or the 1000-nit output ceiling, and neither guarantees a perceptual improvement or whole-chain brightness monotonicity.
+
+Accepted controls: finite `b >= 1`, with finite float32 `b*203`; finite `AMP_MAX >= 203`, with finite float32 `5*(AMP_MAX-203)`. These are numerical-domain checks, not blanket safety guarantees for invalid source data or unrelated controls. `AMP_MAX` may exceed 1000 as a nominal endpoint, but delivered linear pixels remain subject to the existing 1000-nit cap.
+
+Test each axis conditionally, then test combinations: changing budget or amplitude also changes JD4's prediction and the colour-protection path. Separate preferred settings cannot simply be added together without interaction checks. See [budget-control verification](results-budget-control.md) for commands and exercised cases.
 
 ## 5. Success criteria
 

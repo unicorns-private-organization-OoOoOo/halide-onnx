@@ -23,10 +23,45 @@ ORDER = "D>J>V"
 LABELS = ("A", "B")
 PAIR_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 SOURCE_KEYS = ("path", "width", "height", "fps")
+BUDGET_FACTOR_DEFAULT = 1.1
+AMP_MAX_DEFAULT = 700.0
 
 
 class Failure(RuntimeError):
     pass
+
+
+def validate_budget(budget_factor, amp_max):
+    """Numerical domain for the runtime budget controls (not a proof of other-control safety)."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        factor32, amplitude32 = np.float32(budget_factor), np.float32(amp_max)
+        scaled = factor32 * np.float32(203.0)
+        spread = np.float32(5.0) * (amplitude32 - np.float32(203.0))
+    if not (np.isfinite(factor32) and factor32 >= 1.0 and np.isfinite(scaled)):
+        raise Failure(f"budget_factor {budget_factor!r} must be finite >= 1 with float32-scaled headroom finite")
+    if not (np.isfinite(amplitude32) and amplitude32 >= 203.0 and np.isfinite(spread)):
+        raise Failure(f"amp_max {amp_max!r} must be finite >= 203 with float32 5*(amp_max-203) finite")
+    return float(budget_factor), float(amp_max)
+
+
+def normalize_setting(pid, setting):
+    """Required emult/look plus optional budget_factor/amp_max (defaults 1.1/700); canonical identity."""
+    unknown = set(setting) - {"emult", "look", "budget_factor", "amp_max"}
+    if unknown:
+        raise Failure(f"{pid}: unknown setting keys {sorted(unknown)}")
+    if not {"emult", "look"} <= set(setting):
+        raise Failure(f"{pid}: settings must hold required emult and look")
+    try:
+        emult, look = float(setting["emult"]), float(setting["look"])
+        budget_factor = float(setting.get("budget_factor", BUDGET_FACTOR_DEFAULT))
+        amp_max = float(setting.get("amp_max", AMP_MAX_DEFAULT))
+    except (TypeError, ValueError):
+        raise Failure(f"{pid}: non-numeric setting {setting!r}")
+    if not (np.isfinite(emult) and np.isfinite(look)):
+        raise Failure(f"{pid}: emult and look must be finite")
+    budget_factor, amp_max = validate_budget(budget_factor, amp_max)
+    return {"emult": emult, "look": look, "budget_factor": budget_factor, "amp_max": amp_max}
+
 
 
 def run_checked(command, what, **kwargs):
@@ -58,9 +93,10 @@ def load_plan(path):
             raise Failure(f"{pid}: source missing {missing}")
         if float(pair["start"]) < 0:
             raise Failure(f"{pid}: negative start")
-        settings = pair["settings"]
-        if len(settings) != 2 or any(set(s) != {"emult", "look"} for s in settings):
-            raise Failure(f"{pid}: settings must be two {{emult, look}} entries")
+        settings = [normalize_setting(pid, s) for s in pair["settings"]]
+        if len(settings) != 2:
+            raise Failure(f"{pid}: settings must be two entries")
+        pair["settings"] = settings
     return int(plan["seed"]), seconds, pairs
 
 
@@ -93,7 +129,8 @@ def decode_to_file(source, start, seconds, rate, work, hwaccel=False):
 
 def render_side(raw, height, frames, rate, setting, hevc, work, tag):
     frame_bytes = R.WIDTH * height * 6
-    stream_cmd = [R.STREAM, str(R.WIDTH), str(height), ORDER, "1.6", "4", str(setting["emult"]), str(setting["look"])]
+    stream_cmd = [R.STREAM, str(R.WIDTH), str(height), ORDER, "1.6", "4", str(setting["emult"]),
+                  str(setting["look"]), str(setting["amp_max"]), "--budget-factor", str(setting["budget_factor"])]
     encode_cmd = R.encode_command(height, rate, hevc)
     stream_err, encode_err = work / f"{tag}.stream.err", work / f"{tag}.encode.err"
     max_cll, max_fall, written = 0.0, 0.0, 0
@@ -308,6 +345,12 @@ def main():
         key = json.loads(key_path.read_text(encoding="utf-8"))["pairs"]
         if sorted(key) != sorted(p["id"] for p in pairs):
             raise Failure("key.json pairs do not match the plan")
+        for pair in pairs:
+            pid = pair["id"]
+            recorded = [normalize_setting(pid, key[pid][label]) for label in LABELS]
+            canonical = lambda setting: tuple(setting[name] for name in ("emult", "look", "budget_factor", "amp_max"))
+            if sorted(map(canonical, recorded)) != sorted(map(canonical, pair["settings"])):
+                raise Failure(f"{pid}: recorded settings do not match the plan")
     else:
         if output.exists() and any(output.iterdir()):
             raise Failure(f"{output} is not empty; refusing to mix with earlier output")

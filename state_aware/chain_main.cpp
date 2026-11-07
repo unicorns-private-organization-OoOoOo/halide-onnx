@@ -7,6 +7,7 @@
 
 #include "HalideBuffer.h"
 #include "HalideRuntimeCuda.h"
+#include "budget_controls.h"
 #include "halide_onnx/compiled_model.h"
 #include "sa_apply_control.h"
 #include "sa_budget.h"
@@ -136,6 +137,8 @@ struct Args {
     float gain = 1.6f;
     float look = 1.25f;
     float deband_floor = 2.0f;
+    float budget_factor = 1.1f;
+    float amp_max = 700.0f;
     std::string output;
     std::string budget_from;
     int iterations = 1;
@@ -174,6 +177,12 @@ bool Parse(int argc, char **argv, Args &a) {
         } else if (k == "--deband-floor") {
             if (!Need(i, argc, argv, v)) return false;
             a.deband_floor = std::stof(v);
+        } else if (k == "--budget-factor") {
+            if (!Need(i, argc, argv, v)) return false;
+            if (!state_aware::ParseBudgetScalar(v, a.budget_factor)) return false;
+        } else if (k == "--amp-max") {
+            if (!Need(i, argc, argv, v)) return false;
+            if (!state_aware::ParseBudgetScalar(v, a.amp_max)) return false;
         } else if (k == "--budget-from") {
             if (!Need(i, argc, argv, a.budget_from)) return false;
         } else if (k == "--output") {
@@ -217,8 +226,18 @@ int main(int argc, char **argv) {
     if (!Parse(argc, argv, a)) {
         std::cerr << "usage: state_aware_chain --input PATH --width W --height H "
                      "--order F|E>F|F>E|V|J>V [--gain G] [--look L] [--v4 ptw,taper,sky|none] [--output PATH] "
-                     "[--iterations N]\n";
+                     "[--iterations N] [--budget-factor VALUE] [--amp-max VALUE]\n"
+                     "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.1\n"
+                     "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 700\n";
         return 2;
+    }
+    {
+        std::string reject;
+        if (!state_aware::ValidateBudgetFactor(a.budget_factor, reject) ||
+            !state_aware::ValidateAmpMax(a.amp_max, reject)) {
+            std::cerr << reject << "\n";
+            return 2;
+        }
     }
     const int W = a.width, H = a.height;
     const halide_device_interface_t *cuda = halide_cuda_device_interface();
@@ -298,7 +317,7 @@ int main(int argc, char **argv) {
     for (int it = 0; it < a.iterations; ++it) {
         bool time = a.iterations == 1 || it > 0;
         double b = 0, d = 0, e = 0, f = 0, p = 0, f0 = 0, c0 = 0, a0 = 0, w = 0, pm = 0;
-        b = Timed([&] { return sa_budget(budgetSource, budget); }, budgetSource);
+        b = Timed([&] { return sa_budget(budgetSource, a.budget_factor, budget); }, budgetSource);
         Halide::Runtime::Buffer<float, 3> *current = &x0;
         bool formed = false;
         for (const auto &s : stages) {
@@ -333,23 +352,23 @@ int main(int argc, char **argv) {
                     tApply += a0;
                 }
             } else if (s == "J") {
-                e += Timed([&] { return sa_detail_jd4(*current, budgetSource, a.gain, 3.5f, *next); }, *next);
+                e += Timed([&] { return sa_detail_jd4(*current, budgetSource, a.gain, 3.5f, a.budget_factor, a.amp_max, *next); }, *next);
             } else if (s == "V") {
                 if (ptw) {
                     Halide::Runtime::Buffer<float, 1> &heldIn = (it & 1) ? heldNext : heldState;
                     Halide::Runtime::Buffer<float, 1> &heldOut = (it & 1) ? heldState : heldNext;
                     w = Timed([&] { return sa_scene_white_frame(*current, cut, heldIn, white, heldOut); }, white);
                     std::swap(heldState, heldNext);
-                    pm = Timed([&] { return sa_ptw_premap(*current, budget, white, a.look, 700.0f, premap); }, premap);
-                    f += Timed([&] { return sa_formation_v4(premap, budget, a.look, 700.0f, taper, sky, *next); },
+                    pm = Timed([&] { return sa_ptw_premap(*current, budget, white, a.look, a.amp_max, premap); }, premap);
+                    f += Timed([&] { return sa_formation_v4(premap, budget, a.look, a.amp_max, taper, sky, *next); },
                                *next);
                 } else {
-                    f += Timed([&] { return sa_formation_v4_noptw(*current, budget, a.look, 700.0f, taper, sky, *next); },
+                    f += Timed([&] { return sa_formation_v4_noptw(*current, budget, a.look, a.amp_max, taper, sky, *next); },
                                *next);
                 }
                 formed = true;
             } else {
-                f += Timed([&] { return sa_formation(*current, budget, a.look, 700.0f, *next); }, *next);
+                f += Timed([&] { return sa_formation(*current, budget, a.look, a.amp_max, *next); }, *next);
                 formed = true;
             }
             current = next;

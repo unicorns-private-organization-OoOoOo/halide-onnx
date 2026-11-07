@@ -1,10 +1,25 @@
-# Resume: overnight feature/context comparison complete
+# Resume: scene-aware controls and verified experiments
 
 ## Current stop point
 
 All 20 slider1 choices and 19 calib5 responses are saved. Calib5 pair19 was intentionally skipped: it is an identical control on pair01's footage. Two mistaken pre-reset slider entries remain archived under `G:/state-aware/director/invalid-ratings/` and are excluded.
 
 The overnight comparison is complete: all five variants missed the teacher gate. **No production SD-net retraining, film relabelling or deployment was launched.** Do not rerun old `sd_net_v4_1` training as if it used these ratings or a validated new teacher.
+
+## Current direction: runtime brightness controls
+
+The user explicitly authorized new controls after reaffirming that the product must remain scene-aware; a fixed look is a comparison baseline, not the goal.
+
+Implemented and verified `--budget-factor` (default 1.1): `B = factor * 203 * mean(original-source linear luminance)`. The existing AMP_MAX default remains 700; reference white 203 and the final 1000-nit linear channel ceiling are unchanged. Budget generation, both JD4 prediction passes, formation, path-to-white and projection now agree on the selected controls. Nondefault AMP_MAX no longer leaves JD4 predicting a fixed 700 endpoint.
+
+All five native consumers and both existing render tools support the control. The stream keeps its positional arguments and accepts `--budget-factor VALUE` as a suffix without log/dump placeholders. The chain, GPU path, observer and probe also expose named `--amp-max`. Each invocation has fixed control values; no learned or per-frame policy was added.
+
+Build and smoke completed: analytical neutral/black cases, textured budget/peak invariants, malformed-control rejection, byte-identical old/new default chain/stream/GPU output, observer metadata, real HDR10 slider/calibration rendering, normal/proof parity, and changed-setting resume/verification rejection. See [results-budget-control.md](docs/research/results-budget-control.md) for the exact commands, limitations and retained evidence under `cmake-build-director/budget-control-check/`.
+
+Retest1 was completed separately; preserve its picks and ambiguous marks as recorded. Its slider varied LOOK, primarily colour, rather than the new budget axis. No retest media, keys or ratings were overwritten, and no new rating set was prepared by the budget-control work.
+
+Next experimental boundary: hold colour/detail fixed to isolate budget and AMP_MAX, then check crossed combinations before treating their preferences as additive. Default output parity is established on the exercised cases; perceptual improvement is not. No SD-net training or automatic shipping choice follows from these control tests.
+
 
 ## Latest results and verification
 
@@ -69,4 +84,4 @@ The PsychoV and same-shot scene-context pilot is now completed and reported abov
 
 The film manifest has 354 shots, but no film `sa_features` grids. The existing SD trainer still uses the old trailer dataset. A film adapter and a valid critic-to-label bridge are prerequisites: the 17 pixel features cannot be substituted by the old ten aggregate features. Preserve title/series grouping, overlap weighting and held-out film boundaries.
 
-No code changes to native formation or model encryption were made in this refit.
+The earlier v5 refit did not change native formation or model encryption. The subsequent runtime budget-control changes are described in the current-direction section above; model encryption remains unchanged.
