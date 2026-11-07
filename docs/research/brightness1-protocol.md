@@ -106,3 +106,15 @@ The completed render produced 39 unique delivered candidates and 36 shown A/B tr
 Public manifest SHA-256: `41f052857395b0eb6cdef8ee649281a922510a5e6387395e6f535868614509a3`. Initial A/B display sides are 18 each. All 12 decoded source-window hashes match the prior retest windows. All 48 cell aliases, full-frame timing identities and private white logs were checked. Earlier rating-file hashes were unchanged; no human brightness1 rows were created during preparation.
 
 Start/resume: `G:/state-aware/brightness1/Start review.cmd`. The launcher was exercised against an already-completed isolated fixture, not the unrated user session. The analysis progress command reports 0/36 preferences and 0/39 critiques at handoff. See the session README for keys and explicit response meanings.
+
+## Post-preparation integrity audit
+
+A clean seeded reconstruction matched all 36 trial records field-for-field, including IDs, order, A/B assignments and initial sides. It also matched all 39 candidate labels/digests, 48 edge links, shot order and all critic initial positions. This is stronger than checking only the 18/18 initial-side count. No renderer resume or rerender was run against the study for this audit.
+
+The older critic-resume warnings were already resolved before preparation: the launcher passes full saved issue records, Lua preserves them when a verdict is revised, and confirmed rows are appended before quitting. The owned GUI smoke process exited successfully. A new opt-in regression now exercises this through real headless mpv and checks the retained Other text and revision history, without opening a desktop window.
+
+One genuine future-resume gap was fixed: source size/mtime alone did not establish that the cached decoded window was still current. Reuse now re-decodes the exact source interval and compares its complete raw SHA-256, frame count, height and frame rate. A real black-to-white video replacement with preserved file size and mtime was accepted before the fix and rejected afterwards; an unchanged decoded window was accepted. The existing 23 regressions and both opt-in real-media regressions passed.
+
+The ready study's media, manifest, keys and verification were not changed, and the audit wrote no study ratings. Its original render remains pinned to the original code: a byte-exact renderer snapshot and audit evidence are retained under `cmake-build-director/brightness-resume-audit/`. The updated renderer deliberately cannot silently reuse the old checkpoint under a new code hash. **Continue using Start review.cmd normally; no rerender or re-rating is required.**
+
+Opt-in checks are in `test_brightness_integration.py`. Set `BRIGHTNESS_INTEGRATION=1` and provide `BRIGHTNESS_FFMPEG`, `BRIGHTNESS_FFPROBE`, `BRIGHTNESS_MPV`, and `BRIGHTNESS_TEST_MEDIA`. The source test uses FFmpeg libx264 encoding and the existing CUDA decode path; the mpv test is headless. All test files and labels are isolated from the study.

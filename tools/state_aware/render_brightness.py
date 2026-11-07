@@ -196,6 +196,17 @@ def render_shot(shot, seconds, ffmpeg, ffprobe, work):
             "commands": commands, "decoded": decoded}
 
 
+def verify_source_window(shot, record, seconds, ffprobe, work):
+    info, rate = SL.source_info(shot["source"], ffprobe)
+    raw, height, frames, _ = C.decode_to_file(
+        info, float(shot["source"]["start"]), seconds, rate, work, hwaccel=True)
+    expected = record["key_shot"]["provenance"]
+    if (rate != expected["rate"] or height != expected["height"] or frames != expected["frames"] or
+            sha_file(raw) != record["window_sha"]):
+        raise Failure(f"resume: {shot['id']} decoded source window changed; refusing reuse")
+    raw.unlink()
+
+
 def schedule_shot(shot_id, cand_of_cell, plan_edges, rng, start):
     pair_to_edges = {}
     for edge in plan_edges:
@@ -269,6 +280,7 @@ def build_all(plan_raw, plan, ffmpeg, stream, ffprobe, staging, output):
                            for c in rec.get("candidates", []))
             if not (ok and files_ok):
                 raise Failure(f"resume: {sid} media/identity mismatch; refusing overwrite")
+            verify_source_window(shot, rec, seconds, ffprobe, work)
             cand_of_cell = {c["id"]: c["candidate_id"] for c in rec["cells"]}
             trials_out, edge_rows = schedule_shot(sid, cand_of_cell, plan["edges"],
                                                  sched_rng, len(trials))

@@ -1,0 +1,136 @@
+"""Opt-in real-video/mpv regressions: BRIGHTNESS_INTEGRATION=1 plus tool paths.
+
+Required environment: BRIGHTNESS_FFMPEG, BRIGHTNESS_FFPROBE, BRIGHTNESS_MPV,
+BRIGHTNESS_TEST_MEDIA. Tests use isolated files and headless mpv, never study ratings.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+import brightness_review as review
+import render_brightness as renderer
+
+
+@unittest.skipUnless(os.environ.get("BRIGHTNESS_INTEGRATION") == "1", "opt-in real media integration")
+class MediaIntegrityTests(unittest.TestCase):
+    def test_source_change_with_preserved_size_and_mtime_rejects_cached_shot(self):
+        ffmpeg, ffprobe = os.environ["BRIGHTNESS_FFMPEG"], os.environ["BRIGHTNESS_FFPROBE"]
+        with tempfile.TemporaryDirectory(prefix="brightness-source-test-") as directory:
+            base = Path(directory)
+            variants = []
+            for colour in ("black", "white"):
+                path = base / (colour + ".mp4")
+                subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                                f"color=c={colour}:s=256x144:r=24", "-frames:v", "2",
+                                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(path)],
+                               capture_output=True, check=True, timeout=30)
+                variants.append(path.read_bytes())
+            size = max(map(len, variants)) + 1024
+            variants = [data + struct.pack(">I4s", size - len(data), b"free") + bytes(size - len(data) - 8)
+                        for data in variants]
+            source_path = base / "source.mp4"
+            source_path.write_bytes(variants[0])
+            source = {"shot_id": "source", "title": "isolated fixture", "title_group": "fixture",
+                      "path": str(source_path), "start": 0.0, "crop": [256, 144, 0, 0]}
+            shot = {"id": "b01", "source": source}
+            stage, output = base / "work", base / "output"
+            stage.mkdir()
+            (output / "media").mkdir(parents=True)
+            capture = base / "capture"
+            capture.mkdir()
+            with mock.patch.object(renderer.R, "FFMPEG", ffmpeg):
+                info, rate = renderer.SL.source_info(source, ffprobe)
+                raw, height, frames, _ = renderer.C.decode_to_file(info, 0, 2 / 24, rate, capture, hwaccel=True)
+                window_sha = renderer.sha_file(raw)
+                stat = source_path.stat()
+                source_path.write_bytes(variants[1])
+                os.utime(source_path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                self.assertEqual(source_path.stat().st_size, stat.st_size)
+                self.assertEqual(source_path.stat().st_mtime, stat.st_mtime)
+                candidate_path = output / "media/c01.mp4"
+                candidate_path.write_bytes(b"opaque cached artifact")
+                candidate = {"id": "c01", "file": "media/c01.mp4", "sha256": renderer.sha_file(candidate_path),
+                             "decoded_sha256": "a" * 64}
+                cells = [{"id": cid, "budget_factor": b, "amp_max": a, "candidate_id": "c01"}
+                         for cid, b, a in renderer.CELL_SPECS]
+                edges = [{"id": eid, "low": low, "high": high} for eid, low, high in sorted(renderer.EXPECTED_EDGES)]
+                plan = {"seconds": 2 / 24, "shots": [shot], "edges": edges, "issues": []}
+                plan_raw = json.dumps(plan).encode()
+                key_shot = {"id": "b01", "source": source, "cells": cells, "edges": [],
+                            "provenance": {"rate": rate, "height": height, "frames": frames}}
+                record = {"window_sha": window_sha, "source_id": {"size": stat.st_size, "mtime": stat.st_mtime},
+                          "candidates": [candidate], "cells": cells, "trials": [],
+                          "manifest_shot": {"id": "b01", "critic_start_index": 0, "candidates": [candidate]},
+                          "key_shot": key_shot}
+                state = {"protocol_sha256": renderer.sha_bytes(plan_raw), "shot_order": ["b01"],
+                         "code_sha256": renderer.code_hashes(),
+                         "tool_sha256": {"stream": renderer.sha_file(ffmpeg), "ffmpeg": renderer.sha_file(ffmpeg),
+                                         "ffprobe": renderer.sha_file(ffprobe)}, "shots": {"b01": record}}
+                renderer.atomic_json(stage / "brightness_state.json", state)
+                cached_bytes = candidate_path.read_bytes()
+                with self.assertRaises(renderer.Failure):
+                    renderer.build_all(plan_raw, plan, ffmpeg, ffmpeg, ffprobe, stage, output)
+                self.assertEqual(candidate_path.read_bytes(), cached_bytes)
+
+    def test_actual_mpv_resume_and_verdict_revision_keep_saved_issues(self):
+        mpv = os.environ["BRIGHTNESS_MPV"]
+        media = Path(os.environ["BRIGHTNESS_TEST_MEDIA"]).resolve()
+        with tempfile.TemporaryDirectory(prefix="brightness-mpv-test-") as directory:
+            root = Path(directory)
+            (root / "ratings").mkdir()
+            digest = hashlib.sha256(b"isolated real-player test").hexdigest()
+            manifest = {"shots": [{"id": "s", "critic_start_index": 0,
+                                    "candidates": [{"id": "c1", "file": str(media)}, {"id": "c2", "file": str(media)}]}],
+                        "trials": [], "issues": [{"kind": "other", "label": "Other", "directions": ["other"], "require_note": True}]}
+            initial = {"schema": 1, "manifest_sha256": digest, "phase": "critic", "shot_id": "s",
+                       "candidate_id": "c1", "verdict": "reject",
+                       "issues": [{"kind": "other", "direction": "other", "note": "Retain this saved issue exactly"}],
+                       "elapsed_seconds": 1.0}
+            log = root / "ratings/critic.jsonl"
+            log.write_text(json.dumps(initial) + "\n", encoding="utf-8")
+            driver = root / "driver.lua"
+            driver.write_text('''local seen = {}
+mp.register_event("file-loaded", function()
+    local pos = mp.get_property_number("playlist-pos", -1)
+    if seen[pos] then return end
+    seen[pos] = true
+    mp.add_timeout(0.1, function()
+        if pos == 0 then
+            mp.commandv("script-message-to", "brightness_review", "bright-verdict", "usable")
+            mp.commandv("script-message-to", "brightness_review", "bright-side", "2")
+        elseif pos == 1 then
+            mp.commandv("script-message-to", "brightness_review", "bright-verdict", "uncertain")
+            mp.commandv("script-message-to", "brightness_review", "bright-finish")
+        end
+    end)
+end)
+mp.add_timeout(10, function() mp.commandv("quit", "3") end)
+''', encoding="utf-8")
+            real_launch = review._run_mpv
+            def headless_launch(*args, **kwargs):
+                kwargs["extra_args"] = ("--no-config", "--load-scripts=no", "--vo=null", "--ao=null",
+                                        "--pause=yes", f"--script={driver}")
+                return real_launch(*args, **kwargs)
+            lock = review._lock_ratings(root)
+            try:
+                with mock.patch.object(review, "_run_mpv", headless_launch):
+                    self.assertTrue(review.run_critic(root, manifest, digest, mpv, None, lock))
+            finally:
+                lock.close()
+            _, latest = review.load_ratings(root, manifest, digest)
+            self.assertEqual(latest[("s", "c1")]["verdict"], "usable")
+            self.assertEqual(latest[("s", "c1")]["issues"], initial["issues"])
+            self.assertEqual(latest[("s", "c2")]["verdict"], "uncertain")
+            rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(rows[0], initial)
+            self.assertEqual(len(rows), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
