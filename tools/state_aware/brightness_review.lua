@@ -28,6 +28,7 @@ pcall(function() input_mod = require("mp.input") end)
 local started = mp.get_time()
 local cur = session.start_index or 0
 local pending = nil
+local frame_ready = false
 local decided = false
 local visited = {}
 local prompt_open = false
@@ -74,14 +75,60 @@ local function set_bindings(on)
 end
 
 local function switch_to(n, count)
-    if decided or prompt_open then return end
-    if pending ~= nil then return end
+    if decided or prompt_open or not frame_ready or pending ~= nil then return end
     if type(n) ~= "number" or n % 1 ~= 0 or n < 0 or n >= count or n == cur then return end
-    pending = { time = mp.get_property_number("time-pos", 0),
-                pause = mp.get_property_bool("pause", false) }
-    cur = n
+    local time = math.max(0, mp.get_property_number("time-pos", 0))
+    local duration = mp.get_property_number("duration", 0)
+    local fps = mp.get_property_number("container-fps", 0)
+    if duration > 0 then
+        time = math.min(time, math.max(0, duration - (fps > 0 and 1 / fps or 0.001)))
+    end
+    pending = { time = time, pause = mp.get_property_bool("pause", false), target = n }
+    frame_ready = false
     mp.set_property_bool("pause", true)
     mp.set_property_number("playlist-pos", n)
+end
+
+mp.add_hook("on_load", 50, function()
+    if pending == nil then return end
+    local ok, err = mp.set_property("file-local-options/start", string.format("%.9f", pending.time))
+    if ok then ok, err = mp.set_property("file-local-options/hr-seek", "yes") end
+    if ok then ok, err = mp.set_property("file-local-options/pause", "yes") end
+    if not ok then
+        mp.msg.error("Cannot prepare comparison at the saved frame: " .. tostring(err))
+        mp.commandv("quit", "2")
+    end
+end)
+
+mp.register_event("start-file", function() frame_ready = false end)
+
+mp.register_event("end-file", function(event)
+    if event.reason == "error" then
+        pending = nil
+        frame_ready = false
+        mp.msg.error("Cannot load comparison clip")
+        mp.commandv("quit", "2")
+    end
+end)
+
+local function playback_ready()
+    local pos = mp.get_property_number("playlist-pos", -1)
+    if pos < 0 or (pending ~= nil and pos ~= pending.target) then return false end
+    if pending ~= nil then
+        local paused = pending.pause
+        local ok, err = mp.set_property("file-local-options/start", "none")
+        if not ok then
+            mp.msg.error("Cannot restore full-clip looping: " .. tostring(err))
+            mp.commandv("quit", "2")
+            return false
+        end
+        pending = nil
+        mp.set_property_bool("pause", paused)
+    end
+    cur = pos
+    visited[pos] = true
+    frame_ready = true
+    return true
 end
 
 if session.mode == "preference" then
@@ -93,7 +140,7 @@ if session.mode == "preference" then
     local function decide(choice)
         if decided or prompt_open or pending ~= nil then return end
         if choice ~= "A" and choice ~= "B" and choice ~= "same" and choice ~= "skip" then return end
-        if choice ~= "skip" and not (visited[0] and visited[1]) then
+        if choice ~= "skip" and (not frame_ready or not (visited[0] and visited[1])) then
             mp.osd_message("View both A and B before choosing", 2)
             mp.add_timeout(2, osd)
             return
@@ -116,16 +163,8 @@ if session.mode == "preference" then
         write_marker("abort")
         mp.command("quit")
     end
-    mp.register_event("file-loaded", function()
-        local pos = mp.get_property_number("playlist-pos", cur)
-        visited[pos] = true
-        cur = pos
-        if pending ~= nil then
-            local p = pending; pending = nil
-            mp.commandv("seek", tostring(p.time), "absolute+exact")
-            mp.set_property_bool("pause", p.pause)
-        end
-        osd()
+    mp.register_event("playback-restart", function()
+        if playback_ready() then osd() end
     end)
     local function guard(fn) return function() if not prompt_open and pending == nil then fn() end end end
     add_ours("TAB", "bright-toggle", guard(function() switch_to(1 - cur, 2) end))
@@ -180,7 +219,7 @@ local function osd()
 end
 
 local function save_verdict(idx, verdict)
-    if prompt_open or pending ~= nil or decided or not visited[cur] then return end
+    if prompt_open or pending ~= nil or decided or not frame_ready or not visited[cur] then return end
     if verdict ~= "usable" and verdict ~= "reject" and verdict ~= "uncertain" and verdict ~= "skipped" then return end
     if idx < 1 or idx > count then return end
     if idx ~= cur + 1 then return end
@@ -274,7 +313,7 @@ local function dir_step(spec)
     }
 end
 local function ask_issue()
-    if prompt_open or pending ~= nil or decided or not visited[cur] then return end
+    if prompt_open or pending ~= nil or decided or not frame_ready or not visited[cur] then return end
     if not input_mod then mp.osd_message("mp.input unavailable; cannot add issue", 2); return end
     local items = {}
     for i, spec in ipairs(issues_spec) do items[i] = tostring(spec.label or spec.kind) end
@@ -290,16 +329,8 @@ local function ask_issue()
     })
 end
 
-mp.register_event("file-loaded", function()
-    local pos = mp.get_property_number("playlist-pos", cur)
-    visited[pos] = true
-    cur = pos
-    if pending ~= nil then
-        local p = pending; pending = nil
-        mp.commandv("seek", tostring(p.time), "absolute+exact")
-        mp.set_property_bool("pause", p.pause)
-    end
-    osd()
+mp.register_event("playback-restart", function()
+    if playback_ready() then osd() end
 end)
 
 local function guard(fn) return function() if not prompt_open and pending == nil then fn() end end end

@@ -19,6 +19,13 @@ import render_brightness as renderer
 
 @unittest.skipUnless(os.environ.get("BRIGHTNESS_INTEGRATION") == "1", "opt-in real media integration")
 class MediaIntegrityTests(unittest.TestCase):
+    def setUp(self):
+        candidate = os.environ.get("BRIGHTNESS_SCRIPT_UNDER_TEST")
+        if candidate:
+            patch = mock.patch.object(review, "SCRIPT", Path(candidate))
+            patch.start()
+            self.addCleanup(patch.stop)
+
     def test_source_change_with_preserved_size_and_mtime_rejects_cached_shot(self):
         ffmpeg, ffprobe = os.environ["BRIGHTNESS_FFMPEG"], os.environ["BRIGHTNESS_FFPROBE"]
         with tempfile.TemporaryDirectory(prefix="brightness-source-test-") as directory:
@@ -130,6 +137,96 @@ mp.add_timeout(10, function() mp.commandv("quit", "3") end)
             rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(rows[0], initial)
             self.assertEqual(len(rows), 3)
+
+    def test_switch_starts_at_saved_frame_and_preserves_pause_and_full_loop(self):
+        mpv = os.environ["BRIGHTNESS_MPV"]
+        media = Path(os.environ["BRIGHTNESS_TEST_MEDIA"]).resolve()
+        with tempfile.TemporaryDirectory(prefix="brightness-switch-test-") as directory:
+            root = Path(directory)
+            session = {"mode": "preference", "start_index": 0, "A": "a", "B": "b",
+                       "shot_id": "isolated", "trial_id": "p0", "manifest_sha256": "a" * 64,
+                       "preference_log": str(root / "preferences.jsonl"),
+                       "result_path": str(root / "result.json")}
+            (root / "session.json").write_text(json.dumps(session), encoding="utf-8")
+            driver = root / "driver.lua"
+            driver.write_text('''local utils = require "mp.utils"
+local phase, rows, loads = "initial", {}, {}
+local function record(name)
+    rows[#rows + 1] = {name=name, time=mp.get_property_number("time-pos", -1),
+        paused=mp.get_property_bool("pause", false), side=mp.get_property_number("playlist-pos", -1),
+        start=mp.get_property("file-local-options/start")}
+end
+mp.add_hook("on_load", 100, function()
+    loads[#loads + 1] = {phase=phase, start=mp.get_property("file-local-options/start")}
+end)
+mp.register_event("playback-restart", function()
+    local expected = phase
+    mp.add_timeout(0.05, function()
+        if phase ~= expected then return end
+        if phase == "initial" then
+            phase = "seeked"
+            mp.commandv("seek", "2", "absolute+exact")
+        elseif phase == "seeked" then
+            record("paused_before")
+            phase = "switched_paused"
+            mp.commandv("script-message-to", "brightness_review", "bright-side", "2")
+        elseif phase == "switched_paused" then
+            record("paused_after")
+            phase = "switched_playing"
+            mp.set_property_bool("pause", false)
+            mp.commandv("script-message-to", "brightness_review", "bright-side", "1")
+        elseif phase == "switched_playing" then
+            record("playing_after")
+            mp.set_property_bool("pause", true)
+            phase = "near_end"
+            local last = mp.get_property_number("duration") - 1 / mp.get_property_number("container-fps")
+            mp.commandv("seek", tostring(last), "absolute+exact")
+        elseif phase == "near_end" then
+            record("near_end_before")
+            phase = "near_end_switched"
+            mp.commandv("script-message-to", "brightness_review", "bright-side", "2")
+        elseif phase == "near_end_switched" then
+            record("near_end_after")
+            phase = "looped"
+            mp.set_property_number("speed", 8)
+            mp.set_property_bool("pause", false)
+        elseif phase == "looped" then
+            mp.set_property_bool("pause", true)
+            record("loop_restart")
+            phase = "complete"
+            local f = assert(io.open(os.getenv("BRIGHT_SWITCH_RESULT"), "w"))
+            f:write(utils.format_json({rows=rows,loads=loads}))
+            f:close()
+            mp.commandv("script-message-to", "brightness_review", "bright-choice", "same")
+        end
+    end)
+end)
+mp.add_timeout(15, function() mp.msg.error("switch test timeout: " .. phase); mp.commandv("quit", "3") end)
+''', encoding="utf-8")
+            env = dict(os.environ, BRIGHT_SESSION=str(root / "session.json"),
+                       BRIGHT_SWITCH_RESULT=str(root / "positions.json"))
+            result = subprocess.run([mpv, "--no-config", "--load-scripts=no", "--vo=null", "--ao=null",
+                                     "--pause=yes", "--loop-file=inf", "--keep-open=yes",
+                                     f"--script={review.SCRIPT}", f"--script={driver}", "--", str(media), str(media)],
+                                    env=env, capture_output=True, encoding="utf-8", timeout=20)
+            self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
+            positions = json.loads((root / "positions.json").read_text())
+            rows = {row["name"]: row for row in positions["rows"]}
+            self.assertEqual(rows["paused_after"]["side"], 1)
+            self.assertTrue(rows["paused_after"]["paused"])
+            self.assertAlmostEqual(rows["paused_before"]["time"], rows["paused_after"]["time"], places=3)
+            self.assertFalse(rows["playing_after"]["paused"])
+            self.assertEqual(rows["playing_after"]["side"], 0)
+            self.assertAlmostEqual(rows["near_end_before"]["time"], rows["near_end_after"]["time"], places=3)
+            self.assertTrue(rows["near_end_after"]["paused"])
+            self.assertLess(rows["loop_restart"]["time"], 1.0)
+            self.assertEqual(rows["near_end_after"]["start"], "none")
+            loads = {row["phase"]: row["start"] for row in positions["loads"]}
+            self.assertAlmostEqual(float(loads["switched_paused"]), rows["paused_before"]["time"], places=3)
+            self.assertAlmostEqual(float(loads["near_end_switched"]), rows["near_end_before"]["time"], places=3)
+            preference = json.loads((root / "preferences.jsonl").read_text())
+            self.assertEqual(preference["choice"], "same")
+            self.assertEqual(set(preference["visited"]), {"a", "b"})
 
 
 if __name__ == "__main__":

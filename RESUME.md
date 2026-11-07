@@ -12,6 +12,8 @@ Preparation verification: 23 focused regression tests, real four-cell render/ded
 
 Post-handoff audit also passed: exact seed replay of all 36 trials and 39 candidate assignments, plus two opt-in real-media regressions. A future renderer-resume guard now re-decodes and checks the stored source-window hash instead of relying on size/mtime alone. No study artifacts or ratings changed; the viewer is unchanged. The old render checkpoint remains tied to its original code hash; do not rerender the ready session with the updated renderer. Audit and as-run source snapshot: `cmake-build-director/brightness-resume-audit/`.
 
+Viewer switching now loads the destination directly at the saved timestamp before decoding, rather than loading its beginning then seeking. Pause state and full-clip looping are preserved; real mpv checks passed at 24 and 24000/1001 fps. This Lua-only change takes effect in newly opened review windows with the existing launcher; active players were not interrupted and media/rating identities did not change. A brief decode pause may remain.
+
 While rating, `python tools/state_aware/brightness_analyze.py --root G:/state-aware/brightness1 --progress` reports progress without unblinding. Only after BOTH passes finish, omit `--progress` to generate the private descriptive analysis. Keep structural identity, perceptual tie and skipped/uncertain responses separate; report conditional directions by shot and title, not cardinal utility interaction or a shipping winner. Do not rerender a rated session or mix these logs into old training data.
 
 
