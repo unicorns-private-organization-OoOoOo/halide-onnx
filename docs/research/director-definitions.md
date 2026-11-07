@@ -90,7 +90,7 @@ where:
 - **`AMP_MAX` controls highlights** in some shots. At `LOOK` 1.25 and AMP_MAX 300→1500, p99.9 rose 158→346 nit, 136→244 and 133→228 in three shots, while mid-tones did not move. In most shots it plateaus by 700, because the per-frame budget (1.1·203·mean luminance) binds. Dark shots barely change at any setting.
 - Data: `G:/state-aware/retest1/look_measurements.json` and `amp_max_measurements.json`.
 
-So "stronger HDR" today means a higher `AMP_MAX` and/or a looser budget rule; `LOOK` is the colour-volume axis.
+So with existing controls, "stronger HDR" means a higher `AMP_MAX`. The budget (`sa_budget.cpp`: 1.1·203·mean luminance) is hardcoded, not a control, and it caps most shots by about 700. Loosening it would be a native change outside the current action space.
 
 ## 5. Success criteria
 
