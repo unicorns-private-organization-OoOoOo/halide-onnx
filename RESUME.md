@@ -1,4 +1,4 @@
-# Resume: six validation films located; preparation approval pending
+# Resume: brightness2 preparation authorized and running
 
 ## Current stop point
 
@@ -42,7 +42,9 @@ Locked design: six new title/family groups × two separated 144-frame shots × f
 
 Protocol verification: 23 pinned inputs unchanged; source/exclusion and old training identities checked; deterministic separated-pair sampling checked on synthetic metadata; missing-label log-loss/Brier extrema matched all eight synthetic resolutions; per-title bounds normalized with 1/(2*Kshot), global bounds equal the mean of six titles. Evidence: `cmake-build-director/brightness2-validation-plan/verification.json`. No new fits, source decodes, renders, stimuli or ratings occurred. Later preparation requires a real critic-only session identity and skipped/unknown-aware analysis, not fabricated preference completions.
 
-**User handoff:** all six paths are supplied; do not ask for them again. Nothing is ready to rate. Seek explicit preparation approval before technical probing/cut/crop ingestion, decoding, definitive eligibility/cohort binding, fitting or rendering. Arrival/Ratatouille NFOs declare SDR 2160p and 24000/1001; Sicario's filename declares SDR 1080p; the other three are named 1080p Blu-ray releases, with actual colour/rate verification still required. The Revenant is an open-matte release; do not silently substitute another framing. After approved preparation, notify the user when the blinded session is ready for up to 48 usability judgments and zero A/B preference trials. Preserve all old labels and do not re-rate disagreements to match predictions.
+**Preparation is now explicitly authorized by the user's Y.** Source hashing and full-film NVDEC cut/content ingestion run serially on the six supplied files; old studies remain unchanged. Technical stream probes found all six at 24000/1001 and width at least 1920. Lord of War/Sicario signal BT.709; the other four omit some colour tags. The user explicitly approved interpreting their missing fields as limited-range BT.709 SDR based on release provenance, rather than replacing the sources. This is a documented assumption, not verified source signalling; original bytes are untouched. Amendment: `cmake-build-director/brightness2-validation/source-colour-amendment.json`, SHA-256 `e5dc6bbe3275db46ae806f2f3a7d87cd6201fdb9cfce4af9460043546954b2a9`. No model output or fresh label informed that choice.
+
+Implementation uses new isolated `brightness2_sources.py`, `brightness2_models.py`, `brightness2_prepare.py`, `brightness2_review.py/.lua` and `brightness2_analyze.py`; frozen old code is unchanged. Real mpv checks on isolated old media exercise full-loop gating, seek/speed bypass rejection, pause-preserving switching and saved verdicts. Ready-receipt mutation and pre-completion unblinding guards pass; actual UI screenshot and synthetic analysis evidence are in `cmake-build-director/brightness2-validation/checks/`. Nothing is review-ready yet; do not launch or rate the prospective clips before final model/media/prediction locks and readiness publication.
 
 Protocol: [brightness1-protocol.md](docs/research/brightness1-protocol.md). Source plan SHA-256 `906423a514210717469c61552023d062f06322f6361ef8e983faa82b617a8bd3`; public manifest SHA-256 `41f052857395b0eb6cdef8ee649281a922510a5e6387395e6f535868614509a3`. All 12 original-source window hashes match retest1. All 48 cell/timing identities and private white logs were checked; earlier rating logs were unchanged. No human brightness1 ratings existed at handoff preparation.
 
@@ -71,7 +73,7 @@ Build and smoke completed: analytical neutral/black cases, textured budget/peak 
 
 Retest1 was completed separately; preserve its picks and ambiguous marks as recorded. Its slider varied LOOK, primarily colour, rather than the new budget axis. No retest media, keys or ratings were overwritten, and no new rating set was prepared by the budget-control work.
 
-The crossed comparison, frozen audit, full-shot coverage, nested critic experiment and bounded usability follow-up are complete. The fresh full-film validation design is complete and its six source paths are provisionally checked. Technical preparation is not yet authorized; no new cohort/stimuli/predictions are bound and nothing is ready for review or deployment.
+Earlier experiments and the fresh validation design are complete. The six-source brightness2 preparation is authorized and running, including the explicit missing-colour-metadata interpretation amendment. Finish source/cohort registration, old-label-only model freeze, rendering, all-frame measurement and sealed publication; then notify the user for up to 48 usability judgments. No new human ratings or deployment are authorized by preparation itself.
 
 
 ## Latest results and verification
