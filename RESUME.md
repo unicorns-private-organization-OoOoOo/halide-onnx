@@ -1,4 +1,4 @@
-# Resume: title-held-out critic experiment complete
+# Resume: bounded usability experiment complete
 
 ## Current stop point
 
@@ -30,7 +30,13 @@ The full-shot report is appended to [brightness1-protocol.md](docs/research/brig
 
 Tools: `tools/state_aware/brightness_critic_model.py` and `experiment_brightness_critic.py`. Evidence: `cmake-build-director/brightness1-critic-experiment-v1/{designs.json,designs.npz,fits.json,results.json,manifest.json,verification.json,interpretation.json}`. Complete six-title metrics, weighting/uncertainty caveats and failure analysis are appended to `docs/research/brightness1-protocol.md`. No post-result refits, clipping or feature removal occurred.
 
-**Next proposed goal, not authorized:** a separately predeclared extrapolation-safe usability preprocessing comparison under the same title folds, retaining all features and verdicts and comparing against these completed procedures and constants. A bounded transform must be fixed before fitting; no ad-hoc alteration of this run. Ask explicit Y/N first. Do not deploy a classifier/gate/policy or initiate a new review/render set.
+**The authorized bounded usability comparison is complete.** Frozen contract: `cmake-build-director/brightness1-critic-bounded-v1/contract.json`, SHA-256 `c8e4d7160f45ad006cad08bc1aaa74221e789e268825297aae814d2ae07518bf`. New isolated tool `tools/state_aware/experiment_brightness_bounded.py` applies fixed `3*tanh(z/3)` after unchanged training-only preprocessing, to every retained feature, without subsequent recentering/scaling/selection. Same three representations and six nested outer title folds. All 153 fits, 117 candidate predictions, 99 definite-observation predictions and 225 inner losses replayed; transformed absolute coordinates at most 3, maximum objective replay error 2.23e-16, candidate replay error zero. Old artifacts/code untouched; no old-model/preference refits, all-data model, new media/ratings or shipping changes.
+
+Bounded usability macro log-loss: sparse means 0.584320, dense means 0.673835, extrema 0.759567 versus constant 0.702539. Sparse/dense means also beat constant Brier; extrema does not. Each improves constant log-loss on four of five evaluable titles, but sparse worsens Top Gun, dense mean worsens Wonka and extrema worsens Inside Out 2 markedly. The extreme Spider-Verse feature is bounded (z≈−15,828/−8,068 becomes −3), so huge false-reject logits disappear. However sparse still ties usable b06/c01 and rejected c02; both dense models still rank rejected c02 first. Sparse aggregate strength does not justify returning to its known temporal blindness. This remains adaptive calibration, not an independently validated winner.
+
+Evidence under `cmake-build-director/brightness1-critic-bounded-v1/`: contract, fits, results, manifest, verification and interpretation JSON. The interpretation retains external synthetic heldout-perturbation proof, independent aggregate-metric replay (108 values within 2.23e-16), full six-title table, b01/b06 predictions and remaining worst errors. Full report appended to `docs/research/brightness1-protocol.md`. No post-result transform/grid changes were made.
+
+**Human review: none required now or merely to complete/interpret this comparison.** The user asked to be notified if review becomes necessary. Do not re-rate old contradictory labels to agree with the model. The recommended next goal is a fresh blinded validation protocol on new shots/titles rather than more tuning on these six titles; that later stage would need user usability review. It is not authorized or started: ask explicit Y/N before protocol/stimuli preparation, and remind the user of the review requirement. No shipping/classifier/gate deployment is authorized.
 
 Protocol: [brightness1-protocol.md](docs/research/brightness1-protocol.md). Source plan SHA-256 `906423a514210717469c61552023d062f06322f6361ef8e983faa82b617a8bd3`; public manifest SHA-256 `41f052857395b0eb6cdef8ee649281a922510a5e6387395e6f535868614509a3`. All 12 original-source window hashes match retest1. All 48 cell/timing identities and private white logs were checked; earlier rating logs were unchanged. No human brightness1 ratings existed at handoff preparation.
 
@@ -59,7 +65,7 @@ Build and smoke completed: analytical neutral/black cases, textured budget/peak 
 
 Retest1 was completed separately; preserve its picks and ambiguous marks as recorded. Its slider varied LOOK, primarily colour, rather than the new budget axis. No retest media, keys or ratings were overwritten, and no new rating set was prepared by the budget-control work.
 
-The crossed comparison, frozen Loupe audit, full-shot coverage audit and approved nested critic experiment are complete. Preference, usability, missing regions and semantic damage remain distinct. Dense preference evidence is promising; usability has not passed its baseline. No subsequent experiment or deployment is authorized.
+The crossed comparison, frozen audit, full-shot coverage, nested critic experiment and bounded usability follow-up are complete. Preference, usability, missing regions and semantic damage remain distinct. No subsequent experiment, new review set or deployment is authorized.
 
 
 ## Latest results and verification

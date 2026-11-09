@@ -487,3 +487,81 @@ Do not deploy a usability classifier, acceptability gate or new director policy.
 
 The proposed next goal is a separately frozen **extrapolation-safe usability preprocessing comparison** under the same title-held-out rules: use a predeclared bounded transform rather than allowing a near-constant training descriptor to generate arbitrarily large logits, retain all features/verdicts, compare with the current procedures and constant baseline, and report remaining b06 ranking errors. This is a new experiment, not an in-place correction of these results; explicit Y/N is required before implementation or fitting. No deployment is authorized.
 
+## Bounded usability preprocessing — approved 2026-11-09
+
+The user authorized the follow-up and asked to be notified if human pair review is needed beforehand. **No new review is required to run or interpret this comparison.** Existing completed usability verdicts evaluate this numerical intervention; uncertain labels remain unknown. Contradictions are not re-rated merely to agree with a model. A future blind generalization/perceptual or deployment question would require its own scope and explicit review request.
+
+The new contract was frozen before bounded fitting at `cmake-build-director/brightness1-critic-bounded-v1/contract.json`, SHA-256 `c8e4d7160f45ad006cad08bc1aaa74221e789e268825297aae814d2ae07518bf`. This is an adaptive diagnostic chosen after v1's failure, not fresh validation. V1 code, artifacts, labels, feature matrices and predictions remain immutable.
+
+### Fixed intervention
+
+For each inner/outer usability fit, retain v1's unique definite-training-candidate median imputation, population mean/std and all-unobserved/near-constant column rule. Transform every retained standardized column with `h(z) = 3 * tanh(z / 3)`, using the same fitted preprocessing at validation/test time. The bound 3 is fixed, not searched. There is no recentering, rescaling or second column selection after tanh, and no special case for the offending `highlight_clip` descriptor.
+
+Use the same three fixed representations, six outer titles, hierarchical training/validation weights, unpenalized intercept, optimizer settings and inner lambda grid 0.1/1/10. Select lambda anew inside the bounded procedure. Fit usability only; compare with pinned v1 same-representation and constant predictions, without refitting those models. No all-data final fit, preference fit, media decoding/rendering, new rating or shipping change.
+
+Retain macro/pooled raw-logit loss, Brier and fixed-0.5 accuracy; per-title eligible denominators; null metrics for Blade Runner; and tie-split usable/reject/uncertain top-selection mass over all 39 candidates / 12 shots. Store every held candidate's prebound features, bounded features, exact logit terms and separate intercept, plus per-column ranges and counts above `abs(z)>3`. The fixed descriptive near-saturation threshold is `abs(h)>=0.99*3` (approximately `abs(z)>=7.94`); it is not a tuned parameter. Report all b01 and b06 scores, rankings and probabilities without inventing semantic failure labels.
+
+Bounding columns is not a claim that logits lie within ±3: `abs(logit-intercept) <= 3*sum(abs(beta))`. Tanh changes moderate values and effective ridge geometry as well as extreme leverage. It can collapse extreme distinctions; small training scales can still create sharp transitions near their means. It does not make training preprocessing robust to changed training data or guarantee usability correctness. For a known-usable candidate, `1-p(usable)` is the model's rejection probability, not a repeated-sampling false-rejection rate.
+
+### Execution contract
+
+```text
+python -u -B tools/state_aware/experiment_brightness_bounded.py --source cmake-build-director/brightness1-critic-experiment-v1 --output cmake-build-director/brightness1-critic-bounded-v1
+```
+
+The new runner is isolated; it imports unchanged preprocessing, weighting, objective and metric helpers rather than modifying them. A synthetic check established identical fit parameters after changing held-out values to magnitude 1e100, transformed absolute values at most 3, finite scores, independent gradient residual 1.86e-10, and a valid intercept-only model. That invariance concerns a fixed training fold; changing an inner-validation candidate may legitimately change validation loss and lambda selection.
+
+Runtime acceptance requires input/old-output hash preservation, JSON/NPZ design identity, actual-fold training ID/median/scale/weight replay, all-fit objective replay, nested loss/lambda replay, every held candidate exactly once, explicit uncertain targets, fixed feature bounds and exact additive attribution checks. `fits.json`, `results.json`, `manifest.json` and `verification.json` retain the complete experiment; no source artifact is overwritten.
+
+### Completed bounded result
+
+The fixed run passed: 153 bounded usability fits, 117 held-out candidate predictions, 99 definite-observation predictions and 225 inner validation losses were replayed. Training-only median/scale/mask/weight reconstruction and direct objective replay passed for every fit; maximum objective difference was 2.23e-16 and maximum candidate-score replay difference was zero. The largest independently computed gradient magnitude was 1.15e-6 (reported diagnostically, not a separate stationarity acceptance threshold). Every transformed coordinate stayed within ±3. A separate aggregation replay matched 108 pooled/macro metric values to within 2.23e-16. The parent synthetic checks are retained in `interpretation.json`; they are not claimed as an embedded runner test.
+
+All old inputs/code/results remained unchanged. No preference models or old usability models were refitted, and no all-data model, new rating, media render/decode or shipping change occurred.
+
+| Procedure | Previous unbounded macro log-loss | Bounded macro log-loss | Bounded macro Brier | Bounded macro accuracy |
+| --- | ---: | ---: | ---: | ---: |
+| Pinned prevalence constant | 0.702539 | 0.702539 | 0.254688 | 43.33% |
+| Sparse means | 23.030681 | 0.584320 | 0.202234 | 65.00% |
+| Dense means | 8.728926 | 0.673835 | 0.238234 | 66.67% |
+| Dense means + extrema | 0.770497 | 0.759567 | 0.255392 | 61.67% |
+
+The two mean-based bounded procedures beat the constant on macro log-loss and Brier. Extrema does not: its large Inside Out 2 error offsets gains elsewhere. Every bounded procedure improves constant log-loss on four evaluable titles and worsens it on one; the worsened title and magnitude differ. These are adaptive results on the same previously inspected calibration labels, not independent evidence selecting a winning procedure.
+
+Full held-title bounded usability log-loss (five definite-label evaluation titles; Blade Runner predictions retained without a labeled metric):
+
+| Held-out title | Constant | Bounded sparse | Bounded dense mean | Bounded extrema |
+| --- | ---: | ---: | ---: | ---: |
+| Blade Runner 2049 | not evaluable | not evaluable | not evaluable | not evaluable |
+| Inside Out 2 | 0.700964 | 0.650342 | 0.617170 | 1.219857 |
+| Into the Spider-Verse | 0.700964 | 0.256158 | 0.590319 | 0.530938 |
+| The Batman | 0.724474 | 0.603478 | 0.716604 | 0.701680 |
+| Top Gun: Maverick | 0.693147 | 0.729126 | 0.674987 | 0.658094 |
+| Wonka | 0.693147 | 0.682495 | 0.770096 | 0.687266 |
+
+#### Extreme leverage removed, remaining errors retained
+
+For usable b01/c02 and c04, sparse `highlight_clip:valid_mean` still has standardized value about −15,828, but its transformed value is −3. Its bounded-fit logit contribution is −0.748631 rather than the old −448.083644. Dense means similarly transform approximately −8,068 to −3; the new contribution is −0.041197 rather than about −162.436. Coefficients and selected lambdas also changed during the declared bounded training procedure, so this is not a claim that the contribution reduction comes solely from transforming a held-out value.
+
+Predicted usability for these two known-usable b01 candidates is now 0.913844 / 0.912528 for sparse means, 0.637469 / 0.648455 for dense means, and 0.712872 / 0.726517 for extrema. Full rejection probabilities and exact additive terms are retained. These successes do not validate the descriptor's clipping semantics or establish a repeated-sampling false-rejection rate.
+
+Errors remain: bounded sparse's largest candidate loss is usable b04/c03 at p(usable)=0.275087; bounded dense mean's is usable b06/c01 at 0.157158; bounded extrema assigns rejected b02/c03 p(usable)=0.955707 (loss 3.116923). A finite feature bound prevents unbounded extrapolated leverage, not mistaken judgments or confidence.
+
+#### b06 is still unresolved
+
+| Candidate | Recorded verdict | Sparse logit / p(usable) | Dense-mean logit / p(usable) | Extrema logit / p(usable) |
+| --- | --- | --- | --- | --- |
+| c01 | usable | −0.381942 / 0.405658 | −1.679527 / 0.157158 | 0.088367 / 0.522077 |
+| c02 | reject | −0.381942 / 0.405658 | −1.651665 / 0.160884 | 0.277747 / 0.568994 |
+| c03 | reject | −0.746832 / 0.321512 | −2.025672 / 0.116534 | −0.166259 / 0.458531 |
+
+Sparse still ties c01/c02 because it never observes their differing tail; its favorable aggregate result is not a reason to restore sparse temporal coverage. Both dense procedures still place rejected c02 first. Dense means reject all three at the frozen 0.5 threshold, including usable c01; extrema accept both c01 and rejected c02.
+
+Across all shots, bounded sparse top-selection mass is 8.5 usable / 0.5 rejected / 3 uncertain; each dense procedure is 8 usable / 1 rejected / 3 uncertain. The sparse half-unit is the unresolved b06 tie, not a clean usable selection. Three uncertain shots are not successful abstentions. No policy or threshold is deployed from these diagnostics.
+
+### Decision and human-review handoff
+
+The bounded intervention removes the observed extreme-logit failure and improves the two mean-based usability procedures on these labels, but does not resolve b06 or establish a generalizable critic. Preserve all declared outcomes and stop tuning this run. The final `interpretation.json` pins its source results/verification and retains synthetic evidence, metric replay, all six title outcomes, complete b01/b06 predictions and remaining worst-case errors.
+
+**No human review is needed now or to complete this experiment.** Do not reopen the old b06 judgments merely because the model disagrees. The recommended next decision is to design a fresh blind validation protocol on new shots/titles before claiming generalization or choosing a shipping policy, rather than continue adapting to this small cohort. That later stage would need human usability review and separate authorization before preparing stimuli. No new protocol, render set, ratings request or experiment has been started; ask explicit Y/N first and remind the user of the review requirement at that point.
+
