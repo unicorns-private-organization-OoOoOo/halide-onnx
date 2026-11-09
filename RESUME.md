@@ -1,4 +1,4 @@
-# Resume: brightness1 reviewed and scored
+# Resume: full-shot Loupe coverage complete
 
 ## Current stop point
 
@@ -9,6 +9,18 @@ At the four parameter cells, usable/reject/uncertain counts are: 1.1/700 = 0/9/3
 Preference and usability remain separate: four strict winners were rejected later, three against usable opponents and one between two rejects. Four perceptual ties have split usable/reject statuses. All issue lists are empty: **defect-specific labels are unreported, not negative**. No interpretation of why a candidate was rejected has been invented.
 
 Full results and per-shot/title tables are in the completed-review section of [brightness1-protocol.md](docs/research/brightness1-protocol.md). `key/results.json` is the predeclared output; `key/completion-audit.json` retains consistency diagnostics; `key/calibration.json` contains 39 identity-aware candidate records and 36 unique pair records, with aliases, uncertainty and contradictions preserved. No models were trained, no new renders/ratings were launched, and no shipping defaults changed.
+
+The frozen Loupe transfer audit is also complete. No models were fitted: GP and linear BT agree with 9/19 strict choices, linear PL with 12/19, and quadratic PL with 6/19. All four strict log-losses exceed the constant p=0.5 baseline. Top rejected-selection mass is 4, 4, 1.5 and 6 shots respectively, with three uncertain shots retained separately for every model. These are calibration diagnostics, not model selection or a validated usability gate.
+
+A confirmed coverage failure precedes model changes: the three-frame extractor samples frames 0, 48 and 96. Six distinct-video pairs are identical at those times and in their feature vectors. Full-resolution comparison found that b06/c01 (usable) and c02 (reject) differ only at frames 99–143, all after the last sample. This establishes an invisible usable/reject distinction, not its semantic cause or an explanation of every preference error. Seven shots also have no detected skin mask in the sampled frames; missing regions are not clean-defect evidence.
+
+The report is in the frozen-audit section of [brightness1-protocol.md](docs/research/brightness1-protocol.md#frozen-loupe-transfer-audit--2026-11-09). Tool: `tools/state_aware/audit_brightness_loupe.py`. Evidence: `cmake-build-director/brightness1-critic-audit-v1/verification.json`, `results.json`, `candidate-domain.json` and `collision-frame-audit.json`. All 144 frozen trial predictions replayed exactly, the feature archive and first-shot replay matched, and full-frame collision hashes were checked. No training, rerendering, new human review or shipping change occurred.
+
+**The explicitly approved full-shot coverage goal is complete.** `tools/state_aware/audit_brightness_coverage.py` measured all 1,728 original SDR frames and 5,616 candidate frames. All 153 pixel, 117 feature and 117 diagnostic comparisons at frozen frames 0, 48 and 96 matched exactly. Evidence is under `cmake-build-director/brightness1-fullshot-v1/`: `features.json`, `features.npz`, `summary.json`, `manifest.json`, `verification.json` and the post-run `interpretation.json`. Per-frame masks were shared across candidates; protected models, media, ratings and frozen audit remained unchanged. No model predictions/fitting, new renders/ratings or policy changes occurred.
+
+All six old collisions are now distinguishable at every native-different frame through RGB48, linear nits and jointly available features: b06 45 frames, both b11 pairs 12 each, b08 2, b02 32 and b10 26. All six complete legacy mean vectors differ too, but no model was evaluated on those changed inputs. b06's usable/reject distinction starts at frame 99 (4.129125 seconds); its frame-mean luminance delta reaches 3.561960 nits at frame 101 versus a whole-shot mean delta of only 0.052211 nits. None of b06's 25 detected skin-region frames overlaps the divergent interval 99–143: skin evidence there remains unavailable, not clean. Five shots still lack detected skin support throughout; b12 also lacks white support.
+
+The full-shot report is appended to [brightness1-protocol.md](docs/research/brightness1-protocol.md#full-shot-coverage-repair--approved-2026-11-09). Coverage is repaired in this separate measurement path, not a validated critic or shipping policy. A proposed next goal is a predeclared, title-held-out small-model comparison on full-shot summaries/availability, evaluating relative preference and candidate usability separately with training-only preprocessing/baselines and uncertain labels preserved. **Not authorized or started:** ask explicit Y/N before that or any other goal. No new human review is needed merely to interpret the completed coverage work.
 
 Protocol: [brightness1-protocol.md](docs/research/brightness1-protocol.md). Source plan SHA-256 `906423a514210717469c61552023d062f06322f6361ef8e983faa82b617a8bd3`; public manifest SHA-256 `41f052857395b0eb6cdef8ee649281a922510a5e6387395e6f535868614509a3`. All 12 original-source window hashes match retest1. All 48 cell/timing identities and private white logs were checked; earlier rating logs were unchanged. No human brightness1 ratings existed at handoff preparation.
 
@@ -37,7 +49,7 @@ Build and smoke completed: analytical neutral/black cases, textured budget/peak 
 
 Retest1 was completed separately; preserve its picks and ambiguous marks as recorded. Its slider varied LOOK, primarily colour, rather than the new budget axis. No retest media, keys or ratings were overwritten, and no new rating set was prepared by the budget-control work.
 
-The crossed comparison is now completed and described above. Next offline step: audit existing Loupe measurements on the delivered candidate identities against separate relative-preference and usability targets, with title-grouped evaluation, rejected-selection risk and abstention coverage. Semantic damage causes remain unlabelled; the three cross-task discordances and preference cycle are diagnostic cases to retain, not discard. This is preparation for a scene-aware critic/policy, not evidence to ship a fixed stronger setting or start SD-net training automatically.
+The crossed comparison, frozen Loupe audit and approved full-shot coverage audit are complete. Preference, usability, uncertain regions and semantic damage remain distinct; retain the cross-task discordances and preference cycle. No subsequent training or deployment goal is authorized.
 
 
 ## Latest results and verification

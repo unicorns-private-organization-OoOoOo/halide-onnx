@@ -220,3 +220,144 @@ An identity-aware data package was prepared without fitting: `key/calibration.js
 - Raw critic SHA-256: `b8f25b2550bcfc03aa4a31e10d83a4350d896843c4b6a751556931330b1a63dd` (40 rows, 39 latest candidate verdicts).
 - Manifest and protocol hashes remain those stated above. Both raw logs and all media were left unchanged.
 
+## Frozen Loupe transfer audit — 2026-11-09
+
+The completed audit used the existing v5 GP, linear Bradley–Terry, linear Plackett–Luce and elementwise-quadratic Plackett–Luce models without fitting. All 39 unique delivered candidates and 36 judgments were retained. The 17 perceptual ties remain separate from the 19 strict preferences; uncertain usability and contradictory cross-task judgments were not rewritten.
+
+### Frozen-model results
+
+| Model | Strict agreement | Strict log-loss | Equal-title strict agreement | Top usable mass | Top reject mass | Top uncertain mass | Title-macro usability concordance |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| GP | 9/19 | 0.7070 | 56.57% | 5 | 4 | 3 | 0.50 |
+| Linear BT | 9/19 | 0.7102 | 56.57% | 5 | 4 | 3 | 0.50 |
+| Linear PL | 12/19 | 0.7136 | 57.29% | 7.5 | 1.5 | 3 | 0.85 |
+| Quadratic PL | 6/19 | 0.8277 | 45.71% | 3 | 6 | 3 | 0.40 |
+
+Top selection mass sums to 12 shots per model. Exact top ties split one shot's mass equally among tied unique candidates; fractions are not additional observations or probabilities of usability. GP selection uses mean pairwise win probability against the other candidates in that shot: an audit-defined, candidate-set-dependent Borda aggregation. Linear PL's half usable/half rejected selection on b06 is an unresolved feature collision, not a clean usable choice.
+
+Strict title-macro metrics cover five evaluable titles. Usability concordance first averages definite usable/reject pairs within each shot, then equally averages evaluable shots within each title, then equally averages the five evaluable titles; it is not pooled pair accuracy. Three wholly uncertain shots remain uncertain, not successful abstentions. The rankers have no calibrated usability head or abstention policy.
+
+Every model's strict log-loss exceeds the constant p=0.5 baseline, 0.6931. Linear PL has better directional agreement and rejected-selection diagnostics here, but this small, already-reviewed calibration transfer does not select a model or establish a shipping gate. Exact training-title overlap is empty; franchise relatedness remains. The 17 human ties are reported separately in `results.json`, not converted into a three-class tie likelihood.
+
+### Confirmed measurement blind spot
+
+The frozen feature contract is 17 source-relative features, averaged over three 640-pixel-wide samples at frames 0, 48 and 96. Original SDR frames use the recorded source start/crop and matching output geometry; source-derived masks are reused across candidates. Six pairs of distinct delivered videos have identical sampled pixels and identical feature vectors.
+
+A separate, serial full-resolution decode compared all 144 delivered frames per candidate using SHA-256 of yuv420p10le pixels. All six pairs are identical at the frozen sample positions. Their differences occur only after frame 96:
+
+| Shot | Candidate pair | Latest usability verdicts | Different full-resolution frames |
+| --- | --- | --- | --- |
+| b06 | c01 / c02 | usable / reject | 99–143, 45 frames |
+| b11 | c01 / c02 | reject / reject | 132–143, 12 frames |
+| b11 | c03 / c04 | usable / usable | 132–143, 12 frames |
+| b08 | c02 / c04 | reject / reject | 142–143, 2 frames |
+| b02 | c01 / c02 | usable / usable | 112–143, 32 frames |
+| b10 | c01 / c04 | reject / reject | 118–143, 26 frames |
+
+For b06, a model receiving only these frozen features cannot distinguish the usable candidate from the rejected one. This is not a GP probability-direction or Borda bug, and it is not caused by downsampling at the three sampled times: the full-resolution frames at those times are also identical. It does not prove why the user rejected c02, nor explain all strict-preference errors. The other five pairs have matching usability verdicts; merely distinguishing encoded videos is not itself a quality improvement.
+
+### Other diagnostic limits
+
+- No skin-region pixels were detected in any sampled frame for seven of the 12 shots; three shots had no near-white mask pixels. These are unavailable region measurements, not evidence of absent skin/white defects.
+- Exact score decomposition on b10 shows `neutral_lightness` favoring rejected candidates enough to outweigh the opposing contrast contribution. This explains the frozen model margin, not a human defect judgment or a causal claim about brightness.
+- Candidate-indexed frozen-scaler checks identify b03/c01 and c02 above seven standard deviations on `sky_hue_gain`, and all four b01 candidates above ten on `highlight_clip`. Both usable and rejected b01 candidates share the extreme clipping descriptor. Extrapolation is not an automatic reject rule, and the descriptor's name does not validate a clipping defect.
+- Usability labels do not identify semantic damage: all issue lists remain unreported. Relative preference and acceptability still require separate treatment.
+
+### Execution and retained evidence
+
+The executed tool is `tools/state_aware/audit_brightness_loupe.py`. Its extraction/scoring command, run from the scene-director checkout, was:
+
+```text
+python -u -B tools/state_aware/audit_brightness_loupe.py --session G:/state-aware/brightness1 --baseline cmake-build-director/loupe-pixels-v5 --output cmake-build-director/brightness1-critic-audit-v1
+```
+
+`cmake-build-director/brightness1-critic-audit-v1/` contains `contract.json`, the session snapshot, sampled arrays, `features.json`, `features.npz`, `manifest.json`, `results.json`, `candidate-domain.json`, `collision-frame-audit.json` and `verification.json`. The last three files are supplementary analysis records, not outputs automatically regenerated by the extraction/scoring CLI.
+
+Verification replayed all 144 frozen trial predictions with exactly zero difference, checked the 39-by-17 feature archive against JSON, replayed the three first-shot feature vectors exactly, and independently checked GP win-probability orientation and top-tie selection mass. Full-frame collision evidence is separate from the three-frame feature audit. Raw rating, manifest and frozen-model digests remained unchanged. No native render, fitting, new ratings or shipping-default change occurred.
+
+Pixel arrays were freshly prepared in this run using the existing decoder's identity/shape/dtype cache contract, then byte-hashed. The CLI validates feature/snapshot and sampled-array hashes on reuse; it regenerates `results.json` rather than treating that file as an immutable cached input. `verification.json` separately records completed output hashes. Do not describe the decoder's generic pre-existing cache reuse as independently authenticated against an earlier trusted payload manifest.
+
+### Proposed next goal — approval required
+
+Repair Loupe's full-shot measurement coverage before changing or fitting a model. Analyze every delivered frame of the same 39 candidates against aligned original SDR, retain per-frame and region-availability diagnostics, and trace the six collisions rather than averaging unseen footage away. Establish what happens to b06's usable/reject distinction, including any remaining resolution/quantization loss; preserve the frozen three-frame result as the baseline. Do not claim that denser coverage alone fixes preference or acceptability prediction.
+
+This proposed goal requires an explicit Y/N answer before implementation. It excludes new renders, human ratings, model fitting, new control policies and shipping changes. A separate subsequent goal can address preference versus usability modeling only after this coverage result is reported and approved.
+
+## Full-shot coverage repair — approved 2026-11-09
+
+The user answered **Y** to the scoped coverage repair above. This goal measures every frame of the existing 39 candidates against the 12 original SDR windows, with no fitting, model predictions, rendering, new ratings or policy changes. The frozen three-frame audit remains an immutable baseline. Approval does not extend to another goal.
+
+### Measurement contract
+
+`tools/state_aware/audit_brightness_coverage.py` reuses the frozen decoder commands, removing only the leading sparse `select` filter and changing the frame limit. Seek, crop, colour conversion, quantization, CPU decode settings and passthrough timing remain unchanged. Each SDR window supplies the recorded 144 frames; candidate decoding requests up to 145 frames but requires exactly 144 complete frames of bytes, detecting short or extra-frame candidates. Decodes are serial; temporary raw arrays are local read-only memmaps, bounded to one shot and removed afterward.
+
+The 640-pixel analysis width and all 17 `loupe.feature_vector` definitions remain unchanged. SDR linearization and source masks run once per source frame, shared across that frame's candidates. Identical normalized candidate pixels within a frame may reuse the same computed measurement. Full temporal coverage does not mean native-resolution spatial analysis.
+
+Per-frame records retain legacy feature values, normalized-pixel hashes, luminance diagnostics, region pixel counts and explicit feature availability. Missing interpreted values are null, not zero-error evidence. Skin colour/lightness requires a nonempty face-rectangle mask; skin hue and chroma require chromatic support in both reference and candidate. Sky colour/lightness requires its source mask, while sky hue also requires chromatic support. Neutral colour/lightness and near-white tint require their respective source masks. Detector errors fail the run; a successful zero-face result is an observation, not proof that no face exists.
+
+Valid-only means/minima/maxima report the number of valid frames; means weight valid frames equally, not by region area. Candidates may have different valid frame sets. Collision deltas therefore use the intersection of valid frames for each feature. Even there, candidate-dependent chromatic masks can cover different pixels. A mean or maximum of per-frame percentiles is not a pooled full-shot percentile.
+
+The six collisions are traced through pinned native-resolution YUV frame hashes, fresh all-frame RGB48 analysis pixels, frozen linear-nit conversion, raw features and jointly available feature deltas. Native hashes are retained verified evidence from the earlier audit, not freshly repeated native decodes. Magnitude, visibility and the cause of human rejection remain distinct; feature names are not semantic defect labels.
+
+Nominal frame times are exact `index / rate`: ten shots use 24000/1001 and two use 24/1. They are not invented original-source PTS. Source metadata and frozen sample pixels are checked; this pass does not recompute the original native SDR-window hash.
+
+### Execution and acceptance
+
+```text
+python -u -B tools/state_aware/audit_brightness_coverage.py --session G:/state-aware/brightness1 --baseline cmake-build-director/brightness1-critic-audit-v1 --output cmake-build-director/brightness1-fullshot-v1
+```
+
+The output directory must contain the approved `contract.json` and no completed or partial outputs. Frozen model files are hashed from `cmake-build-director/loupe-pixels-v5` without loading or scoring them. The tool checks pinned baseline artifacts, sampled arrays, feature code and decoder/detector binaries, plus current media/rating identities and source metadata before and after measurement.
+
+Acceptance requires all 1,728 SDR frames and 5,616 candidate frames; exact pixel parity at frames 0, 48 and 96 for all 51 streams (153 comparisons); exact feature and diagnostic parity at those positions for all 39 candidates (117 comparisons each); six complete collision traces; and unchanged protected inputs. Static review found no material implementation defect; runtime success is recorded separately below, not inferred from that review.
+
+Outputs under `cmake-build-director/brightness1-fullshot-v1/`: `features.json` retains complete time series and collision measurements; `features.npz` stores ordered candidate IDs, frame indices, 39×144×17 legacy feature values and matching availability flags; `summary.json` retains valid-only summaries, region coverage and collision loss stages; `manifest.json` pins provenance; `verification.json` records exercised acceptance and output hashes.
+
+### Completed coverage result
+
+The real-media run **passed** on all 12 shots / 39 candidates: 1,728 source frames and 5,616 candidate frames. All 153 pixel, 117 feature and 117 diagnostic anchor comparisons matched the frozen three-frame audit exactly. Source masks were evaluated once per frame (1,728 times); identical candidate pixels within a source frame allowed 4,835 unique feature/diagnostic computations while retaining all 5,616 candidate-frame records. The ordered feature/availability archive round-tripped exactly. Protected audit, model, code, tool, sampled-array, media and rating identities remained unchanged; source metadata matched before and after.
+
+All six old collisions are resolved in the dense measurement representation. For each pair, every native-different frame remains different in normalized RGB48 pixels, frozen linear-nit conversion and at least one jointly available feature. No entire differing frame was lost at those stages. This does not mean downsampling or the 17 features preserve every spatial difference.
+
+| Shot | Pair | Recorded usability | Native-different frame interval | Native-different frames | Frames with jointly available feature differences |
+| --- | --- | --- | --- | ---: | ---: |
+| b06 | c01 / c02 | usable / reject | 99–143 | 45 | 45 |
+| b11 | c01 / c02 | reject / reject | 132–143 | 12 | 12 |
+| b11 | c03 / c04 | usable / usable | 132–143 | 12 | 12 |
+| b08 | c02 / c04 | reject / reject | 142–143 | 2 | 2 |
+| b02 | c01 / c02 | usable / usable | 112–143 | 32 | 32 |
+| b10 | c01 / c04 | reject / reject | 118–143 | 26 | 26 |
+
+Their legacy-zero-filled full-shot mean vectors also differ in all six cases. Those means are retained for representation comparison only; they were not passed to the frozen rankers or promoted to a new model contract. Five pairs have matching usability verdicts, so distinguishing them does not itself demonstrate better acceptability prediction.
+
+**b06 remains the consequential case.** Its first difference is frame 99, nominally 4.129125 seconds at 24000/1001 fps. The rejected c02 minus usable c01 frame-mean luminance difference reaches +3.561960 nits at frame 101, while its full-shot mean difference is only +0.052211 nits. The largest analysis-pixel RGB-channel difference is 56.755502 nits. These are values under the frozen colour-conversion assumptions, not native-resolution peaks, measured display output or proof of visibility. The small whole-shot mean should not erase the larger localized differences.
+
+### Region availability after dense sampling
+
+| Shot | Skin-mask frames in old 3 samples | Skin-mask frames in all 144 | White-mask frames in old 3 samples | White-mask frames in all 144 |
+| --- | ---: | ---: | ---: | ---: |
+| b06 | 1 | 25 | 3 | 144 |
+| b03 | 0 | 0 | 0 | 12 |
+| b07 | 1 | 82 | 3 | 144 |
+| b09 | 0 | 0 | 1 | 62 |
+| b11 | 2 | 102 | 3 | 123 |
+| b08 | 0 | 2 | 0 | 42 |
+| b05 | 3 | 108 | 3 | 118 |
+| b12 | 0 | 0 | 0 | 0 |
+| b02 | 0 | 18 | 3 | 144 |
+| b04 | 1 | 92 | 3 | 114 |
+| b10 | 0 | 0 | 3 | 144 |
+| b01 | 0 | 0 | 3 | 142 |
+
+Dense sampling recovers some previously unseen face-region evidence in b08 and b02, and near-white evidence in b03 and b08. Five shots still have no detected skin-mask support anywhere; b12 still has no white-mask support. They remain unavailable measurements rather than clean outcomes.
+
+In b06, all 25 detected skin-region frames occur before the divergent interval; the last two are frames 97 and 98. **There is no skin support during frames 99–143.** Its available skin-feature deltas are consequently zero on the earlier identical frames, not evidence of preserved skin during the changed tail. The frozen skin/sky regions are heuristics, not semantic segmentation; no skin, tint, clipping or other human defect label is inferred.
+
+### Decision and handoff
+
+Full-shot measurement coverage is repaired and verified in the separate audit path. The old sparse result and implementation remain frozen for reproducibility. No general claim of improved critic accuracy, calibrated usability, perceptual flicker detection or native-resolution quality follows from this measurement repair. No model was scored/fitted, no render or rating was added, and no shipping default changed.
+
+`interpretation.json` is the separate post-run analysis record, pinned to the output summary and verification hashes. It contains the six representation traces, old-versus-dense region coverage and the b06 caveats; it is not automatically emitted by the measurement CLI. All per-frame data remain in `features.json` / `features.npz` rather than being replaced by aggregate means.
+
+Any next model experiment requires a new explicit Y/N. The concrete candidate is a small title-held-out comparison using predeclared full-shot summaries and availability, with relative preference and candidate usability evaluated separately. Keep uncertain verdicts unlabelled for binary usability, retain preference ties and contradictions, fit scaling/regularization only inside training-title folds, and compare with training-only constants/simple baselines. Do not treat this already-reviewed six-title calibration set as a fresh holdout or deploy a winner automatically. That experiment has **not** started.
+
