@@ -1,0 +1,173 @@
+# Brightness2: prospective full-film usability validation
+
+## Status and authority
+
+**Design complete; six new SDR films required. Not ready for review.** The user authorized protocol preparation and explicitly chose **fresh full-film titles**, not trailers and not new windows from already exposed films. This document defines the complete design and preparation requirements. It does not authorize or claim completed ingestion, fitting, rendering, stimulus preparation, ratings or deployment.
+
+The normative machine-readable design is [brightness2-validation-protocol.json](brightness2-validation-protocol.json), SHA-256 `a951ff5b7ce0b61b5bf04add3e1bcb105e61f89e101384a017e78ab487db50af`. It pins current inventories, old measurements/results and relevant source implementations. Exact new source identities, selected windows and predictions require later separate binding manifests; they are not invented here.
+
+Three locks are distinct:
+
+1. **Design lock, now:** exclusions, sampling/reserve rules, primary and comparator procedures, old training labels, review task, metrics and decision rules.
+2. **Cohort lock, after eligible films and preparation authorization:** source identities/exposure aliases, complete eligible-shot lists, six selected title groups, twelve windows and ordered reserves.
+3. **Prediction lock, before any review:** final model parameters, exact delivered stimuli/features, neutral manifest and every procedure's logits/probabilities.
+
+## Question and primary procedure
+
+Does **bounded full-shot mean usability prediction** improve prospective usability log-loss over the old-data constant on new full-film title groups, without relying on which fresh candidates the reviewer leaves uncertain?
+
+Primary: `bounded_dense_mean`. It uses all 144 frames, the frozen 17 features' valid means and availability fractions, training-only median/standard-deviation preprocessing, and `3*tanh(z/3)` on retained columns. This primary is selected before fresh labels. It avoids the known sparse temporal blind spot; choosing it follows adaptive development on old data, not an independent old-data winner test.
+
+Diagnostic comparators, all reported without replacing the primary after results:
+
+- `bounded_sparse_mean`: the same availability-aware summaries at frames 0, 48 and 96; explicitly a sparse-coverage comparator, not a shipping recommendation.
+- `bounded_dense_extrema`: valid mean/minimum/maximum/fraction over all frames.
+- `unbounded_dense_mean`: the prior full-shot mean procedure without tanh.
+- `old_training_prevalence_constant`: one hierarchical prevalence estimated only from old definite labels.
+
+No preference model is fitted or evaluated in this study. No source-reference judgment or A/B preference pass is required from the reviewer.
+
+The supplied film pool is a convenience sample, not a representative draw from all films. Six title clusters are the evidence units; 48 related candidate judgments do not create 48 independent observations. There is one reviewer and no repeatability measurement. Even a GO result is a limited research-advancement signal, not statistical significance, calibrated safety or deployment permission.
+
+## Source prerequisite and exposure boundary
+
+The current full-film inventory contains **42 files in 25 canonical groups**. Every group appears in the union of known prior human-review/calibration groups. No current full-film group qualifies.
+
+The user must supply accessible paths to **six additional SDR feature films** before stimulus preparation. Additional eligible films may form ordered technical reserves; they do not increase the twelve-shot or 48-judgment budget. Another encode of an exposed film, a sequel/franchise connection, a trailer, or a new interval from an old film is not a fresh title for this protocol. No purchase, download or conversion is authorized by this plan.
+
+The JSON contains a conservative **51-group exclusion union** covering every existing film and trailer inventory group plus the frozen Loupe/brightness1 human-label ledgers. This deliberately excludes prior project analysis and unlabeled training exposure as well as direct ratings. It avoids claiming that a trailer with no human label is wholly untouched.
+
+For every supplied film:
+
+- Record release title/year and a verified franchise/family alias, canonical group, source path and immutable file identity. Use the pinned existing title-group function plus an explicit alias ledger; an unfamiliar filename does not establish novelty.
+- Reject a group/family matching the exclusion ledger or another selected film. Resolve uncertain identity or documented exposure before eligibility; **unknown exposure is not evidence of absence**.
+- Record the available project's human-label, tuning/analysis and learned-context exposure evidence separately. No claim is made about generic detector pretraining or undocumented history outside the available records. No learned scene encoder participates in this validation.
+- Verify a complete SDR BT.709 source, native constant frame rate `24000/1001` or `24/1`, width at least 1920, and sufficient content/shot metadata. PQ/HLG, variable-frame-rate inputs, and newly tone-mapped HDR-to-SDR conversions are outside this fixed study.
+
+Freeze the supplied pool before sampling. If multiple copies represent one new title, select greatest native resolution, then greatest bit depth, then lexical canonical path, before model outputs exist; retain the chosen file digest. All availability, exclusions and technical ineligibility reasons remain auditable.
+
+## Deterministic twelve-window sampling
+
+Use the existing full-film cut/crop inventory approach, not trailer heuristics. Source-only ingestion and technical QC occur only after preparation is authorized. No candidate output, model score, expected usability or preferred appearance enters the eligible pool.
+
+An eligible source segment:
+
+- lies at least 300 seconds after the declared content start and 600 seconds before content end;
+- lasts at least 6.5 seconds;
+- supports a complete 144-frame window inside one cut segment with 0.25-second cut margins;
+- has valid source-only letterbox crop and technical decode/colour metadata.
+
+Start at the first decoded frame at or after `round(segment_start + 0.25, 3)` seconds. Record actual presentation timestamps. Keep **144 frames**, not an assumed rounded six-second duration: that is 6.006 seconds at 24000/1001 and six seconds at 24 fps. The selected starts in one title must be at least 600 seconds apart.
+
+Freeze seed **202611092**. Rank by SHA-256 of UTF-8 compact JSON `[seed, domain, identity]`, ascending digest with serialized identity bytes breaking an exact digest tie. Serialization is `ensure_ascii=False`, `separators=(',', ':')`, no whitespace/newline, and arrays/scalars only. The seed is an integer; segment times are fixed three-decimal strings. Literal domains are `titles`, `segments`, `review-shots`, `candidate-labels` and `initial-candidate`.
+
+- Title identity is the canonical group. Select the first six eligible distinct franchise families by title rank; retain all remaining titles as reserves.
+- Shot identity is `[canonical_group, source_sha256, segment_start_string, segment_end_string]`.
+- Rank all eligible segments within a title. Select the lexicographically first pair of rank positions with distinct segments and start separation at least 600 seconds. Searching valid pairs avoids a greedy first shot making a feasible title appear impossible.
+- A title with no valid pair is technically ineligible. Freeze the complete eligible lists, rank keys, selected pair and ordered alternatives, not merely the seed.
+
+Presentation order uses the selected segment identity under `review-shots`; assign public IDs v01–v12 in that order. Each deduplicated candidate identity is `[selected_segment_identity, delivered_full_sequence_sha256, timing_sha256, presentation_metadata_sha256]`. Rank those identities under `candidate-labels` and assign c01–cK within the shot. The minimum `initial-candidate` rank of the same identities determines the initially displayed candidate. Retain all realized mappings privately; no dependence on model scores or labels.
+
+### Technical replacement rules
+
+Before review, a source/window may be replaced only for unavailable/changed source bytes, decode corruption, unsupported SDR/rate/geometry, insufficient complete frames or cut crossing, invalid crop, or failed delivered HDR10/timing/encoding verification. Take the next valid pair/title in the frozen rank order; retain the failed identity, evidence, reason and replacement mapping. Complete all replacements and reseal the final panel before exposing it for review.
+
+Low brightness, an unattractive real conversion, model disagreement, identical alternatives, an uninteresting title card, or an unfavorable/uncertain verdict are **not** replacement reasons. No manual beauty selection is permitted.
+
+Once any panel candidate receives human review, do not substitute new content or expand the budget. Resume or repair playback of the identical verified stimulus where possible. A genuinely unresolved technical failure leaves the original evidence intact and makes the primary panel technically inconclusive.
+
+## Four fixed alternatives per shot
+
+| Cell | Budget factor | AMP_MAX |
+| --- | ---: | ---: |
+| b0a0 | 1.1 | 700 |
+| b0a1 | 1.1 | 1500 |
+| b1a0 | 1.6 | 700 |
+| b1a1 | 1.6 | 1500 |
+
+Keep the brightness1 pipeline: `D>J>V`, gain 1.6, deband floor 4, E_MULT 1, LOOK 1.25, `ptw,taper,sky`, WHITE=shot with a fresh reset for every cell. Reference white remains 203 nits and the native linear channel ceiling 1000 nits. AMP_MAX 1500 is a nominal endpoint, not permission to exceed that ceiling. Output width is 1920; preserve the source crop/aspect ratio.
+
+Decode the exact source window once and reuse it for all four cells. Pin source-frame bytes, actual frame/timing identity, native executable and tools, complete commands, crop and private white logs. This is the existing total pipeline response to controls; do not artificially match downstream white/detail state.
+
+Use the existing verified Main10/PQ/BT.2020/limited-range HDR10 path with mastering/light SEI. All alternatives in a shot receive identical presentation metadata, including light metadata set to the maximum across its four cells. No asymmetric player tone-mapping hint may reveal a condition.
+
+Deduplicate only complete delivered 144-frame decoded 10-bit YUV sequences with identical timing and presentation metadata. Retain all nominal-cell aliases; assign each unique stimulus a neutral ID/file and **one** usability judgment. Near-identical appearance or sampled-frame equality is insufficient. Identical cells remain in the panel as aliases, not a reason to find a more responsive shot.
+
+## Final model fitting and prediction commitment
+
+This occurs only after separate preparation authorization. Existing nested-fold weights and fold-specific constants are not final prospective models.
+
+1. Take only the **33 old definite brightness1 candidate labels** and the pinned old design matrices. The six old uncertain candidates do not enter usability preprocessing/fitting. No fresh source/candidate feature value or label enters fitting.
+2. For each declared learned procedure, select lambda `0.1 / 1 / 10` by leave-one-label-bearing-old-title-out CV over the five eligible old titles. Refit medians, imputation, population scaling and retained-column masks inside each training fold. Use the existing equal-title/equal-eligible-shot/equal-observation loss. Select the largest lambda within `1e-12` of the minimum mean validation-title log-loss.
+3. Fit each procedure once on all 33 old definite candidates at its selected lambda. Preserve the existing unpenalized intercept, slopes-only ridge penalty and convergence settings. Bounded procedures apply their fixed tanh without subsequent scaling; unbounded dense means do not.
+4. Compute the single constant as old-data hierarchical usable prevalence, not raw fresh prevalence or a copied held-out-fold constant.
+5. Freeze weights, scalers, selected lambdas, old-data IDs and code/runtime hashes **before measuring fresh candidate features**. Source-only eligibility must not depend on these models' outputs.
+6. Measure every delivered frame at analysis width 640 with the frozen feature/availability semantics. Predict every procedure for every unique candidate, including candidates that may later be uncertain. Record raw logits and probabilities.
+7. Commit prediction bytes/digests to the exact stimulus/feature/manifest hashes before any human review. Keep predictions, cell mapping, model identities and expected outcomes private. Do not inspect partial verdicts or revise a model after any fresh rating arrives.
+
+## Reviewer task and workload
+
+**Twelve scenes; at most 48 usability judgments; zero A/B preference trials; no hidden repeats.** Exact deduplication may reduce the number of unique judgments, but never silently increases it. One full play of each unique clip is at most about 288 seconds of video; pausing, comparison and deliberation add time, so no session-duration promise is made. Breaks and resume are supported. Repeatability is unmeasured because no repeats are included.
+
+Question: **“Is this candidate acceptable for this shot without requiring correction?”**
+
+- **Usable:** acceptable without requiring correction.
+- **Reject:** would want it corrected or would not use it.
+- **Uncertain:** viewed, cannot decide usability.
+- **Skipped:** no assessment; terminal but unknown.
+
+View one complete clip before a definite verdict. Replay, pause and time-preserving switching among the shot's alternatives are allowed. Give absolute usability, not a forced favorite: multiple, all or none may be usable. Untouched candidates remain unreviewed, never implicitly usable. Optional issues come after the verdict; empty means unreported and Other requires nonblank text. Do not show model-derived suspected defects.
+
+Use a legitimate critic-only session mode. Neutral shot order, candidate labels/order and initial candidate are randomized with domain-separated ranks and frozen in the manifest. No title, parameter, model or prediction information appears in the UI; the image itself may reveal a film, so this is condition/model blinding, not guaranteed source blinding.
+
+Keep existing HDR/display/player/room conditions consistent and record operator-reported conditions without changing them automatically. Save each explicit response and revision append-only against the manifest. Close the whole panel with terminal responses—including uncertain/skipped—before unsealing scores. An interrupted or unreviewed panel is incomplete; no favorable-result early stopping or automatic re-review is permitted.
+
+## Analysis and fixed denominators
+
+For definite unique candidates, compute stable raw-logit binary log-loss and Brier score. Primary comparison is **bounded dense means minus the old-training constant** on the same observations. Negative loss delta favors the primary.
+
+Weight titles equally, then eligible shots within a title equally, then definite unique candidates within a shot equally. Empty shots/titles do not contribute zero loss; their metrics are null. Publish all six titles' planned/deduplicated counts, usable/reject/uncertain/skipped/unreviewed counts, shot coverage, losses and paired deltas, plus observation-pooled metrics. Accuracy uses the existing half-credit numerical probability tie rule at `1e-12`.
+
+Uncertain is not target 0.5; skipped is not reject. Definite-only scoring describes the candidates the reviewer could classify, not necessarily the whole planned panel.
+
+### Missing-outcome sensitivity over the fixed panel
+
+Within each title, give each unique candidate in shot s weight `1 / (2 * K_ts)`, where K_ts is that shot's deduplicated count. Keep definite-label contributions fixed. For each unknown verdict, evaluate the primary-minus-constant log-loss difference at y=0 and y=1, and use the minimum/maximum as its lower/upper contribution. Sum to normalized per-title bounds `[l_t, u_t]`. The global fixed-panel bounds `L_LL, U_LL` are the arithmetic mean of the six title bounds, equivalently candidate weight `1 / (6 * 2 * K_ts)`. Apply the identical normalization to Brier bounds.
+
+Use stable logits for these calculations. The bounds are missing-outcome sensitivity intervals, **not confidence intervals, imputed labels or a claim that uncertainty has an objective binary answer**.
+
+### Fixed research-advancement rule
+
+Numerical epsilon is `1e-12`, not a justified practical-effect margin. The rule is an operational research screen, not a powered test or deployment-safety threshold.
+
+- Broken identity, blinding, source/prediction freeze, contaminated fitting, undeclared substitution or unresolved technical failure: **INCONCLUSIVE — invalid protocol/technical panel**.
+- Unreviewed/interrupted panel: **incomplete**. Fewer than five titles with any definite verdict: **INCONCLUSIVE — insufficient definite-title coverage**.
+- **Observed screen PASS:** definite-only macro log-loss delta < −epsilon, at least four definite title deltas < −epsilon, and paired macro Brier delta ≤ epsilon. Otherwise observed screen MISS.
+- **Overall GO:** observed screen passes, fixed-panel `U_LL < −epsilon`, `U_Brier ≤ epsilon`, and at least four title upper log-loss bounds < −epsilon. Unknown verdicts therefore cannot reverse these gates.
+- **Overall MISS:** observed screen fails and at least one gate is impossible even with favorable unknown labels: `L_LL ≥ −epsilon`, or `L_Brier > epsilon`, or fewer than four title lower bounds < −epsilon.
+- **Overall INCONCLUSIVE:** every other case, including observed success dependent on unknown verdicts.
+
+GO means only “advance to separately authorized further validation.” No secondary procedure may replace a failed primary, and no result permits automatic deployment, threshold selection, fresh-label training or a new search. Report all predeclared comparators even when unfavorable.
+
+### Selection-risk diagnostics
+
+Rank every unique candidate by raw logit, including unknown verdicts. Split top ties within `1e-12` equally. Across twelve shots retain usable mass U, reject mass R, uncertain mass A and skipped/unreviewed mass S, summing to 12. Report `R/12`, unknown top mass `(A+S)/12`, and the sensitivity interval `[R/12, (R+A+S)/12]`. Do not renormalize to `R/(U+R)`. Keep this secondary diagnostic outside the GO gate because no acceptable risk threshold has been established.
+
+## Required later implementation and handoff checks
+
+Existing `render_brightness.py` hard-codes the brightness1 identity/seed; `brightness_review.py` requires that experiment identity and enforces preference completion. The loader permits an empty trial list but documents identity-collapse use. Later preparation must add an explicit fresh critic-only mode while preserving old session contracts—never fake preference completions or claim four distinct cells collapsed to bypass the barrier.
+
+The prior metric helper accounts for usable/reject/uncertain only. A prospective analysis path must explicitly retain skipped/unreviewed mass and implement the fixed-panel bounds above. These changes are requirements of the future preparation phase, not claimed finished code in this protocol-only deliverable.
+
+Before announcing review readiness, verify:
+
+- six qualifying source/family groups and frozen source/alias/exposure/cut/reserve manifests;
+- all old-data-only fits and scalers, final model hashes, no fresh features in training;
+- actual 144-frame source/candidate alignment, source-window identities, full-frame deduplication, common HDR10 metadata and neutral manifest;
+- complete sealed prediction set bound to exact candidate bytes;
+- real critic-only UI, full-clip viewing, switching, explicit uncertainty/skip, append-only save/resume and failure handling on isolated fixtures;
+- exact displayed review count and a user notification that stimuli are ready.
+
+Future temporary/model/analysis work stays under `cmake-build-director/brightness2-validation/` in this checkout. The neutral review session, when separately authorized, is `G:/state-aware/brightness2/`, with public `manifest.json`, `verification.json`, `media/` and `ratings/critic.jsonl`; `key/` holds the cohort, final models, render aliases, sealed predictions and freeze receipt. Source/media I/O is serial, with verified serial publication from local work. Refuse any existing study destination rather than overwriting or silently reusing it.
+
+None of those later actions starts automatically. **Next prerequisite: six likely eligible new SDR full-film paths.** Provisional intake may check file existence, title/family identity and recorded exposure using existing metadata only. Then seek explicit preparation authorization **before** probing/cut/crop ingestion, source decoding, definitive technical eligibility, cohort binding, fitting or rendering. The user has nothing to rate now; remind them of the up-to-48-judgment usability review when the prepared session is actually ready.

@@ -1,4 +1,4 @@
-# Resume: bounded usability experiment complete
+# Resume: fresh-film validation design complete; sources required
 
 ## Current stop point
 
@@ -36,7 +36,13 @@ Bounded usability macro log-loss: sparse means 0.584320, dense means 0.673835, e
 
 Evidence under `cmake-build-director/brightness1-critic-bounded-v1/`: contract, fits, results, manifest, verification and interpretation JSON. The interpretation retains external synthetic heldout-perturbation proof, independent aggregate-metric replay (108 values within 2.23e-16), full six-title table, b01/b06 predictions and remaining worst errors. Full report appended to `docs/research/brightness1-protocol.md`. No post-result transform/grid changes were made.
 
-**Human review: none required now or merely to complete/interpret this comparison.** The user asked to be notified if review becomes necessary. Do not re-rate old contradictory labels to agree with the model. The recommended next goal is a fresh blinded validation protocol on new shots/titles rather than more tuning on these six titles; that later stage would need user usability review. It is not authorized or started: ask explicit Y/N before protocol/stimuli preparation, and remind the user of the review requirement. No shipping/classifier/gate deployment is authorized.
+**Fresh blind-validation protocol preparation is complete.** The user selected **fresh full-film titles**, rejecting trailers or new windows from old films as substitutes. Normative files: `docs/research/brightness2-validation-protocol.md` and `.json`; JSON SHA-256 `a951ff5b7ce0b61b5bf04add3e1bcb105e61f89e101384a017e78ab487db50af`. Status: `design_complete_sources_required`, not cohort-bound or review-ready. The known inventory has 42 files / 25 canonical film groups, all already exposed; a conservative 51-group union also excludes all prior trailer/analysis groups and known franchise connections. Six additional qualifying SDR full-film paths are required. Do not invent sources, substitute trailers or proceed with old-title windows.
+
+Locked design: six new title/family groups × two separated 144-frame shots × four existing budget/AMP cells; at most 48 unique usability judgments after full-frame deduplication, zero preference pairs, no hidden repeats. Primary `bounded_dense_mean`; bounded sparse/extrema, unbounded dense and old-training prevalence are diagnostic comparators. After separate preparation authorization, choose lambdas using only the five old label-bearing titles and refit on the 33 old definite candidates, freeze weights before fresh features, then commit all exact-stimulus predictions before any review. Fixed title/shot/candidate weighting and conservative missing-outcome GO/MISS/INCONCLUSIVE rules are research screens, never deployment permission.
+
+Protocol verification: 23 pinned inputs unchanged; source/exclusion and old training identities checked; deterministic separated-pair sampling checked on synthetic metadata; missing-label log-loss/Brier extrema matched all eight synthetic resolutions; per-title bounds normalized with 1/(2*Kshot), global bounds equal the mean of six titles. Evidence: `cmake-build-director/brightness2-validation-plan/verification.json`. No new fits, source decodes, renders, stimuli or ratings occurred. Later preparation requires a real critic-only session identity and skipped/unknown-aware analysis, not fabricated preference completions.
+
+**User handoff:** nothing to rate now. Ask for six likely eligible new SDR feature-film paths; provisional intake may check existence/title/exposure from existing metadata only. Seek explicit preparation approval before probing/cut/crop ingestion, decoding, definitive eligibility/cohort binding, fitting or rendering. When the separately approved session is actually ready, remind the user that up to 48 usability judgments are required. Preserve all old labels and do not re-rate disagreements to match model predictions.
 
 Protocol: [brightness1-protocol.md](docs/research/brightness1-protocol.md). Source plan SHA-256 `906423a514210717469c61552023d062f06322f6361ef8e983faa82b617a8bd3`; public manifest SHA-256 `41f052857395b0eb6cdef8ee649281a922510a5e6387395e6f535868614509a3`. All 12 original-source window hashes match retest1. All 48 cell/timing identities and private white logs were checked; earlier rating logs were unchanged. No human brightness1 ratings existed at handoff preparation.
 
@@ -65,7 +71,7 @@ Build and smoke completed: analytical neutral/black cases, textured budget/peak 
 
 Retest1 was completed separately; preserve its picks and ambiguous marks as recorded. Its slider varied LOOK, primarily colour, rather than the new budget axis. No retest media, keys or ratings were overwritten, and no new rating set was prepared by the budget-control work.
 
-The crossed comparison, frozen audit, full-shot coverage, nested critic experiment and bounded usability follow-up are complete. Preference, usability, missing regions and semantic damage remain distinct. No subsequent experiment, new review set or deployment is authorized.
+The crossed comparison, frozen audit, full-shot coverage, nested critic experiment and bounded usability follow-up are complete. The fresh full-film validation design is also complete, but its six new sources are not supplied and no cohort/stimuli/predictions are bound. No new fitting/rendering/review set or deployment is authorized yet.
 
 
 ## Latest results and verification

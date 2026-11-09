@@ -565,3 +565,7 @@ The bounded intervention removes the observed extreme-logit failure and improves
 
 **No human review is needed now or to complete this experiment.** Do not reopen the old b06 judgments merely because the model disagrees. The recommended next decision is to design a fresh blind validation protocol on new shots/titles before claiming generalization or choosing a shipping policy, rather than continue adapting to this small cohort. That later stage would need human usability review and separate authorization before preparing stimuli. No new protocol, render set, ratings request or experiment has been started; ask explicit Y/N first and remind the user of the review requirement at that point.
 
+## Prospective validation handoff
+
+The user subsequently authorized protocol preparation and chose fresh full-film titles. The completed design is [brightness2-validation-protocol.md](brightness2-validation-protocol.md), with its pinned JSON companion. It requires six additional qualifying SDR feature films; all 25 canonical groups in the current 42-file film inventory are already exposed. No trailers or old-title windows are substituted. The later review has at most 48 unique usability judgments and no preference-pair pass. Design preparation did not fit models, render media or request ratings; source/cohort/prediction locks and preparation authorization remain required.
+
