@@ -190,3 +190,9 @@ The user also asked whether training from scratch on all gathered data could sol
 
 Isolated actual-mpv checks passed full-loop gating, paused-seek/fast-play bypass rejection, preserved paused switching time and explicit saved usable/skipped rows. The critic-only GPU surface was captured on prior fixture media; no new validation stimulus or user rating was exposed. Ready-gate mutation and incomplete-analysis checks confirmed that changed prediction bytes block review and progress does not parse even deliberately non-JSON private prediction fixture bytes. Synthetic analysis exercised GO, MISS, INCOMPLETE, all-uncertain INCONCLUSIVE and raw-logit loss of 1000 without clipping. Evidence is in `checks/verification.json`; these are fixture results, not human study labels.
 
+### Ten-bit ingestion compatibility correction
+
+The first registered film, Lord of War, completed with the existing eight-bit NV12 path. The next file exposed an actual FFmpeg 8 CUDA-scaler incompatibility: planar `yuv420p10le` is not an accepted CUDA output format in this build. `ingest_films.py` now requests supported `p010le`, downloads P010, then explicitly converts to right-aligned planar ten-bit Y before the unchanged cut/content analysis. The eight-bit filter string and all cut thresholds remain unchanged.
+
+A real three-frame Sicario decode proved that the converted planar luma exactly matches the downloaded P010 luma codes shifted by six bits. The completed eight-bit source record was preserved through an explicit checkpoint migration, with its original checkpoint and old/new helper hashes retained; no failed ten-bit record was reused. Evidence: `checks/cuda-ingest.json` and `sources-before-cuda-format-fix.json`. This corrects decoding format compatibility, not the model, stimulus-selection criteria or source colour interpretation.
+
