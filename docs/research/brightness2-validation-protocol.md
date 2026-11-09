@@ -196,3 +196,17 @@ The first registered film, Lord of War, completed with the existing eight-bit NV
 
 A real three-frame Sicario decode proved that the converted planar luma exactly matches the downloaded P010 luma codes shifted by six bits. The completed eight-bit source record was preserved through an explicit checkpoint migration, with its original checkpoint and old/new helper hashes retained; no failed ten-bit record was reused. Evidence: `checks/cuda-ingest.json` and `sources-before-cuda-format-fix.json`. This corrects decoding format compatibility, not the model, stimulus-selection criteria or source colour interpretation.
 
+## Ready blinded session
+
+Preparation completed. The six full sources contributed 1,067,381 decoded frames to source-only ingestion. The deterministic cohort contains twelve 144-frame windows, two per title, with no technical replacements. All old-label-only final model fitting completed before fresh candidate measurements: sixty old-title CV fits, four final fits and one fixed old-data prevalence constant. The final model file is SHA-256 `5b84393dd79f94d9b8c57fd9a15720e421ec9bf4f6667a2e95f55c9a591cd68d`.
+
+All 48 nominal cell renders passed Main10/PQ/BT.2020/limited-range, mastering/light SEI, geometry and timing checks. Complete delivered-frame identity collapsed 15 cell aliases, producing **33 unique candidates across 12 shots**. This is 33 usability judgments, zero A/B preference trials and no hidden repeats; deduplication is exact identity, not a human perceptual tie.
+
+Every delivered candidate was measured on all 144 frames: **4,752 candidate frames** against 1,728 aligned original SDR frames. The feature decoder matches the frozen training-measurement tool hash. Each original SDR window was re-decoded and byte-matched to its render-time reference before measurement. All **165 procedure/candidate scores** were independently reconstructed from the retained per-frame features and frozen parameters, with zero logit difference. Only counts and verification outcomes were disclosed; no fresh score, ordering or expected verdict was shown to the user.
+
+The exact media, models, features and predictions were sealed before any human rating and copied serially with byte verification to `G:/state-aware/brightness2/`. The published ready loader validates every media hash and all private commitment hashes before review. The actual `Start review.cmd --progress` invocation passed and reported **0/33 rated**, with no preference trials. No analysis of prospective human outcomes has occurred.
+
+**User review is now required.** Open `G:/state-aware/brightness2/Start review.cmd`. The session README documents a/r/u/s, full normal-speed loop viewing before definite verdicts, pause/time-preserving switching, optional issues, explicit skip/uncertainty and save/resume. Keep the same HDR display/player/room conditions. Leave `key/` closed until all judgments are complete, and notify the assistant afterward; the viewer does not unseal results automatically.
+
+Readiness evidence is `cmake-build-director/brightness2-validation/readiness.json`; opaque score replay is `checks/prediction-replay.json`; player/scorer fixture evidence is `checks/verification.json`. The final private receipt binds all study artifacts and the exact review/analysis source hashes. Do not edit those implementations or rerender/rebind the panel after review starts. New outcome analysis must use the declared completion barrier, ratings-byte freeze and operational research-only decision rules.
+
