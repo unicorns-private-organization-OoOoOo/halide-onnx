@@ -128,3 +128,95 @@ No media, manifest, candidate identities, session JSON or rating format changed.
 Verification used isolated real mpv instances: paused 2.000-second switching returned to 2.000; near-end 5.958-second switching retained that frame; running playback resumed; full-clip looping restarted before one second rather than at the saved two-second offset. Before/after video screenshots on an isolated gpu-next/D3D11 player using identical stimuli were pixel-identical. The same switching regression passed on a delivered 24000/1001-fps study clip. Fifteen review/integration tests passed, including saved-issue resume; no test wrote study ratings. Evidence is under `cmake-build-director/brightness-switch-check/`.
 
 The error paths are also covered by an actual headless-player regression: switching to a missing destination and a native rejection of the start-time option both exit with code 2, not the test watchdog's code 3. The Python launcher reports the failure; earlier preference bytes and confirmed critic issue history remain intact, and no verdict is recorded for the failed destination. The near-EOF/full-loop regression passed alongside these checks. No production viewer change or study restart was needed for this additional coverage; it does not claim recovery from an arbitrary OS/decoder hang that emits no event.
+
+## Completed review — 2026-11-09
+
+Both passes are scored. The existing `brightness_analyze.py` completed with all media/manifest/protocol bindings valid: **36 unique preference judgments, 39 latest unique-candidate judgments, 12 shots and six title groups**. No additional ratings, renders or model fitting were performed. The prior protocol and thresholds were not revised after seeing the answers.
+
+### Coverage and response types
+
+- Preferences: 19 strict A/B choices and 17 perceptual ties; no skips. These are 36 elicited observations, not 48 independent factorial edges.
+- Candidate usability: 17 usable, 16 reject, six uncertain, no skipped/unreviewed candidates. The raw critique log has 40 rows because b08/c04 was explicitly revised from usable to reject; the latest verdict is used and history retained.
+- Nine shots have at least one explicitly usable candidate. The remaining three (b03, b09, b12) are entirely uncertain, not entirely rejected. No shot has every unique candidate rejected.
+- **Zero issue annotations were submitted.** The optional empty lists mean unreported, not no damage. These results supervise general usability, not specific skin/white/black/colour/detail failure causes.
+
+### Usability at each control combination
+
+One cell entry per shot. Aliased cells share a single original judgment: the table does not represent 48 independent assessments.
+
+| Budget factor | AMP_MAX | Usable | Reject | Uncertain |
+|---:|---:|---:|---:|---:|
+| 1.1 | 700 | 0 | 9 | 3 |
+| 1.1 | 1500 | 6 | 3 | 3 |
+| 1.6 | 700 | 3 | 6 | 3 |
+| 1.6 | 1500 | 8 | 1 | 3 |
+
+The default cell (1.1/700) was rejected on all nine shots with definite verdicts; its other three verdicts are uncertain. The 1.6/1500 cell was usable on eight shots but rejected on b06, where only 1.1/1500 was usable. This is calibration evidence for candidate- and shot-dependent acceptance, not authorization to ship a stronger constant or proof that a model generalizes. No rejection is assigned a brightness, clipping or tint cause without an annotation.
+
+### Conditional preference counts
+
+Each row covers the same twelve shots. An identical-output edge is structural equality, not a human tie. Three pair responses are reused across equivalent edges; do not pool all table entries as independent votes.
+
+| Conditional change | Higher preferred | Lower preferred | Perceptual tie | Identical outputs |
+|---|---:|---:|---:|---:|
+| Budget 1.1 → 1.6 at AMP 700 | 3 | 0 | 4 | 5 |
+| Budget 1.1 → 1.6 at AMP 1500 | 3 | 1 | 5 | 3 |
+| AMP 700 → 1500 at budget 1.1 | 4 | 1 | 6 | 1 |
+| AMP 700 → 1500 at budget 1.6 | 6 | 1 | 5 | 0 |
+
+Equal-title fractions exclude structural identities and preserve explicit denominators:
+
+| Conditional change | Evaluable titles | Higher / lower / tie |
+|---|---:|---|
+| Budget 1.1 → 1.6 at AMP 700 | 4 | 50.0% / 0.0% / 50.0% |
+| Budget 1.1 → 1.6 at AMP 1500 | 5 | 30.0% / 10.0% / 60.0% |
+| AMP 700 → 1500 at budget 1.1 | 6 | 41.7% / 8.3% / 50.0% |
+| AMP 700 → 1500 at budget 1.6 | 6 | 50.0% / 8.3% / 41.7% |
+
+### Per-shot results, with both shots retained per title
+
+Preference codes: H higher setting preferred; L lower preferred; T perceptual tie; I identical delivered outputs. Usability codes: U usable; R reject; ? uncertain. Cell order is 1.1/700, 1.1/1500, 1.6/700, 1.6/1500.
+
+| Title / shot | Budget @700 | Budget @1500 | AMP @1.1 | AMP @1.6 | Four-cell usability |
+|---|---|---|---|---|---|
+| Blade Runner 2049 / b09 | I | I | T | T | ? / ? / ? / ? |
+| Blade Runner 2049 / b12 | I | I | T | T | ? / ? / ? / ? |
+| Inside Out 2 / b02 | I | T | H | H | R / U / R / U |
+| Inside Out 2 / b10 | H | H | T | H | R / R / U / U |
+| Into the Spider-Verse / b01 | H | H | H | H | R / R / U / U |
+| Into the Spider-Verse / b07 | H | L | I | H | R / R / U / U |
+| The Batman / b03 | I | I | T | T | ? / ? / ? / ? |
+| The Batman / b06 | I | T | L | T | R / U / R / R |
+| Top Gun: Maverick / b04 | T | H | T | H | R / U / R / U |
+| Top Gun: Maverick / b11 | T | T | T | T | R / U / R / U |
+| Wonka / b05 | T | T | H | H | R / U / R / U |
+| Wonka / b08 | T | T | H | L | R / U / R / U |
+
+### Conditional changes and cross-task disagreements
+
+- Budget direction: one observed reversal (b07), one strict-versus-tie change, two stable strict directions, three ties at both settings, five shots involving a structural identity.
+- AMP direction: one observed reversal (b08), three strict-versus-tie changes, three stable strict directions, four ties at both settings, one shot involving a structural identity.
+- **b07 contains a strict preference cycle**: c01 preferred to c02 (p005), c02 to c03 (p006), and c03 to c01 (p007). c01 aliases both lower-budget cells. A deterministic scalar ordering cannot satisfy all three observations. The reported budget reversal must therefore not be sold as clean evidence of a stable taste interaction. Preserve these judgments as noisy/context-dependent diagnostics rather than discarding or rewriting them.
+- Four strict A/B winners were later rejected. In p003/b06, p005/b07 and p016/b08 the opposing candidate was usable: these are cross-task discordances, not merely choices between two bad options. In p033/b01 both candidates were rejected.
+- Four perceptual ties have split usable/reject statuses (p001, p010, p011, p028). The preference and acceptability tasks remain separate targets; no winner/tie is converted into a usability label.
+- Binary usability difference-in-differences is defined on nine shots: -1 on b06 and 0 on the other eight. It is undefined on the three all-uncertain shots, not filled with zero. This is a different endpoint from preference interaction.
+- These are previously rated calibration shots and single judgments. No p-value, learnability threshold, fresh-holdout claim, cardinal utility interaction or shipping winner is inferred.
+
+### What this changes for Loupe and the director
+
+1. **Retain a joint, scene-conditioned action space.** Budget and amplitude can produce different acceptance sets; do not assume the best value of each can be added independently. The single reported preference reversals remain diagnostics, not stable laws.
+2. **Keep relative taste and usability distinct.** A future critic can model pairwise preference and candidate acceptability/uncertainty separately. If a director gives usability priority over a relative preference, that is an explicit policy design decision rather than a label rewrite.
+3. **Do not call global rejection a named defect.** All semantic-damage targets remain unlabelled here. Existing diagnostics can be audited for association with usability; that would not validate their skin/tint/clipping meanings without corresponding human labels.
+4. **Next offline work:** audit the existing Loupe measurements on these delivered candidate identities against the two separate targets, with title-grouped evaluation and diagnostic reporting for the cycle/discordances. Report rejected-selection risk and abstention coverage separately from preference accuracy. Do not remove uncertain samples, identities or contradictions to manufacture a stronger result. No new rating round is needed merely to interpret this session; no automatic training is started by this report.
+
+An identity-aware data package was prepared without fitting: `key/calibration.json` has 39 unique candidate records, 36 unique pair records, all 48 parameter aliases, structural identity edges, latest usability labels with uncertain binary targets left null, and explicitly unlabelled defect-specific targets. It is data preparation, not a trained critic.
+
+### Artifacts and exact scored inputs
+
+- `G:/state-aware/brightness1/key/results.json`: existing predeclared scorer output, including per-shot matrices and title summaries.
+- `key/completion-audit.json`: separate consistency diagnostics and input digests; does not overwrite the predeclared results.
+- `key/calibration.json`: unique-candidate/pair calibration package and target/evaluation contract.
+- Raw preferences SHA-256: `f6e05688e7188b7a35d20c746a131c313aa6ea5b5fa6767d6766b40fa9febb33` (36 rows).
+- Raw critic SHA-256: `b8f25b2550bcfc03aa4a31e10d83a4350d896843c4b6a751556931330b1a63dd` (40 rows, 39 latest candidate verdicts).
+- Manifest and protocol hashes remain those stated above. Both raw logs and all media were left unchanged.
+

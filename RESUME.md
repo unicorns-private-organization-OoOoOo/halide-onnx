@@ -1,10 +1,14 @@
-# Resume: brightness1 is ready for human review
+# Resume: brightness1 reviewed and scored
 
 ## Current stop point
 
-`G:/state-aware/brightness1/` is prepared and verified. Start/resume with `Start review.cmd`; participant instructions are in `README.txt`. There are **36 A/B preference trials, then 39 explicit candidate critiques**, covering all twelve previously rated retest1 source windows across six titles. Four crossed budget/AMP_MAX cells per shot produced 48 renders; full delivered-pixel deduplication removed nine identity edges and reused three equivalent comparisons. This is calibration, not a fresh holdout or repeatability test.
+The user completed both passes of `G:/state-aware/brightness1/`. The existing scorer accepted **36 unique preference judgments and 39 latest candidate verdicts** across 12 shots / six titles. Results: 19 strict choices, 17 perceptual ties; 17 usable candidates, 16 rejected, six uncertain. One explicit critique revision is retained in the 40-row raw log. No further review is required to finish this experiment.
 
-The viewer enforces all preferences before critique; Other requires text; every candidate must be explicitly usable/reject/uncertain/skipped. Unreviewed is never usable. Confirmed critique rows survive quit/resume; preference and critique logs are separate and bound to the frozen manifest. A pair winner can still be rejected as needing correction.
+At the four parameter cells, usable/reject/uncertain counts are: 1.1/700 = 0/9/3; 1.1/1500 = 6/3/3; 1.6/700 = 3/6/3; 1.6/1500 = 8/1/3. Counts are per-shot cells with aliases, not 48 independent judgments. The stronger combination is not universally acceptable: b06 only accepts 1.1/1500. Three shots are entirely uncertain, not rejected. There is one observed budget-direction reversal and one AMP-direction reversal; the former is part of a strict three-candidate preference cycle on b07. Do not infer a stable latent interaction from it.
+
+Preference and usability remain separate: four strict winners were rejected later, three against usable opponents and one between two rejects. Four perceptual ties have split usable/reject statuses. All issue lists are empty: **defect-specific labels are unreported, not negative**. No interpretation of why a candidate was rejected has been invented.
+
+Full results and per-shot/title tables are in the completed-review section of [brightness1-protocol.md](docs/research/brightness1-protocol.md). `key/results.json` is the predeclared output; `key/completion-audit.json` retains consistency diagnostics; `key/calibration.json` contains 39 identity-aware candidate records and 36 unique pair records, with aliases, uncertainty and contradictions preserved. No models were trained, no new renders/ratings were launched, and no shipping defaults changed.
 
 Protocol: [brightness1-protocol.md](docs/research/brightness1-protocol.md). Source plan SHA-256 `906423a514210717469c61552023d062f06322f6361ef8e983faa82b617a8bd3`; public manifest SHA-256 `41f052857395b0eb6cdef8ee649281a922510a5e6387395e6f535868614509a3`. All 12 original-source window hashes match retest1. All 48 cell/timing identities and private white logs were checked; earlier rating logs were unchanged. No human brightness1 ratings existed at handoff preparation.
 
@@ -14,7 +18,7 @@ Post-handoff audit also passed: exact seed replay of all 36 trials and 39 candid
 
 Viewer switching now loads the destination directly at the saved timestamp before decoding, rather than loading its beginning then seeking. Pause state and full-clip looping are preserved; real mpv checks passed at 24 and 24000/1001 fps. This Lua-only change takes effect in newly opened review windows with the existing launcher; active players were not interrupted and media/rating identities did not change. A brief decode pause may remain.
 
-While rating, `python tools/state_aware/brightness_analyze.py --root G:/state-aware/brightness1 --progress` reports progress without unblinding. Only after BOTH passes finish, omit `--progress` to generate the private descriptive analysis. Keep structural identity, perceptual tie and skipped/uncertain responses separate; report conditional directions by shot and title, not cardinal utility interaction or a shipping winner. Do not rerender a rated session or mix these logs into old training data.
+The completed logs can be scored with `python tools/state_aware/brightness_analyze.py --root G:/state-aware/brightness1`; use `--progress` for counts only. Preserve the raw logs, their revision history and the frozen media. Keep structural identity, perceptual ties, usability and uncertain judgments distinct; do not rerender the rated session or mix these logs silently into old training data.
 
 
 All 20 slider1 choices and 19 calib5 responses are saved. Calib5 pair19 was intentionally skipped: it is an identical control on pair01's footage. Two mistaken pre-reset slider entries remain archived under `G:/state-aware/director/invalid-ratings/` and are excluded.
@@ -33,7 +37,7 @@ Build and smoke completed: analytical neutral/black cases, textured budget/peak 
 
 Retest1 was completed separately; preserve its picks and ambiguous marks as recorded. Its slider varied LOOK, primarily colour, rather than the new budget axis. No retest media, keys or ratings were overwritten, and no new rating set was prepared by the budget-control work.
 
-The crossed brightness comparison is now prepared above. Colour/detail control settings remain fixed, while induced JD4/shot-white responses remain part of the total intervention. Default output parity was established on the earlier exercised cases; perceptual improvement still requires the new human judgments. No SD-net training or automatic shipping choice follows from control tests alone.
+The crossed comparison is now completed and described above. Next offline step: audit existing Loupe measurements on the delivered candidate identities against separate relative-preference and usability targets, with title-grouped evaluation, rejected-selection risk and abstention coverage. Semantic damage causes remain unlabelled; the three cross-task discordances and preference cycle are diagnostic cases to retain, not discard. This is preparation for a scene-aware critic/policy, not evidence to ship a fixed stronger setting or start SD-net training automatically.
 
 
 ## Latest results and verification
