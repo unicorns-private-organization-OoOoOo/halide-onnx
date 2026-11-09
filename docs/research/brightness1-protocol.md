@@ -361,3 +361,129 @@ Full-shot measurement coverage is repaired and verified in the separate audit pa
 
 Any next model experiment requires a new explicit Y/N. The concrete candidate is a small title-held-out comparison using predeclared full-shot summaries and availability, with relative preference and candidate usability evaluated separately. Keep uncertain verdicts unlabelled for binary usability, retain preference ties and contradictions, fit scaling/regularization only inside training-title folds, and compare with training-only constants/simple baselines. Do not treat this already-reviewed six-title calibration set as a fresh holdout or deploy a winner automatically. That experiment has **not** started.
 
+## Title-held-out critic experiment — approved 2026-11-09
+
+The user authorized the small-model comparison after the coverage report. The experiment is fixed before fitting in `cmake-build-director/brightness1-critic-experiment-v1/contract.json` (SHA-256 `1bfe317acb5f902075ca1c4e7958ac8c3d1831eea7039336c51a46fb03697eba`). This is a predeclared analysis of previously inspected calibration data, not a fresh preregistered holdout. Input data and old models remain immutable; no new rendering, decoding, ratings, control policies or shipping changes are authorized.
+
+### Fixed procedures and targets
+
+| Procedure | Frames summarized | Statistics for each of the 17 features | Columns |
+| --- | --- | --- | ---: |
+| `sparse_mean` | 0, 48, 96 | valid mean, valid fraction | 34 |
+| `dense_mean` | all 144 | valid mean, valid fraction | 34 |
+| `dense_extrema` | all 144 | valid mean, minimum, maximum, valid fraction | 68 |
+
+Unavailable summaries remain null until training-only imputation. The sparse procedure is newly fitted with the same availability-aware treatment as the dense procedures; it is not the historical frozen GP/BT/PL baseline. Extrema may retain brief differences that means dilute, but do not retain temporal order or duration. Added correlated columns also change ridge geometry; differences between procedures cannot be attributed solely to temporal extrema.
+
+Each representation trains two independent linear models:
+
+- **Preference:** shared candidate utility, with `P(B>A) = sigmoid(u(B)-u(A))`, no intercept, A=0/B=1/same=0.5. Ties impose a soft equality constraint, not a three-class tie likelihood. Keep all 36 unique judgments, including the strict cycle and cross-task discordances.
+- **Usability:** sigmoid of candidate features plus an unpenalized intercept, usable=1/reject=0. The six uncertain verdicts remain null, excluded from usability fitting and preprocessing, but retained in held-out predictions and selection diagnostics. They may contribute to preference training when they have preference judgments.
+
+Baselines are constant preference probability 0.5 and the training-title/shot-weighted usable prevalence. No parameter-cell aliases count as additional candidates or judgments.
+
+### Leakage-safe fitting and weighting
+
+All six title groups are outer holdouts in turn. Each outer training set uses inner title holdouts to select ridge strength from 0.1, 1 and 10. The largest value within absolute 1e-12 of the minimum inner loss wins. Inner preference selection uses all-pair soft cross-entropy; usability selection uses definite-label log-loss. Empty validation titles are omitted with an explicit reason, never assigned zero loss. No additional all-data final model is fitted.
+
+For each task and each inner/outer training partition, preprocessing uses only its unique labeled training candidates: pair endpoints once for preference, definite candidates for usability. Missing values use the unweighted observed-training median. Entirely unobserved columns are dropped. Population mean/standard deviation is then computed after imputation; columns with standard deviation at most 1e-12 are dropped. Candidate features are standardized before taking preference differences, preserving pair antisymmetry. No held-out candidate values, held-out labels, outlier clipping or outcome-dependent feature selection enter training. If no preference columns survive, the exact model is zero utility / probability 0.5.
+
+The objective reuses the existing `loupe_choice.objective_gradient` stable weighted cross-entropy with zero built-in penalty, then adds `lambda/2 * ||slopes||²`; the usability intercept is not penalized. Optimization uses analytic-gradient L-BFGS-B, 1,000 iterations maximum, gtol 1e-8 and ftol 1e-12. Failure or invalid values stops publication.
+
+Training observations receive equal total weight per eligible title, then equal weight per eligible shot within that title, then equal weight per observation within that shot. Preprocessing's equal-candidate weighting is distinct and deliberate. Metric weights are recomputed on each eligible metric subset using the same hierarchy. Blade Runner has only preference ties and uncertain usability: preserve its outer predictions but report strict/definite-usability metrics as null. Batman's b03 contributes no usability observations; Spider-Verse contributes no tie observations. Strict preference, definite usability and tie-specific macro metrics each have five evaluable titles, with different eligible sets; all-pair soft cross-entropy has six.
+
+### Fixed reporting and limits
+
+Primary reports are strict-preference and definite-usability hierarchical title-macro log-loss, alongside per-title and observation-pooled results. Preference ties have separate absolute probability deviation and soft cross-entropy. Usability adds Brier score and fixed-0.5 accuracy. Both accuracy measures give half credit to model probability ties within 1e-12, matching the earlier audit's convention. Cross-entropy is evaluated from logits without probability-clipping ceilings.
+
+Within each shot, rank all unique held-out candidates using the appropriate head's raw utility/logit. Top ties within 1e-12 divide one shot's mass equally; report usable, reject and uncertain mass separately, including all-uncertain shots. This is a selection-risk diagnostic, not a deployed policy, abstention gate or conversion between preference and acceptability probabilities.
+
+Report every declared procedure against the constant and sparse comparators, including per-title primary-loss deltas and counts improved/worse/tied. No post-result feature/grid changes, significance claim, pooled winner selection or deployment follows from this small six-title comparison. Retain derived designs, all inner/outer training IDs, scalers, coefficients, convergence, lambda losses and row-level held-out predictions. Verify split isolation, exact prediction coverage, hierarchical weights, sparse anchor parity and independent parameter replay before recording completion.
+
+### Execution and verification
+
+The runner is `tools/state_aware/experiment_brightness_critic.py`; training-only aggregation/preprocessing/fitting is in `brightness_critic_model.py`, reusing the existing choice objective without changing the frozen Loupe implementation.
+
+```text
+python -u -B tools/state_aware/experiment_brightness_critic.py --coverage cmake-build-director/brightness1-fullshot-v1 --audit cmake-build-director/brightness1-critic-audit-v1 --output cmake-build-director/brightness1-critic-experiment-v1
+```
+
+The output must be fresh except for the pinned contract. All inputs are local measurement/snapshot files; no media decodes are performed. `designs.json` / `designs.npz` retain ordered summaries and nulls, `fits.json` retains every reused inner/outer fit, `results.json` retains all predictions, metrics, selection mass and comparisons, and `manifest.json` / `verification.json` retain input/output hashes and executed invariants. No partial output is silently deleted or reused.
+
+Before cohort fitting, a deterministic synthetic check verified the core's median/scale rules, unchanged fit parameters after held-out feature perturbation, preference antisymmetry, null support summaries and zero-dimensional preference model. Independent objective-gradient residuals were below 1e-8 for preference and 1e-9 for usability. These checks exercise the implementation, not predictive performance on brightness1.
+
+### Completed experiment result
+
+The fixed comparison completed with all six outer title folds, 306 retained inner/outer fits, and no post-result refitting or contract change. The runner independently replayed 312 held-out candidate scores, 276 observation predictions and 495 inner validation losses; maximum prediction difference was 5.69e-14. A separate analysis replayed all 306 fits' unique-candidate medians, retained columns, population scaling, hierarchical weights and training objectives. Maximum objective difference was 3.34e-16; maximum independently computed final gradient magnitude was 1.90e-6. All optimizers reported convergence under the frozen criteria. Input hashes and sparse feature/availability anchors passed.
+
+#### Relative preference
+
+| Procedure | Strict correct credit / 19 | Strict macro accuracy | Strict macro log-loss | All-pair macro soft CE | Human-tie macro mean abs(p−0.5) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Constant 0.5 | 9.5 | 50.00% | 0.693147 | 0.693147 | 0 |
+| Sparse means | 13 | 63.33% | 0.684713 | 0.686524 | 0.001363 |
+| Dense means | 16 | 71.67% | 0.652316 | 0.667851 | 0.010478 |
+| Dense means + extrema | 16 | 71.67% | 0.625335 | 0.644252 | 0.025228 |
+
+Strict metrics cover 19 observations / eight eligible shots / five titles. All-pair soft CE covers all 36 observations / 12 shots / six titles; tie metrics cover 17 observations / ten shots / five titles. Dense means improve strict loss over sparse means on three titles and worsen it on two. Dense extrema improve it on four and worsen it on one, though the Wonka difference versus sparse is only −0.000071. Dense procedures move further away from 0.5 on human ties; the table does not hide that cost. This supports further investigation of dense preference measurements, not a selected or independently validated winner.
+
+Full six-title strict-preference log-loss, with equal eligible-shot weighting inside each title:
+
+| Held-out title | Constant | Sparse means | Dense means | Dense extrema |
+| --- | ---: | ---: | ---: | ---: |
+| Blade Runner 2049 | not evaluable | not evaluable | not evaluable | not evaluable |
+| Inside Out 2 | 0.693147 | 0.681228 | 0.601213 | 0.496424 |
+| Into the Spider-Verse | 0.693147 | 0.664468 | 0.624673 | 0.546430 |
+| The Batman | 0.693147 | 0.704079 | 0.801606 | 0.842317 |
+| Top Gun: Maverick | 0.693147 | 0.684605 | 0.536259 | 0.552389 |
+| Wonka | 0.693147 | 0.689186 | 0.697830 | 0.689115 |
+
+Blade Runner's tie predictions remain in the all-pair/tie reports, despite having no strict preference observations. Batman's strict choice is wrong under all three learned procedures; greater aggregate agreement does not erase that failure. The b07 preference cycle and all cross-task disagreements were retained unchanged.
+
+#### Candidate usability
+
+| Procedure | Macro log-loss | Macro Brier | Macro fixed-0.5 accuracy |
+| --- | ---: | ---: | ---: |
+| Training-only prevalence constant | 0.702539 | 0.254688 | 43.33% |
+| Sparse means | 23.030681 | 0.302043 | 46.67% |
+| Dense means | 8.728926 | 0.295579 | 52.50% |
+| Dense means + extrema | 0.770497 | 0.270116 | 51.67% |
+
+All usability metrics cover 33 definite candidates / nine shots / five titles. The six uncertain candidates retain null targets and held-out predictions. **No learned usability procedure beats the training-only constant in macro log-loss or Brier.** The large losses are actual stable logit losses, not overflow, a failed optimizer or a reporting cap. No output probabilities were clipped to disguise them.
+
+Full six-title definite-usability log-loss, with equal eligible-shot weighting inside each title:
+
+| Held-out title | Constant | Sparse means | Dense means | Dense extrema |
+| --- | ---: | ---: | ---: | ---: |
+| Blade Runner 2049 | not evaluable | not evaluable | not evaluable | not evaluable |
+| Inside Out 2 | 0.700964 | 0.663076 | 0.679780 | 0.654324 |
+| Into the Spider-Verse | 0.700964 | 112.340505 | 40.852907 | 1.070226 |
+| The Batman | 0.724474 | 0.765251 | 0.731770 | 0.757640 |
+| Top Gun: Maverick | 0.693147 | 0.692037 | 0.689552 | 0.683369 |
+| Wonka | 0.693147 | 0.692536 | 0.690620 | 0.686926 |
+
+Exact retained-parameter attribution identifies the dominant extrapolation failure. In the Spider-Verse holdout, sparse `highlight_clip:valid_mean` is −0.044395 on usable b01/c04, versus a training range −0.000007774 to 0 and training standard deviation 0.000002805. Its standardized value is about −15,828; that one term contributes −448.084 to a total usable logit −446.507. The predicted usable probability is about 1.21e-194 despite the usable verdict. Dense means still place usable b01/c02 around −8,068 training standard deviations on this descriptor; its term contributes −162.436 to a total logit −161.208.
+
+Dense extrema's different geometry and selected lambda 10 reduce the corresponding failure, but do not make usability beat its constant baseline. This is an exact model-score explanation, not an explanation of human rejection and not validation of a clipping defect: `highlight_clip` is a near-maximum plateau-fraction descriptor. No offending feature was deleted, clipped or rescaled after seeing the result. Relative ranking and absolute acceptability remain distinct failure surfaces.
+
+#### Top-selection risk and the b06 failure
+
+| Procedure | Preference-head usable mass | Preference-head reject mass | Usability-head usable mass | Usability-head reject mass |
+| --- | ---: | ---: | ---: | ---: |
+| Constant | 4.666667 | 4.333333 | 4.666667 | 4.333333 |
+| Sparse means | 6.5 | 2.5 | 7.5 | 1.5 |
+| Dense means | 8 | 1 | 8 | 1 |
+| Dense means + extrema | 8 | 1 | 8 | 1 |
+
+Every row/head additionally retains three uncertain-shot mass, for a total of 12. Fractions split exact top ties; they are not extra observations. Top-ranking diagnostics do not establish trustworthy usable probabilities or a reject threshold.
+
+Both dense heads top-select **rejected b06/c02**, not usable c01. Sparse models tie c01 and c02 because their sparse summaries are identical. The dense usability probabilities are c01=0.552852 versus c02=0.553088 for means, and c01=0.583886 versus c02=0.591548 for extrema. Complete coverage removes the representational collision but does not learn the desired usability distinction. Skin evidence remains unavailable in that pair's changed interval; no new semantic cause is inferred.
+
+### Decision after this experiment
+
+Do not deploy a usability classifier, acceptability gate or new director policy. Retain dense preference prediction as promising calibration evidence only; all declared procedures and failures remain reported. No all-data model or selected shipping winner was produced, and no new renders or ratings were requested.
+
+`interpretation.json` records the separate saved-fit replay, all six title metrics, aggregate comparisons, exact largest-loss contributions and b06 predictions, pinned to the completed output hashes. It does not modify `results.json` or automatically run a second experiment.
+
+The proposed next goal is a separately frozen **extrapolation-safe usability preprocessing comparison** under the same title-held-out rules: use a predeclared bounded transform rather than allowing a near-constant training descriptor to generate arbitrarily large logits, retain all features/verdicts, compare with the current procedures and constant baseline, and report remaining b06 ranking errors. This is a new experiment, not an in-place correction of these results; explicit Y/N is required before implementation or fitting. No deployment is authorized.
+

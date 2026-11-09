@@ -1,4 +1,4 @@
-# Resume: full-shot Loupe coverage complete
+# Resume: title-held-out critic experiment complete
 
 ## Current stop point
 
@@ -20,7 +20,17 @@ The report is in the frozen-audit section of [brightness1-protocol.md](docs/rese
 
 All six old collisions are now distinguishable at every native-different frame through RGB48, linear nits and jointly available features: b06 45 frames, both b11 pairs 12 each, b08 2, b02 32 and b10 26. All six complete legacy mean vectors differ too, but no model was evaluated on those changed inputs. b06's usable/reject distinction starts at frame 99 (4.129125 seconds); its frame-mean luminance delta reaches 3.561960 nits at frame 101 versus a whole-shot mean delta of only 0.052211 nits. None of b06's 25 detected skin-region frames overlaps the divergent interval 99–143: skin evidence there remains unavailable, not clean. Five shots still lack detected skin support throughout; b12 also lacks white support.
 
-The full-shot report is appended to [brightness1-protocol.md](docs/research/brightness1-protocol.md#full-shot-coverage-repair--approved-2026-11-09). Coverage is repaired in this separate measurement path, not a validated critic or shipping policy. A proposed next goal is a predeclared, title-held-out small-model comparison on full-shot summaries/availability, evaluating relative preference and candidate usability separately with training-only preprocessing/baselines and uncertain labels preserved. **Not authorized or started:** ask explicit Y/N before that or any other goal. No new human review is needed merely to interpret the completed coverage work.
+The full-shot report is appended to [brightness1-protocol.md](docs/research/brightness1-protocol.md#full-shot-coverage-repair--approved-2026-11-09). Coverage is repaired in this separate measurement path, not a validated critic or shipping policy. The user has now explicitly authorized the small title-held-out experiment below; no new human review is needed.
+
+**The authorized title-held-out critic experiment is complete.** Frozen contract: `cmake-build-director/brightness1-critic-experiment-v1/contract.json`, SHA-256 `1bfe317acb5f902075ca1c4e7958ac8c3d1831eea7039336c51a46fb03697eba`. Three linear procedures (sparse means 34D, dense means 34D, dense means/extrema 68D) and constant baselines were evaluated with six outer title folds, inner lambda selection and training-only preprocessing. All 306 fits, 312 candidate scores, 276 observation predictions and 495 inner losses are retained/replayed. Separate independent replay matched all training preprocessing/weights/objectives; maximum objective difference 3.34e-16. No all-data final model, media changes, new ratings or shipping changes.
+
+**Result:** dense preference models match 16/19 strict choices versus sparse 13/19. Strict macro log-loss: constant 0.693147, sparse 0.684713, dense mean 0.652316, dense extrema 0.625335. Batman worsens and tie deviations increase; this previously inspected six-title calibration is not a fresh independent test or a selected winner.
+
+**Usability fails its baseline:** macro log-loss constant 0.702539, sparse 23.030681, dense mean 8.728926, extrema 0.770497; all learned Brier scores are worse too. Retained score attribution shows the Spider-Verse holdout's `highlight_clip:valid_mean` reaching roughly −15,828 training standard deviations for sparse and −8,068 for dense means. Near-constant training scaling creates enormous wrong logits on usable b01 candidates; losses are stable true logit losses, not overflow or clipped reports. Both dense heads also top-select rejected b06/c02 above usable c01. Coverage repair was necessary, not sufficient.
+
+Tools: `tools/state_aware/brightness_critic_model.py` and `experiment_brightness_critic.py`. Evidence: `cmake-build-director/brightness1-critic-experiment-v1/{designs.json,designs.npz,fits.json,results.json,manifest.json,verification.json,interpretation.json}`. Complete six-title metrics, weighting/uncertainty caveats and failure analysis are appended to `docs/research/brightness1-protocol.md`. No post-result refits, clipping or feature removal occurred.
+
+**Next proposed goal, not authorized:** a separately predeclared extrapolation-safe usability preprocessing comparison under the same title folds, retaining all features and verdicts and comparing against these completed procedures and constants. A bounded transform must be fixed before fitting; no ad-hoc alteration of this run. Ask explicit Y/N first. Do not deploy a classifier/gate/policy or initiate a new review/render set.
 
 Protocol: [brightness1-protocol.md](docs/research/brightness1-protocol.md). Source plan SHA-256 `906423a514210717469c61552023d062f06322f6361ef8e983faa82b617a8bd3`; public manifest SHA-256 `41f052857395b0eb6cdef8ee649281a922510a5e6387395e6f535868614509a3`. All 12 original-source window hashes match retest1. All 48 cell/timing identities and private white logs were checked; earlier rating logs were unchanged. No human brightness1 ratings existed at handoff preparation.
 
@@ -49,7 +59,7 @@ Build and smoke completed: analytical neutral/black cases, textured budget/peak 
 
 Retest1 was completed separately; preserve its picks and ambiguous marks as recorded. Its slider varied LOOK, primarily colour, rather than the new budget axis. No retest media, keys or ratings were overwritten, and no new rating set was prepared by the budget-control work.
 
-The crossed comparison, frozen Loupe audit and approved full-shot coverage audit are complete. Preference, usability, uncertain regions and semantic damage remain distinct; retain the cross-task discordances and preference cycle. No subsequent training or deployment goal is authorized.
+The crossed comparison, frozen Loupe audit, full-shot coverage audit and approved nested critic experiment are complete. Preference, usability, missing regions and semantic damage remain distinct. Dense preference evidence is promising; usability has not passed its baseline. No subsequent experiment or deployment is authorized.
 
 
 ## Latest results and verification
