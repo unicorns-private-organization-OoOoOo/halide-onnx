@@ -2,7 +2,7 @@
 
 ## Status
 
-**Design frozen; stimuli not prepared.** The user approved setting up this check after brightness2. No rendering, rating or default change has happened. Preparation requires a separate go-ahead.
+**Prepared; awaiting user review.** Luma was measured on 886 eligible segments (one midpoint frame each, source only). The cohort bound 12 windows, one dark-half and one bright-half per film, with zero technical exclusions. All 36 cells passed Main10/PQ/BT.2020/limited-range, mastering/light SEI, frame-count and timing checks; full-frame deduplication found no aliases, giving **36 unique candidates**. The session is published at `G:/state-aware/brightness3/` (`Start review.cmd`, README). The launcher reports 0/36; all media hashes verify; the decision script refuses to run before all 36 verdicts are terminal. Tooling: `tools/state_aware/brightness3_{prepare,review,analyze}.py` and `brightness3_review.lua`, with code hashes bound in the session's `verification.json`. No defaults were changed.
 
 ## Question
 
