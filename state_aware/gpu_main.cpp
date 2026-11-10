@@ -965,7 +965,12 @@ int run(const Options& o, Clock::time_point started)
             if (!next)
                 break;
             const int r = avcodec_send_packet(decoder.get(), next);
+            const int64_t packet_pos = next->pos;
             av_packet_unref(next);
+            if (r == AVERROR_INVALIDDATA) {
+                std::fprintf(stderr, "state_aware_gpu: skipped corrupt packet at byte %lld\n", static_cast<long long>(packet_pos));
+                continue;
+            }
             check("decoding failed", r);
             bool got_frame = false;
             for (;;) {
@@ -1034,11 +1039,11 @@ int run(const Options& o, Clock::time_point started)
     }
     demux.close();
     feeder.join();
-    if (feeder_error)
-        std::rethrow_exception(feeder_error);
-    if (frames_out == 0) {
+    if (feeder_error || frames_out == 0) {
         encode_queue.close();
         encoder_thread.join();
+        if (feeder_error)
+            std::rethrow_exception(feeder_error);
         throw std::runtime_error("no frames in the requested interval");
     }
 
