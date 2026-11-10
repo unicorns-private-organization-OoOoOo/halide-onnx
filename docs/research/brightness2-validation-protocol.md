@@ -222,7 +222,7 @@ Media, manifest, candidate identities, models, features, predictions, cohort, re
 
 All 33 unique candidates received terminal verdicts: 14 usable, 15 reject, 3 uncertain, 1 skipped. The locked analysis ran once after the completion barrier, under the ratings lock with a frozen byte copy of the log (`key/results.json`, `key/ratings-frozen.jsonl`).
 
-**Status: INCONCLUSIVE.** The observed screen passed: primary-minus-constant macro log-loss −0.0614 and Brier −0.0420, with four of five definite-label titles improved (Lord of War, Ratatouille, Sicario, Walter Mitty) and two worse (Arrival +0.408, The Revenant +0.090). The fixed-panel guard failed: allowing the four unknown verdicts either outcome gives log-loss bounds [−0.0557, +0.0430] and Brier [−0.0396, +0.0078]. Sicario's three uncertain candidates drive most of that range. Under the frozen rule this is not GO and not MISS.
+**Status: INCONCLUSIVE.** The observed screen passed: primary-minus-constant macro log-loss −0.0614 and Brier −0.0420. All six titles had at least one definite verdict; four improved (Lord of War, Ratatouille, Sicario, Walter Mitty) and two worsened (Arrival +0.408, The Revenant +0.090). Sicario's improvement rests on a single definite candidate (v09, rejected); its other three candidates are uncertain. The fixed-panel guard failed: allowing the four unknown verdicts either outcome gives log-loss bounds [−0.0557, +0.0430] and Brier [−0.0396, +0.0078]. Sicario's three uncertain candidates drive most of that range. Under the frozen rule this is not GO and not MISS.
 
 | Procedure | Definite macro log-loss | Brier | Accuracy | Top-choice usable / reject / uncertain |
 | --- | ---: | ---: | ---: | --- |
