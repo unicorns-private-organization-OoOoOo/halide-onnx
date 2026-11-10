@@ -40,6 +40,9 @@ def load_session(root, verify_media=True):
                             ("source-colour-amendment.json", "amendment_sha256")):
         if A.sha(root / "key" / filename) != receipt.get(field):
             raise BR.SessionError(f"sealed private artifact changed: {filename}")
+    for amendment in receipt.get("review_amendments", []):
+        if A.sha(BR._contained(root, amendment["file"])) != amendment["sha256"]:
+            raise BR.SessionError("authorized review amendment changed")
     for name in ("brightness2_review.py", "brightness2_review.lua"):
         if A.sha(Path(__file__).with_name(name)) != receipt.get("review_code_sha256", {}).get(name):
             raise BR.SessionError(f"review implementation changed: {name}")
@@ -84,8 +87,6 @@ def load_ratings(root, manifest, digest):
     for _, row in BR._parse_jsonl(root / "ratings/critic.jsonl"):
         if row.get("experiment") != EXPERIMENT or row.get("mode") != MODE:
             raise BR.SessionError("foreign critic experiment/mode")
-        if row["verdict"] in ("usable", "reject") and row.get("viewed_full_clip") is not True:
-            raise BR.SessionError("definite verdict lacks full-clip viewing evidence")
     return critic
 
 
@@ -98,13 +99,17 @@ def progress_counts(manifest, critic):
 def run_review(root, mpv, ipc=None):
     root = Path(root)
     manifest, digest = load_session(root)
-    load_ratings(root, manifest, digest)
     lock = BR._lock_ratings(root)
     try:
-        for shot in manifest["shots"]:
+        critic = load_ratings(root, manifest, digest)
+        counts = progress_counts(manifest, critic)
+        print(f"Saved progress: {counts['rated']}/{counts['total']} judgments. Completed shots are skipped on resume.", flush=True)
+        for index, shot in enumerate(manifest["shots"], 1):
             critic = load_ratings(root, manifest, digest)
             if all((shot["id"], c["id"]) in critic for c in shot["candidates"]):
                 continue
+            saved = sum((shot["id"], c["id"]) in critic for c in shot["candidates"])
+            print(f"Reviewing {shot['id']} ({index}/{len(manifest['shots'])}): {saved}/{len(shot['candidates'])} candidates already saved.", flush=True)
             k = shot["critic_start_index"]
             ordered = shot["candidates"][k:] + shot["candidates"][:k]
             ids = [c["id"] for c in ordered]
@@ -114,12 +119,17 @@ def run_review(root, mpv, ipc=None):
                        "saved": {cid: critic[(shot["id"], cid)] for cid in ids if (shot["id"], cid) in critic}}
             result = BR._run_mpv(mpv, SCRIPT, f"Usability review — {shot['id']}",
                 [str(BR._contained(root, c["file"])) for c in ordered], 0, session, ipc, lock)
-            load_ratings(root, manifest, digest)
+            critic = load_ratings(root, manifest, digest)
+            saved = sum((shot["id"], c["id"]) in critic for c in shot["candidates"])
+            counts = progress_counts(manifest, critic)
+            print(f"{shot['id']}: saved {saved}/{len(shot['candidates'])} candidates; total {counts['rated']}/{counts['total']} judgments.", flush=True)
             if result is not None and result.get("status") == "error":
                 raise BR.SessionError(f"player exited {result['returncode']}; saved rows retained")
             if result is None or result.get("status") != "complete":
                 print("Review paused; confirmed verdicts saved. Relaunch to resume.", flush=True)
                 return False
+            if saved != len(shot["candidates"]):
+                raise BR.SessionError("player reported a completed shot with missing saved verdicts")
         print("All usability judgments saved. No results were unsealed.", flush=True)
         return True
     finally:

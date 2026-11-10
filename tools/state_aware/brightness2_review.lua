@@ -18,9 +18,6 @@ local frame_ready = false
 local decided = false
 local visited = {}
 local prompt_open = false
-local viewed_full = {}
-local playback_run = nil
-local last_media, last_wall = nil, nil
 
 local function append_row(path, obj)
     local out = io.open(path, "a")
@@ -91,7 +88,6 @@ end)
 
 mp.register_event("start-file", function()
     frame_ready = false
-    playback_run, last_media, last_wall = nil, nil, nil
 end)
 
 mp.register_event("end-file", function(event)
@@ -143,7 +139,6 @@ if session.saved then
         if type(s) == "table" then
             verdicts[i] = { verdict = s.verdict, issues = copy_issues(s.issues) }
             drafts[i].issues = copy_issues(s.issues)
-            if s.viewed_full_clip then viewed_full[i - 1] = true end
         end
     end
 end
@@ -155,7 +150,6 @@ local function osd()
         #(drafts[cur + 1].issues), dirty[cur + 1] and " DIRTY" or "")
     if prompt_open then return end
     mp.osd_message("Acceptable for this shot without correction?\n" .. session.shot_id .. " / " .. msg ..
-        (viewed_full[cur] and " | full clip viewed" or " | watch a full loop before a/r") ..
         "\n1-" .. tostring(count) .. "/arrows: compare | Space: pause | i: add issue | x: clear issues" ..
         "\na: usable | r: reject | u: uncertain | s: skip | Enter: next shot | q: stop", 3600)
 end
@@ -165,15 +159,10 @@ local function save_verdict(idx, verdict)
     if verdict ~= "usable" and verdict ~= "reject" and verdict ~= "uncertain" and verdict ~= "skipped" then return end
     if idx < 1 or idx > count then return end
     if idx ~= cur + 1 then return end
-    if (verdict == "usable" or verdict == "reject") and not viewed_full[cur] then
-        mp.osd_message("Watch this candidate through one full loop before a definite verdict", 2)
-        mp.add_timeout(2, osd)
-        return
-    end
     local rec = { schema = 1, manifest_sha256 = session.manifest_sha256, phase = "critic",
         shot_id = session.shot_id, candidate_id = cands[idx], verdict = verdict,
         issues = drafts[idx].issues, elapsed_seconds = mp.get_time() - started,
-        experiment = session.experiment, mode = session.mode, viewed_full_clip = viewed_full[cur] == true }
+        experiment = session.experiment, mode = session.mode, viewing_policy = "self_paced" }
     if session.critic_log and append_row(session.critic_log, rec) then
         verdicts[idx] = { verdict = verdict, issues = copy_issues(drafts[idx].issues) }
         dirty[idx] = false
@@ -278,39 +267,6 @@ local function ask_issue()
     })
 end
 
-mp.register_event("seek", function()
-    playback_run, last_media, last_wall = nil, nil, nil
-end)
-mp.observe_property("speed", "number", function(_, speed)
-    if speed ~= 1 then playback_run, last_media, last_wall = nil, nil, nil end
-end)
-
-mp.add_periodic_timer(0.05, function()
-    if not frame_ready or pending ~= nil or prompt_open or viewed_full[cur] then return end
-    local t = mp.get_property_number("time-pos", -1)
-    local duration = mp.get_property_number("duration", 0)
-    local fps = mp.get_property_number("container-fps", 24)
-    local wall = mp.get_time()
-    if duration <= 0 or t < 0 or fps <= 0 then return end
-    if mp.get_property_number("speed", 1) ~= 1 then
-        playback_run, last_media, last_wall = nil, nil, nil
-        return
-    end
-    if mp.get_property_bool("pause", false) then
-        last_media, last_wall = t, wall
-        return
-    end
-    if last_media ~= nil then
-        local delta, elapsed = t - last_media, wall - last_wall
-        if delta < -0.001 or delta > math.max(0.25, elapsed * 1.75) then playback_run = nil end
-    end
-    if playback_run == nil and t <= math.max(0.1, 2 / fps) then playback_run = t end
-    if playback_run ~= nil and t >= duration - 1.5 / fps then
-        viewed_full[cur] = true
-        osd()
-    end
-    last_media, last_wall = t, wall
-end)
 
 mp.register_event("playback-restart", function()
     if playback_ready() then osd() end

@@ -210,3 +210,11 @@ The exact media, models, features and predictions were sealed before any human r
 
 Readiness evidence is `cmake-build-director/brightness2-validation/readiness.json`; opaque score replay is `checks/prediction-replay.json`; player/scorer fixture evidence is `checks/verification.json`. The final private receipt binds all study artifacts and the exact review/analysis source hashes. Do not edit those implementations or rerender/rebind the panel after review starts. New outcome analysis must use the declared completion barrier, ratings-byte freeze and operational research-only decision rules.
 
+## User-approved review amendment 01
+
+After 12 of 33 candidate judgments, the user reported no per-shot terminal feedback and asked to remove the full-loop viewing requirement. Progress was intact: four shots were complete, v05 had two of three judgments, and the raw log contained 16 rows including revisions. The ratings were locked during the change and their bytes were preserved.
+
+The viewer now accepts self-paced usable/reject verdicts without minimum viewing time or a complete-loop gate. New rows record `viewing_policy: self_paced`; earlier rows retain their viewing evidence. The launcher reports saved progress on start, before each incomplete shot, and after each shot closes. It also checks that a reported completed shot contains every expected verdict.
+
+Media, manifest, candidate identities, models, features, predictions, cohort, render provenance, protocol, colour amendment, analysis code and prior ratings were unchanged. The new review-code hashes and `key/review-amendment-01.json` are bound by the updated freeze receipt. An actual mpv fixture saved immediate usable/reject verdicts and completed a shot. The real launcher reports 12/33 judgments. Prospective analysis must disclose that later judgments used the self-paced viewing procedure.
+
