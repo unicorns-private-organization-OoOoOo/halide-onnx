@@ -38,12 +38,12 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "usage: state_aware_stream WIDTH HEIGHT [ORDER] [GAIN] [DEBAND_FLOOR] [E_MULT] [LOOK] [AMP_MAX] [V4_FIXES] [WHITE] [WHITE_LOG] [DUMP DUMP_EVERY] [--budget-factor VALUE] [--display-peak VALUE]\n"
                              "ORDER: stages D, E, J, F, V separated by '>'; default D>J>V (v4 formation); D>J>F selects v3\n"
                              "E_MULT: excess-gain multiplier in [0,1.5], scales (gain-1); 1 = unchanged\n"
-                             "LOOK/AMP_MAX: formation look and amplitude ceiling; defaults 1.25/700\n"
+                             "LOOK/AMP_MAX: formation look and amplitude ceiling; defaults 1.25/1500\n"
                              "V4_FIXES: comma list of ptw,taper,sky (default all) or none\n"
                              "WHITE: shot (ShotWhite EMA, reset on sa_cutdetect cuts; default) or frame (current-frame white)\n"
                              "WHITE_LOG: optional text file, one line per frame: frame cut raw[lms c Y] used[lms c Y]\n"
                              "DUMP DUMP_EVERY: optional float32 file; every DUMP_EVERY-th frame appends planar x0 then the V input\n"
-                             "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.1; may follow any existing positional prefix\n"
+                             "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.6; may follow any existing positional prefix\n"
                              "--display-peak: finite > 203 and <= 10000; default 1000\n"
                              "AMP_MAX: finite >= 203 with float32 5*(amp_max-203) finite\n");
         return 2;
@@ -69,12 +69,12 @@ int main(int argc, char **argv) {
     }
     const float egain = 1.0f + (gain - 1.0f) * emult;
     const float look = posAt(4) ? std::stof(posAt(4)) : 1.25f;
-    float amp_max = 700.0f;
+    float amp_max = 1500.0f;
     if (posAt(5) && !state_aware::ParseBudgetScalar(posAt(5), amp_max)) {
         std::fprintf(stderr, "AMP_MAX must be a finite number\n");
         return 2;
     }
-    float budget_factor = 1.1f;
+    float budget_factor = 1.6f;
     float display_peak = 1000.0f;
     const char *fixesArg = posAt(6), *policyArg = posAt(7);
     const char *whiteLogArg = posAt(8), *dumpArg = posAt(9), *dumpEveryArg = posAt(10);

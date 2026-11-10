@@ -83,8 +83,8 @@ int main(int argc, char **argv) {
                              "--sample-every: observe every N-th frame starting at 0; default 1\n"
                              "--dump: float32 file; per sampled frame planar x0 [3,H,W] then formed [3,H,W] per look\n"
                              "--white: frame (current-frame white; default) or shot (ShotWhite EMA reset on cuts, D>J>V only)\n"
-                             "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.1\n"
-                             "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 700\n"
+                             "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.6\n"
+                             "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 1500\n"
                              "--display-peak: finite > 203 and <= 10000; default 1000\n");
         return 2;
     }
@@ -102,7 +102,7 @@ int main(int argc, char **argv) {
     long sampleEvery = 1;
     const char *dumpPath = nullptr;
     std::string policy = "frame";
-    float budget_factor = 1.1f, amp_max = 700.0f, display_peak = 1000.0f;
+    float budget_factor = 1.6f, amp_max = 1500.0f, display_peak = 1000.0f;
     for (; arg < argc; arg += 2) {
         const std::string flag = argv[arg];
         if (arg + 1 >= argc) {

@@ -46,8 +46,8 @@ The director acts on Loupe's diagnostics; it does not just reject candidates. Be
 | `E_MULT` | scales the detail excess for the JD4 stage, 0–1.5 | 1.0 |
 | `DEBAND_FLOOR` | deband threshold in 8-bit codes | 4 |
 | `LOOK` | chroma request and path-to-white pull strength; primarily a colour control, not a calibrated brightness axis | 1.25 |
-| `AMP_MAX` | nominal tone endpoint at normalized luminance 1; caps the extra fifth-power amplitude at `AMP_MAX - 203`, subject to budget and output limits | 700 nit |
-| `--budget-factor` | permitted frame-average luminance relative to `203 * mean(original SDR linear luminance)` | 1.1 |
+| `AMP_MAX` | nominal tone endpoint at normalized luminance 1; caps the extra fifth-power amplitude at `AMP_MAX - 203`, subject to budget and output limits | 1500 nit (native; was 700) |
+| `--budget-factor` | permitted frame-average luminance relative to `203 * mean(original SDR linear luminance)` | 1.6 (native; was 1.1) |
 | `--display-peak` | linear output channel ceiling and tone-curve peak, in nits; also the declared HDR10 mastering peak in GPU video output | 1000 |
 | `V4_FIXES` | `ptw`, `taper`, `sky` on/off | all on |
 | `WHITE` | white estimate per shot (with cut detection) or per frame | shot |
@@ -92,7 +92,9 @@ where:
 - The earlier `AMP_MAX` sweep varied the formation endpoint with a fixed 1.1 budget factor. Some shots responded and others plateaued. The two limits can bind separately; the budget is not universally the limiting one.
 - Historical data: `G:/state-aware/retest1/look_measurements.json` and `amp_max_measurements.json`. Those nondefault-amplitude runs used the old JD4 predictor fixed at 700, so they must not be silently reused as results of the newly coherent control path.
 
-**New budget control:** for factor `b`, the budget is `B = (b * 203) * mean(Y_source)`. The default `b=1.1` is unchanged. Formation and path-to-white use that budget; final projection still enforces it and the display-peak channel ceiling. JD4 now uses the same budget factor and `AMP_MAX` for both of its amplitude predictions, retaining the original source as the budget reference.
+**New budget control:** for factor `b`, the budget is `B = (b * 203) * mean(Y_source)`. Formation and path-to-white use that budget; final projection still enforces it and the display-peak channel ceiling. JD4 now uses the same budget factor and `AMP_MAX` for both of its amplitude predictions, retaining the original source as the budget reference.
+
+**Native defaults raised to 1.6 / 1500** at the user's direction after brightness1–3: across 36 rated shots this setting was usable in 26 of 29 definite judgments, against 1 of 36 for 1.1 / 700 (`docs/research/brightness4-scene-rule-step1.md`); it overshoots roughly one shot in ten and no source-brightness rule predicted which. All five native tools default to it. The Python research render tools keep their recorded implicit 1.1 / 700 so existing session keys verify unchanged; they always pass both controls to the native stream.
 
 `b=1.6` permits 60% more frame-average luminance than the SDR-linear reference mapped at 203 nit, not a uniform 60% exposure increase. `AMP_MAX` can still limit the highlights before that allowance is used. Conversely, a tight budget can make a higher `AMP_MAX` ineffective. Neither control changes the 203-nit reference or the output ceiling, and neither guarantees a perceptual improvement or whole-chain brightness monotonicity.
 

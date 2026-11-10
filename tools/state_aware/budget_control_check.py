@@ -99,30 +99,33 @@ def check(bin_dir, baseline_bin=None):
             run([*base, "--order", order, "--deband-floor", "4"], env)
             default = destination.read_bytes()
             run([*base, "--order", order, "--deband-floor", "4",
-                 "--budget-factor", "1.1", "--amp-max", "700", "--display-peak", "1000"], env)
+                 "--budget-factor", "1.6", "--amp-max", "1500", "--display-peak", "1000"], env)
             assert default == destination.read_bytes(), (order, "implicit/explicit defaults differ")
             if baseline_bin is not None:
+                run([*base, "--order", order, "--deband-floor", "4", "--budget-factor", "1.1", "--amp-max", "700"], env)
+                legacy = destination.read_bytes()
                 old_destination = work / "old.f32"
                 run([baseline_bin / chain.name, "--input", source, "--width", W, "--height", H,
                      "--order", order, "--deband-floor", "4", "--output", old_destination], env)
-                assert default == old_destination.read_bytes(), (order, "pre-change default differs")
+                assert legacy == old_destination.read_bytes(), (order, "pre-change 1.1/700 output differs")
             report["default_parity"].append({"order": order, "explicit_defaults": "identical",
-                                              "pre_change": "identical" if baseline_bin is not None else "not requested"})
+                                              "pre_change_at_1.1_700": "identical" if baseline_bin is not None else "not requested"})
 
         raw = np.full((2, 3, H, W), 30000, dtype="<u2").tobytes()
-        stream_args = [stream, W, H, "D>J>V", "1.6", "4", "1", "1.25", "700"]
-        implicit = run(stream_args, env, raw)
-        explicit = run([*stream_args, "--budget-factor", "1.1", "--display-peak", "1000"], env, raw)
+        stream_args = [stream, W, H, "D>J>V", "1.6", "4", "1", "1.25", "1500"]
+        implicit = run([stream, W, H], env, raw)
+        explicit = run([*stream_args, "--budget-factor", "1.6", "--display-peak", "1000"], env, raw)
         assert implicit == explicit
         assert len(implicit) == len(raw)
-        minimal = run([stream, W, H, "--budget-factor", "1.1"], env, raw)
-        assert implicit == minimal
         assert run([stream, W, H, "--display-peak", "1000"], env, raw) == implicit
-        bright = run([*stream_args[:-1], "4000", "--budget-factor", "8", "--display-peak", "4000"], env, raw)
-        assert bright != implicit
+        raw_hi = np.full((2, 3, H, W), 60000, dtype="<u2").tobytes()
+        bright = run([*stream_args[:-1], "4000", "--budget-factor", "8", "--display-peak", "4000"], env, raw_hi)
+        assert bright != run([stream, W, H], env, raw_hi)
+        legacy_args = [*stream_args[:-1], "700"]
+        legacy = run([*legacy_args, "--budget-factor", "1.1"], env, raw)
+        assert legacy != implicit
         if baseline_bin is not None:
-            old = run([baseline_bin / stream.name, *stream_args[1:]], env, raw)
-            assert implicit == old
+            assert legacy == run([baseline_bin / stream.name, *legacy_args[1:]], env, raw)
         report["stream_default_parity"] = "identical"
 
         for value in ("nan", "inf", "-inf", "0.9", "-1", "1e38", "1.1junk", ""):

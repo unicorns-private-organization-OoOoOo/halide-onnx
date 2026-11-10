@@ -117,8 +117,8 @@ struct Options {
     float deband_floor = 4.0f;
     float emult = 1.0f;
     float look = 1.25f;
-    float amp_max = 700.0f;
-    float budget_factor = 1.1f;
+    float amp_max = 1500.0f;
+    float budget_factor = 1.6f;
     float display_peak = 1000.0f;
     std::string v4_fixes = "ptw,taper,sky";
     std::string white = "shot";
@@ -162,7 +162,7 @@ Options parse(int argc, char** argv)
     if (o.input.empty() || o.output.empty())
         throw std::runtime_error("usage: state_aware_gpu --input PATH --output PATH.mkv [--order D>J>V|D>J>F|F|E>F] [--start s] "
                                  "[--seconds s] [--width 1920] [--crop W:H:X:Y] [--gain 1.6] [--deband-floor 4] [--emult 1] "
-                                 "[--look 1.25] [--amp-max 700] [--budget-factor 1.1] [--display-peak 1000] [--v4-fixes ptw,taper,sky|none] [--white shot|frame] "
+                                 "[--look 1.25] [--amp-max 1500] [--budget-factor 1.6] [--display-peak 1000] [--v4-fixes ptw,taper,sky|none] [--white shot|frame] "
                                  "[--dump-pq PATH] [--dump-p010 PATH] "
                                  "--budget-factor: finite >= 1 with float32 factor*203 finite; --amp-max: finite >= 203 with float32 5*(amp_max-203) finite; --display-peak: finite > 203 and <= 10000");
     if (o.white != "shot" && o.white != "frame")

@@ -137,8 +137,8 @@ struct Args {
     float gain = 1.6f;
     float look = 1.25f;
     float deband_floor = 2.0f;
-    float budget_factor = 1.1f;
-    float amp_max = 700.0f;
+    float budget_factor = 1.6f;
+    float amp_max = 1500.0f;
     float display_peak = 1000.0f;
     std::string output;
     std::string budget_from;
@@ -231,8 +231,8 @@ int main(int argc, char **argv) {
         std::cerr << "usage: state_aware_chain --input PATH --width W --height H "
                      "--order F|E>F|F>E|V|J>V [--gain G] [--look L] [--v4 ptw,taper,sky|none] [--output PATH] "
                      "[--iterations N] [--budget-factor VALUE] [--amp-max VALUE] [--display-peak VALUE]\n"
-                     "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.1\n"
-                     "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 700\n"
+                     "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.6\n"
+                     "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 1500\n"
                      "--display-peak: finite > 203 and <= 10000; default 1000\n";
         return 2;
     }

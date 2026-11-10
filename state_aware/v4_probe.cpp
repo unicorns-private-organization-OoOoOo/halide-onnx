@@ -72,8 +72,8 @@ int main(int argc, char **argv) {
     if (argc < 7) {
         std::fprintf(stderr, "usage: v4_probe W H INPUT.f32 OUTDIR LOOK FIXES [ITERATIONS] [--budget-factor VALUE] [--amp-max VALUE] [--display-peak VALUE]\n"
                              "INPUT/outputs: planar float32 CHW; FIXES: comma list of ptw,taper,sky or none\n"
-                             "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.1\n"
-                             "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 700\n"
+                             "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.6\n"
+                             "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 1500\n"
                              "--display-peak: finite > 203 and <= 10000; default 1000\n");
         return 2;
     }
@@ -89,7 +89,7 @@ int main(int argc, char **argv) {
     const float look = std::stof(argv[5]);
     const std::string fixes = argv[6];
     const int iterations = tailEnd > 7 ? std::stoi(argv[7]) : 1;
-    float budget_factor = 1.1f, amp_max = 700.0f, display_peak = 1000.0f;
+    float budget_factor = 1.6f, amp_max = 1500.0f, display_peak = 1000.0f;
     for (int i = tailEnd; i < argc; ++i) {
         const std::string k = argv[i];
         if (k == "--budget-factor" || k == "--amp-max" || k == "--display-peak") {
