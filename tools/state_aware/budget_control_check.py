@@ -47,20 +47,22 @@ def check(bin_dir, baseline_bin=None):
         work = Path(temporary)
         source, destination = work / "source.f32", work / "output.f32"
         base = [chain, "--input", source, "--width", W, "--height", H, "--output", destination]
-        cases = ((0.0, 2.0, 1500.0), (0.8, 1.0, 700.0), (0.8, 1.1, 700.0),
-                 (0.8, 1.6, 700.0), (0.8, 4.0, 300.0), (0.8, 4.0, 700.0),
-                 (0.8, 4.0, 1500.0), (1.0, 10.0, 1500.0), (0.8, 2.0, 203.0))
-        for value, factor, amplitude in cases:
+        cases = ((0.0, 2.0, 1500.0, 1000.0), (0.8, 1.0, 700.0, 1000.0), (0.8, 1.1, 700.0, 1000.0),
+                 (0.8, 1.6, 700.0, 1000.0), (0.8, 4.0, 300.0, 1000.0), (0.8, 4.0, 700.0, 1000.0),
+                 (0.8, 4.0, 1500.0, 1000.0), (1.0, 10.0, 1500.0, 1000.0), (0.8, 2.0, 203.0, 1000.0),
+                 (1.0, 10.0, 1500.0, 600.0), (1.0, 10.0, 4000.0, 2000.0), (1.0, 30.0, 6000.0, 4000.0),
+                 (0.8, 4.0, 1500.0, 4000.0))
+        for value, factor, amplitude, peak in cases:
             image = np.full((3, H, W), value, dtype=np.float32)
             image.tofile(source)
-            run([*base, "--order", "F", "--budget-factor", factor, "--amp-max", amplitude], env)
+            run([*base, "--order", "F", "--budget-factor", factor, "--amp-max", amplitude, "--display-peak", peak], env)
             output = read_image(destination)
             budget = factor * 203.0 * value
-            expected = min(budget, 203.0 * value + (amplitude - 203.0) * value ** 5, 1000.0)
+            expected = min(budget, 203.0 * value + (amplitude - 203.0) * value ** 5, peak)
             np.testing.assert_allclose(output, expected, rtol=2e-5, atol=2e-3)
             assert np.isfinite(output).all()
-            report["neutral_cases"].append({"source": value, "budget_factor": factor,
-                                            "amp_max": amplitude, "expected_nits": expected,
+            report["neutral_cases"].append({"source": value, "budget_factor": factor, "amp_max": amplitude,
+                                            "display_peak": peak, "expected_nits": expected,
                                             "actual_nits": float(output.mean())})
         image = np.full((3, H, W), .5, dtype=np.float32)
         image.tofile(source)
@@ -80,22 +82,24 @@ def check(bin_dir, baseline_bin=None):
         texture.tofile(source)
         source_mean = float(np.einsum("c,chw->hw", LUMA, texture).mean())
         for order in ("F", "V", "D>J>V"):
-            for factor, amplitude in ((1.0, 700.0), (1.1, 700.0), (1.6, 700.0), (1.6, 1500.0), (4.0, 1500.0)):
-                run([*base, "--order", order, "--deband-floor", "4",
-                     "--budget-factor", factor, "--amp-max", amplitude], env)
+            for factor, amplitude, peak in ((1.0, 700.0, 1000.0), (1.1, 700.0, 1000.0), (1.6, 700.0, 1000.0),
+                                            (1.6, 1500.0, 1000.0), (4.0, 1500.0, 1000.0), (4.0, 1500.0, 600.0),
+                                            (8.0, 4000.0, 2000.0), (16.0, 6000.0, 4000.0)):
+                run([*base, "--order", order, "--deband-floor", "4", "--budget-factor", factor,
+                     "--amp-max", amplitude, "--display-peak", peak], env)
                 output = read_image(destination)
                 mean = float(np.einsum("c,chw->hw", LUMA, output).mean())
                 budget = factor * 203.0 * source_mean
                 assert np.isfinite(output).all()
-                assert output.min() >= -1e-4 and output.max() <= 1000.01
+                assert output.min() >= -1e-4 and output.max() <= peak * 1.00001, (order, peak, float(output.max()))
                 assert mean <= budget * 1.0001 + 1e-4, (order, factor, mean, budget)
-                report["texture_cases"].append({"order": order, "budget_factor": factor,
-                                                "amp_max": amplitude, "mean_nits": mean,
-                                                "budget_nits": budget, "max_channel_nits": float(output.max())})
+                report["texture_cases"].append({"order": order, "budget_factor": factor, "amp_max": amplitude,
+                                                "display_peak": peak, "mean_nits": mean, "budget_nits": budget,
+                                                "max_channel_nits": float(output.max())})
             run([*base, "--order", order, "--deband-floor", "4"], env)
             default = destination.read_bytes()
             run([*base, "--order", order, "--deband-floor", "4",
-                 "--budget-factor", "1.1", "--amp-max", "700"], env)
+                 "--budget-factor", "1.1", "--amp-max", "700", "--display-peak", "1000"], env)
             assert default == destination.read_bytes(), (order, "implicit/explicit defaults differ")
             if baseline_bin is not None:
                 old_destination = work / "old.f32"
@@ -108,11 +112,14 @@ def check(bin_dir, baseline_bin=None):
         raw = np.full((2, 3, H, W), 30000, dtype="<u2").tobytes()
         stream_args = [stream, W, H, "D>J>V", "1.6", "4", "1", "1.25", "700"]
         implicit = run(stream_args, env, raw)
-        explicit = run([*stream_args, "--budget-factor", "1.1"], env, raw)
+        explicit = run([*stream_args, "--budget-factor", "1.1", "--display-peak", "1000"], env, raw)
         assert implicit == explicit
         assert len(implicit) == len(raw)
         minimal = run([stream, W, H, "--budget-factor", "1.1"], env, raw)
         assert implicit == minimal
+        assert run([stream, W, H, "--display-peak", "1000"], env, raw) == implicit
+        bright = run([*stream_args[:-1], "4000", "--budget-factor", "8", "--display-peak", "4000"], env, raw)
+        assert bright != implicit
         if baseline_bin is not None:
             old = run([baseline_bin / stream.name, *stream_args[1:]], env, raw)
             assert implicit == old
@@ -129,6 +136,14 @@ def check(bin_dir, baseline_bin=None):
         for value in ("nan", "inf", "202", "1e38", "700junk"):
             for command in ([*stream_args[:-1], value],
                             [*base, "--order", "F", "--amp-max", value]):
+                destination.unlink(missing_ok=True)
+                result = subprocess.run([str(v) for v in command], input=b"", capture_output=True,
+                                        env=env, timeout=15)
+                assert result.returncode != 0 and not destination.exists(), value
+                report["invalid_controls"] += 1
+        for value in ("nan", "inf", "203", "100", "10001", "1e38", "1000junk", ""):
+            for command in ([stream, W, H, "--display-peak", value],
+                            [*base, "--order", "F", "--display-peak", value]):
                 destination.unlink(missing_ok=True)
                 result = subprocess.run([str(v) for v in command], input=b"", capture_output=True,
                                         env=env, timeout=15)

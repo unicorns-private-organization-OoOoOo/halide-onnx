@@ -12,6 +12,7 @@ public:
     Input<Buffer<float, 1>> budget{"budget"};
     Input<float> look{"look", 1.25f};
     Input<float> amp_max{"amp_max", 700.0f};
+    Input<float> peak_nits{"peak_nits", 1000.0f};
     Output<Buffer<float, 3>> output{"output"};
 
     void generate() {
@@ -197,11 +198,10 @@ public:
 
         const Expr ySq = y0 * y0;
         const Expr yQuad = ySq * ySq;
-        const Expr tone = min(kP, y0 * (kW + amplitude * yQuad));
-
-        const Expr inversePeak = 1.0f / kP;
+        const Expr tone = min(peak_nits, y0 * (kW + amplitude * yQuad));
+        const Expr inversePeak = 1.0f / peak_nits;
         const Expr uu = tone * inversePeak;
-        const Expr jj = (kP - tone) * inversePeak;
+        const Expr jj = (peak_nits - tone) * inversePeak;
         auto alloc = [&](const Expr &z0, const Expr &z1, const Expr &z2, const Expr &a0, const Expr &a1,
                          const Expr &a2) -> Tuple {
             const Expr mm = max(jj, max(a0, max(a1, a2)));
@@ -212,9 +212,9 @@ public:
                             eighthPower(a2 * inverseM);
             const Expr denom = sqrt(sqrt(sqrt(select(ss > 0.0f, ss, 1.0f))));
             const Expr cc = rpxW * js / denom;
-            const Expr o0 = clamp(tone * (1.0f + cc * z0), 0.0f, kP);
-            const Expr o1 = clamp(tone * (1.0f + cc * z1), 0.0f, kP);
-            const Expr o2 = clamp(tone * (1.0f + cc * z2), 0.0f, kP);
+            const Expr o0 = clamp(tone * (1.0f + cc * z0), 0.0f, peak_nits);
+            const Expr o1 = clamp(tone * (1.0f + cc * z1), 0.0f, peak_nits);
+            const Expr o2 = clamp(tone * (1.0f + cc * z2), 0.0f, peak_nits);
             return Tuple(o0, o1, o2);
         };
         const Expr heldA0 = rpxW * (jj * max(-zk0, 0.0f) + uu * max(zk0, 0.0f));
@@ -240,6 +240,7 @@ public:
         frameMoments_.gpu_single_thread();
         output.compute_root().bound(c_, 0, 3).reorder(c_, x_, y_).unroll(c_).gpu_tile(x_, y_, xo, yo, xi, yi, 32, 8,
                                                                       TailStrategy::GuardWithIf);
+        output.specialize(peak_nits == 1000.0f);
         coordinates_.compute_at(output, xo).bound_extent(x_, 34).bound_extent(y_, 10).gpu_threads(x_, y_);
         horizontal_.compute_at(output, xo).bound_extent(x_, 32).bound_extent(y_, 10).gpu_threads(x_, y_);
         g1f_.compute_at(output, xo).bound_extent(x_, 32).bound_extent(y_, 8).gpu_threads(x_, y_);
@@ -250,7 +251,6 @@ public:
 
 private:
     static constexpr float kW = 203.0f;
-    static constexpr float kP = 1000.0f;
     static constexpr int kRowsPerPartial = 2;
     static constexpr int kLaneCount = 128;
     static constexpr int kTermsPerLane = 256;

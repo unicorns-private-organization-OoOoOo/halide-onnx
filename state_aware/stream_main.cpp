@@ -35,7 +35,7 @@ using state_aware::ShotWhite;
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: state_aware_stream WIDTH HEIGHT [ORDER] [GAIN] [DEBAND_FLOOR] [E_MULT] [LOOK] [AMP_MAX] [V4_FIXES] [WHITE] [WHITE_LOG] [DUMP DUMP_EVERY] [--budget-factor VALUE]\n"
+        std::fprintf(stderr, "usage: state_aware_stream WIDTH HEIGHT [ORDER] [GAIN] [DEBAND_FLOOR] [E_MULT] [LOOK] [AMP_MAX] [V4_FIXES] [WHITE] [WHITE_LOG] [DUMP DUMP_EVERY] [--budget-factor VALUE] [--display-peak VALUE]\n"
                              "ORDER: stages D, E, J, F, V separated by '>'; default D>J>V (v4 formation); D>J>F selects v3\n"
                              "E_MULT: excess-gain multiplier in [0,1.5], scales (gain-1); 1 = unchanged\n"
                              "LOOK/AMP_MAX: formation look and amplitude ceiling; defaults 1.25/700\n"
@@ -44,6 +44,7 @@ int main(int argc, char **argv) {
                              "WHITE_LOG: optional text file, one line per frame: frame cut raw[lms c Y] used[lms c Y]\n"
                              "DUMP DUMP_EVERY: optional float32 file; every DUMP_EVERY-th frame appends planar x0 then the V input\n"
                              "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.1; may follow any existing positional prefix\n"
+                             "--display-peak: finite > 203 and <= 10000; default 1000\n"
                              "AMP_MAX: finite >= 203 with float32 5*(amp_max-203) finite\n");
         return 2;
     }
@@ -74,11 +75,12 @@ int main(int argc, char **argv) {
         return 2;
     }
     float budget_factor = 1.1f;
+    float display_peak = 1000.0f;
     const char *fixesArg = posAt(6), *policyArg = posAt(7);
     const char *whiteLogArg = posAt(8), *dumpArg = posAt(9), *dumpEveryArg = posAt(10);
     for (int i = posEnd; i < argc; ++i) {
         const std::string k = argv[i];
-        if (k == "--budget-factor") {
+        if (k == "--budget-factor" || k == "--display-peak") {
             if (++i >= argc) {
                 std::fprintf(stderr, "missing value for %s\n", k.c_str());
                 return 2;
@@ -88,7 +90,8 @@ int main(int argc, char **argv) {
                 std::fprintf(stderr, "%s must be a finite number\n", k.c_str());
                 return 2;
             }
-            budget_factor = parsed;
+            if (k == "--budget-factor") budget_factor = parsed;
+            else display_peak = parsed;
         } else {
             std::fprintf(stderr, "unknown option %s\n", k.c_str());
             return 2;
@@ -96,7 +99,8 @@ int main(int argc, char **argv) {
     }
     std::string reject;
     if (!state_aware::ValidateBudgetFactor(budget_factor, reject) ||
-        !state_aware::ValidateAmpMax(amp_max, reject)) {
+        !state_aware::ValidateAmpMax(amp_max, reject) ||
+        !state_aware::ValidateDisplayPeak(display_peak, reject)) {
         std::fprintf(stderr, "%s\n", reject.c_str());
         return 2;
     }
@@ -178,10 +182,10 @@ int main(int argc, char **argv) {
         for (const auto &s : stages) {
             Image *next = current == &ping ? &pong : &ping;
             if (s == "D") status = status ? status : sa_deband(*current, 1.0f, floor, *next);
-            else if (s == "E") status = status ? status : sa_detail_pre(*current, gain, Halide::Runtime::Buffer<float, 2>(1, 1), *next);
-            else if (s == "J") status = status ? status : sa_detail_jd4(*current, x0, egain, 3.5f, budget_factor, amp_max, *next);
+            else if (s == "E") status = status ? status : sa_detail_pre(*current, gain, Halide::Runtime::Buffer<float, 2>(1, 1), display_peak, *next);
+            else if (s == "J") status = status ? status : sa_detail_jd4(*current, x0, egain, 3.5f, budget_factor, amp_max, display_peak, *next);
             else if (s == "F") {
-                status = status ? status : sa_formation(*current, budget, look, amp_max, *next);
+                status = status ? status : sa_formation(*current, budget, look, amp_max, display_peak, *next);
                 formed = true;
             } else if (s == "V") {
                 if (dump && frames % dumpEvery == 0 && !status) {
@@ -215,10 +219,10 @@ int main(int argc, char **argv) {
                                          cutHere ? 1 : 0, raw[0], raw[1], raw[2], rawC, rawY, white(0), white(1),
                                          white(2), white(3), white(4));
                     }
-                    status = status ? status : sa_ptw_premap(*current, budget, white, look, amp_max, premap);
-                    status = status ? status : sa_formation_v4(premap, budget, look, amp_max, taper, sky, *next);
+                    status = status ? status : sa_ptw_premap(*current, budget, white, look, amp_max, display_peak, premap);
+                    status = status ? status : sa_formation_v4(premap, budget, look, amp_max, display_peak, taper, sky, *next);
                 } else {
-                    status = status ? status : sa_formation_v4_noptw(*current, budget, look, amp_max, taper, sky, *next);
+                    status = status ? status : sa_formation_v4_noptw(*current, budget, look, amp_max, display_peak, taper, sky, *next);
                 }
                 formed = true;
             } else {
@@ -231,7 +235,7 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "order must contain F or V\n");
             return 2;
         }
-        status = status ? status : sa_project(*current, budget, result);
+        status = status ? status : sa_project(*current, budget, display_peak, result);
         status = status ? status : sa_encode_pq(result, out);
         if (status) {
             std::fprintf(stderr, "halide error %d at frame %ld\n", status, frames);

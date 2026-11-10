@@ -44,5 +44,12 @@ inline bool ValidateAmpMax(float amp_max, std::string &err) {
     }
     return true;
 }
+inline bool ValidateDisplayPeak(float peak_nits, std::string &err) {
+    if (!std::isfinite(peak_nits) || peak_nits <= 203.0f || peak_nits > 10000.0f) {
+        err = "--display-peak must be finite, > 203, and <= 10000";
+        return false;
+    }
+    return true;
+}
 
 }  // namespace state_aware

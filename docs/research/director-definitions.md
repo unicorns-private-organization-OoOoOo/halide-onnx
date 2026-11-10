@@ -38,7 +38,7 @@ The director acts on Loupe's diagnostics; it does not just reject candidates. Be
 | over-detail / grain | lower detail multiplier |
 | blocks in dark areas | higher deband floor, lower detail multiplier |
 
-**Action space:** the user has authorized a new runtime average-light budget control. Existing controls and their defaults remain; the director is not restricted to colour alone. `state_aware_stream` retains positional `WIDTH HEIGHT ORDER GAIN DEBAND_FLOOR E_MULT LOOK AMP_MAX V4_FIXES WHITE` and accepts the named suffix `--budget-factor VALUE` after any supplied positional prefix.
+**Action space:** the user has authorized a new runtime average-light budget control. Existing controls and their defaults remain; the director is not restricted to colour alone. `state_aware_stream` retains positional `WIDTH HEIGHT ORDER GAIN DEBAND_FLOOR E_MULT LOOK AMP_MAX V4_FIXES WHITE` and accepts the named suffixes `--budget-factor VALUE` and `--display-peak VALUE` after any supplied positional prefix.
 
 | Control | What it does | Default |
 |---|---|---|
@@ -48,6 +48,7 @@ The director acts on Loupe's diagnostics; it does not just reject candidates. Be
 | `LOOK` | chroma request and path-to-white pull strength; primarily a colour control, not a calibrated brightness axis | 1.25 |
 | `AMP_MAX` | nominal tone endpoint at normalized luminance 1; caps the extra fifth-power amplitude at `AMP_MAX - 203`, subject to budget and output limits | 700 nit |
 | `--budget-factor` | permitted frame-average luminance relative to `203 * mean(original SDR linear luminance)` | 1.1 |
+| `--display-peak` | linear output channel ceiling and tone-curve peak, in nits; also the declared HDR10 mastering peak in GPU video output | 1000 |
 | `V4_FIXES` | `ptw`, `taper`, `sky` on/off | all on |
 | `WHITE` | white estimate per shot (with cut detection) or per frame | shot |
 
@@ -91,11 +92,13 @@ where:
 - The earlier `AMP_MAX` sweep varied the formation endpoint with a fixed 1.1 budget factor. Some shots responded and others plateaued. The two limits can bind separately; the budget is not universally the limiting one.
 - Historical data: `G:/state-aware/retest1/look_measurements.json` and `amp_max_measurements.json`. Those nondefault-amplitude runs used the old JD4 predictor fixed at 700, so they must not be silently reused as results of the newly coherent control path.
 
-**New budget control:** for factor `b`, the budget is `B = (b * 203) * mean(Y_source)`. The default `b=1.1` is unchanged. Formation and path-to-white use that budget; final projection still enforces it and the 1000-nit channel ceiling. JD4 now uses the same budget factor and `AMP_MAX` for both of its amplitude predictions, retaining the original source as the budget reference.
+**New budget control:** for factor `b`, the budget is `B = (b * 203) * mean(Y_source)`. The default `b=1.1` is unchanged. Formation and path-to-white use that budget; final projection still enforces it and the display-peak channel ceiling. JD4 now uses the same budget factor and `AMP_MAX` for both of its amplitude predictions, retaining the original source as the budget reference.
 
-`b=1.6` permits 60% more frame-average luminance than the SDR-linear reference mapped at 203 nit, not a uniform 60% exposure increase. `AMP_MAX` can still limit the highlights before that allowance is used. Conversely, a tight budget can make a higher `AMP_MAX` ineffective. Neither control changes the 203-nit reference or the 1000-nit output ceiling, and neither guarantees a perceptual improvement or whole-chain brightness monotonicity.
+`b=1.6` permits 60% more frame-average luminance than the SDR-linear reference mapped at 203 nit, not a uniform 60% exposure increase. `AMP_MAX` can still limit the highlights before that allowance is used. Conversely, a tight budget can make a higher `AMP_MAX` ineffective. Neither control changes the 203-nit reference or the output ceiling, and neither guarantees a perceptual improvement or whole-chain brightness monotonicity.
 
-Accepted controls: finite `b >= 1`, with finite float32 `b*203`; finite `AMP_MAX >= 203`, with finite float32 `5*(AMP_MAX-203)`. These are numerical-domain checks, not blanket safety guarantees for invalid source data or unrelated controls. `AMP_MAX` may exceed 1000 as a nominal endpoint, but delivered linear pixels remain subject to the existing 1000-nit cap.
+Accepted controls: finite `b >= 1`, with finite float32 `b*203`; finite `AMP_MAX >= 203`, with finite float32 `5*(AMP_MAX-203)`; finite display peak with `203 < peak <= 10000`. These are numerical-domain checks, not blanket safety guarantees for invalid source data or unrelated controls. Delivered linear pixels never exceed the display peak, so `AMP_MAX` above the peak is only a nominal endpoint. For a higher-nit master, raise `--display-peak` and `AMP_MAX` together; with the 700 default, `AMP_MAX` still limits highlights well below a 2000- or 4000-nit peak.
+
+**Display peak:** `--display-peak N` replaces the former fixed 1000-nit ceiling in formation, path-to-white premap, JD4 headroom, detail limiting and projection. The GPU video path writes N as the mastering-display maximum luminance; MaxCLL/MaxFALL remain measured. The default reproduces the previous output byte-for-byte (formation outputs are specialized at 1000 so the compiler keeps its former constant-folded arithmetic). Only 1000 has been viewed on a real display; other peaks are verified numerically. See [display-peak verification](results-display-peak.md).
 
 Test each axis conditionally, then test combinations: changing budget or amplitude also changes JD4's prediction and the colour-protection path. Separate preferred settings cannot simply be added together without interaction checks. See [budget-control verification](results-budget-control.md) for commands and exercised cases.
 

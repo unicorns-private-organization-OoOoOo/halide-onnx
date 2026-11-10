@@ -70,10 +70,11 @@ double Timed(F &&fn, Halide::Runtime::Buffer<> probe) {
 
 int main(int argc, char **argv) {
     if (argc < 7) {
-        std::fprintf(stderr, "usage: v4_probe W H INPUT.f32 OUTDIR LOOK FIXES [ITERATIONS] [--budget-factor VALUE] [--amp-max VALUE]\n"
+        std::fprintf(stderr, "usage: v4_probe W H INPUT.f32 OUTDIR LOOK FIXES [ITERATIONS] [--budget-factor VALUE] [--amp-max VALUE] [--display-peak VALUE]\n"
                              "INPUT/outputs: planar float32 CHW; FIXES: comma list of ptw,taper,sky or none\n"
                              "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.1\n"
-                             "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 700\n");
+                             "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 700\n"
+                             "--display-peak: finite > 203 and <= 10000; default 1000\n");
         return 2;
     }
     auto isFlag = [](const char *s) { return s && s[0] == '-' && s[1] == '-'; };
@@ -88,10 +89,10 @@ int main(int argc, char **argv) {
     const float look = std::stof(argv[5]);
     const std::string fixes = argv[6];
     const int iterations = tailEnd > 7 ? std::stoi(argv[7]) : 1;
-    float budget_factor = 1.1f, amp_max = 700.0f;
+    float budget_factor = 1.1f, amp_max = 700.0f, display_peak = 1000.0f;
     for (int i = tailEnd; i < argc; ++i) {
         const std::string k = argv[i];
-        if (k == "--budget-factor" || k == "--amp-max") {
+        if (k == "--budget-factor" || k == "--amp-max" || k == "--display-peak") {
             if (++i >= argc) {
                 std::fprintf(stderr, "missing value for %s\n", k.c_str());
                 return 2;
@@ -102,7 +103,8 @@ int main(int argc, char **argv) {
                 return 2;
             }
             if (k == "--budget-factor") budget_factor = parsed;
-            else amp_max = parsed;
+            else if (k == "--amp-max") amp_max = parsed;
+            else display_peak = parsed;
         } else {
             std::fprintf(stderr, "unknown option %s\n", k.c_str());
             return 2;
@@ -111,7 +113,8 @@ int main(int argc, char **argv) {
     {
         std::string reject;
         if (!state_aware::ValidateBudgetFactor(budget_factor, reject) ||
-            !state_aware::ValidateAmpMax(amp_max, reject)) {
+            !state_aware::ValidateAmpMax(amp_max, reject) ||
+            !state_aware::ValidateDisplayPeak(display_peak, reject)) {
             std::fprintf(stderr, "%s\n", reject.c_str());
             return 2;
         }
@@ -147,12 +150,12 @@ int main(int argc, char **argv) {
         const double w = Timed([&] { return sa_scene_white_frame(x0, cut, heldIn, white, heldOut); }, white);
         double p = 0, f4 = 0;
         if (ptw) {
-            p = Timed([&] { return sa_ptw_premap(x0, budget, white, look, amp_max, premap); }, premap);
-            f4 = Timed([&] { return sa_formation_v4(premap, budget, look, amp_max, taper, sky, v4); }, v4);
+            p = Timed([&] { return sa_ptw_premap(x0, budget, white, look, amp_max, display_peak, premap); }, premap);
+            f4 = Timed([&] { return sa_formation_v4(premap, budget, look, amp_max, display_peak, taper, sky, v4); }, v4);
         } else {
-            f4 = Timed([&] { return sa_formation_v4_noptw(x0, budget, look, amp_max, taper, sky, v4); }, v4);
+            f4 = Timed([&] { return sa_formation_v4_noptw(x0, budget, look, amp_max, display_peak, taper, sky, v4); }, v4);
         }
-        const double f3 = Timed([&] { return sa_formation(x0, budget, look, amp_max, v3); }, v3);
+        const double f3 = Timed([&] { return sa_formation(x0, budget, look, amp_max, display_peak, v3); }, v3);
         if (iterations == 1 || it > 0) {
             tBudget += b;
             tWhite += w;

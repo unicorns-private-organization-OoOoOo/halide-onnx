@@ -43,7 +43,7 @@ Expr amp(Expr B, Expr m1, Expr m5, Expr amp_max) {
                   d / max(m5, 1e-30f));
 }
 
-Expr jd4Gain(Expr y, Expr mch, Expr v, Expr d, Expr r, Expr A, Expr k, Expr gStar, Expr gMax) {
+Expr jd4Gain(Expr y, Expr mch, Expr v, Expr d, Expr r, Expr A, Expr k, Expr gStar, Expr gMax, Expr peak_nits) {
     Expr y2 = y * y;
     Expr y4 = y2 * y2;
     Expr y5 = y4 * y;
@@ -51,8 +51,8 @@ Expr jd4Gain(Expr y, Expr mch, Expr v, Expr d, Expr r, Expr A, Expr k, Expr gSta
     Expr r1 = pqSlope(203.0f * y + A * y5) * (203.0f + 5.0f * A * y4) / denS;
     Expr rk = pqSlope(k * (203.0f * y + A * y5)) * k * (203.0f + 5.0f * A * y4) / denS;
     Expr g0 = min(clamp(gStar / max(r1, 1e-30f), 1.0f, gMax), clamp(gStar / max(rk, 1e-30f), 1.0f, gMax));
-    Expr peak = select(y > 1e-6f, mch * (203.0f + A * y4), 1000.0f);
-    Expr h = clamp((1000.0f - peak - 50.0f) / 150.0f, 0.0f, 1.0f);
+    Expr peak = select(y > 1e-6f, mch * (203.0f + A * y4), peak_nits);
+    Expr h = clamp((peak_nits - peak - 50.0f) / 150.0f, 0.0f, 1.0f);
     Expr hr = select(y > 1e-6f, h * h * (3.0f - 2.0f * h), 0.0f);
     Expr excess = (g0 - 1.0f) * hr * k * k;
     Expr ceilV = select(mch > 0.0f, pow(max(y, 0.0f) / max(mch, 1e-12f), 1.0f / 2.4f), 0.0f);
@@ -69,6 +69,7 @@ public:
     Input<float> g_max{"g_max", 3.5f};
     Input<float> budget_factor{"budget_factor", 1.1f};
     Input<float> amp_max{"amp_max", 700.0f};
+    Input<float> peak_nits{"peak_nits", 1000.0f};
     Output<Buffer<float, 3>> output{"output"};
 
     void generate() {
@@ -185,7 +186,7 @@ public:
         ramp_(x, y) = u * u * (3.0f - 2.0f * u);
         mch_(x, y) = max(max(input(x, y, 0), input(x, y, 1)), input(x, y, 2));
 
-        gainP_(x, y) = jd4Gain(lum_(x, y), mch_(x, y), sig_(x, y), det_(x, y), ramp_(x, y), A0, 1.0f, g_star, g_max);
+        gainP_(x, y) = jd4Gain(lum_(x, y), mch_(x, y), sig_(x, y), det_(x, y), ramp_(x, y), A0, 1.0f, g_star, g_max, peak_nits);
         vp_(x, y) = sig_(x, y) + ramp_(x, y) * (gainP_(x, y) - 1.0f) * det_(x, y);
         yp_(x, y) = pow(clamp(vp_(x, y), 0.0f, 1.0f), 2.4f);
         ratP_(x, y) = select(lum_(x, y) > 0.0f, max(yp_(x, y), 0.0f) / max(lum_(x, y), 1e-30f), 0.0f);
@@ -214,7 +215,7 @@ public:
         Expr Ah = amp(B, pm1, pm5, amp_max);
         Expr tot = 203.0f * pm1 + Ah * pm5;
         Expr kh = select(tot > 0.0f, min(1.0f, B / tot), 1.0f);
-        gainF_(x, y) = jd4Gain(lum_(x, y), mch_(x, y), sig_(x, y), det_(x, y), ramp_(x, y), Ah, kh, g_star, g_max);
+        gainF_(x, y) = jd4Gain(lum_(x, y), mch_(x, y), sig_(x, y), det_(x, y), ramp_(x, y), Ah, kh, g_star, g_max, peak_nits);
         vf_(x, y) = sig_(x, y) + ramp_(x, y) * (gainF_(x, y) - 1.0f) * det_(x, y);
         yf_(x, y) = pow(clamp(vf_(x, y), 0.0f, 1.0f), 2.4f);
         ratF_(x, y) = select(lum_(x, y) > 0.0f, max(yf_(x, y), 0.0f) / max(lum_(x, y), 1e-30f), 0.0f);

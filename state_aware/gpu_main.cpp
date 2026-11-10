@@ -119,6 +119,7 @@ struct Options {
     float look = 1.25f;
     float amp_max = 700.0f;
     float budget_factor = 1.1f;
+    float display_peak = 1000.0f;
     std::string v4_fixes = "ptw,taper,sky";
     std::string white = "shot";
     std::string dump_pq;
@@ -145,6 +146,7 @@ Options parse(int argc, char** argv)
         else if (key == "--look") o.look = std::stof(value);
         else if (key == "--amp-max") { if (!state_aware::ParseBudgetScalar(value, o.amp_max)) throw std::runtime_error("--amp-max must be a finite number"); }
         else if (key == "--budget-factor") { if (!state_aware::ParseBudgetScalar(value, o.budget_factor)) throw std::runtime_error("--budget-factor must be a finite number"); }
+        else if (key == "--display-peak") { if (!state_aware::ParseBudgetScalar(value, o.display_peak)) throw std::runtime_error("--display-peak must be a finite number"); }
         else if (key == "--v4-fixes") o.v4_fixes = value;
         else if (key == "--white") o.white = value;
         else if (key == "--dump-pq") o.dump_pq = value;
@@ -160,9 +162,9 @@ Options parse(int argc, char** argv)
     if (o.input.empty() || o.output.empty())
         throw std::runtime_error("usage: state_aware_gpu --input PATH --output PATH.mkv [--order D>J>V|D>J>F|F|E>F] [--start s] "
                                  "[--seconds s] [--width 1920] [--crop W:H:X:Y] [--gain 1.6] [--deband-floor 4] [--emult 1] "
-                                 "[--look 1.25] [--amp-max 700] [--budget-factor 1.1] [--v4-fixes ptw,taper,sky|none] [--white shot|frame] "
+                                 "[--look 1.25] [--amp-max 700] [--budget-factor 1.1] [--display-peak 1000] [--v4-fixes ptw,taper,sky|none] [--white shot|frame] "
                                  "[--dump-pq PATH] [--dump-p010 PATH] "
-                                 "--budget-factor: finite >= 1 with float32 factor*203 finite; --amp-max: finite >= 203 with float32 5*(amp_max-203) finite");
+                                 "--budget-factor: finite >= 1 with float32 factor*203 finite; --amp-max: finite >= 203 with float32 5*(amp_max-203) finite; --display-peak: finite > 203 and <= 10000");
     if (o.white != "shot" && o.white != "frame")
         throw std::runtime_error("--white must be shot or frame");
     if (o.width <= 0 || o.width % 2)
@@ -175,7 +177,7 @@ Options parse(int argc, char** argv)
     {
         std::string reject;
         if (!state_aware::ValidateBudgetFactor(o.budget_factor, reject) ||
-            !state_aware::ValidateAmpMax(o.amp_max, reject))
+            !state_aware::ValidateAmpMax(o.amp_max, reject) || !state_aware::ValidateDisplayPeak(o.display_peak, reject))
             throw std::runtime_error(reject);
     }
     return o;
@@ -499,10 +501,9 @@ std::vector<uint8_t> sei_nal(int payload_type, const std::vector<uint8_t>& paylo
 
 constexpr double kPrimaries[3][2] = {{0.708, 0.292}, {0.170, 0.797}, {0.131, 0.046}};
 constexpr double kWhite[2] = {0.3127, 0.3290};
-constexpr double kMaxNits = 1000.0;
 constexpr double kMinNits = 0.0001;
 
-std::vector<uint8_t> hdr10_sei(unsigned max_cll, unsigned max_fall)
+std::vector<uint8_t> hdr10_sei(unsigned max_cll, unsigned max_fall, float display_peak)
 {
     std::vector<uint8_t> mastering;
     const auto put = [&](uint64_t value, int bytes) {
@@ -516,7 +517,7 @@ std::vector<uint8_t> hdr10_sei(unsigned max_cll, unsigned max_fall)
     }
     put(q(kWhite[0]), 2);
     put(q(kWhite[1]), 2);
-    put(uint64_t(std::llround(kMaxNits * 10000)), 4);
+    put(uint64_t(std::llround(double(display_peak) * 10000)), 4);
     put(uint64_t(std::llround(kMinNits * 10000)), 4);
     const std::vector<uint8_t> light = {uint8_t(max_cll >> 8), uint8_t(max_cll), uint8_t(max_fall >> 8), uint8_t(max_fall)};
     std::vector<uint8_t> out = sei_nal(137, mastering);
@@ -866,9 +867,9 @@ int run(const Options& o, Clock::time_point started)
         for (const auto& s : stages) {
             Image* next = current == &ping ? &pong : &ping;
             if (s == "D") check_halide("deband failed", sa_deband(*current, 1.0f, o.deband_floor, *next));
-            else if (s == "E") check_halide("detail failed", sa_detail_pre(*current, o.gain, detail_map, *next));
-            else if (s == "J") check_halide("detail_jd4 failed", sa_detail_jd4(*current, x0, egain, 3.5f, o.budget_factor, o.amp_max, *next));
-            else if (s == "F") check_halide("formation failed", sa_formation(*current, budget, o.look, o.amp_max, *next));
+            else if (s == "E") check_halide("detail failed", sa_detail_pre(*current, o.gain, detail_map, o.display_peak, *next));
+            else if (s == "J") check_halide("detail_jd4 failed", sa_detail_jd4(*current, x0, egain, 3.5f, o.budget_factor, o.amp_max, o.display_peak, *next));
+            else if (s == "F") check_halide("formation failed", sa_formation(*current, budget, o.look, o.amp_max, o.display_peak, *next));
             else if (ptw) {
                 Stats &held_in = (v4_frames & 1) ? held_next : held_state;
                 Stats &held_out = (v4_frames & 1) ? held_state : held_next;
@@ -876,16 +877,16 @@ int run(const Options& o, Clock::time_point started)
                     check_halide("scene_white failed", sa_scene_white(*current, cut, held_in, white, held_out));
                 else
                     check_halide("scene_white failed", sa_scene_white_frame(*current, cut, held_in, white, held_out));
-                check_halide("premap failed", sa_ptw_premap(*current, budget, white, o.look, o.amp_max, premap));
+                check_halide("premap failed", sa_ptw_premap(*current, budget, white, o.look, o.amp_max, o.display_peak, premap));
                 check_halide("formation_v4 failed",
-                             sa_formation_v4(premap, budget, o.look, o.amp_max, taper, sky, *next));
+                             sa_formation_v4(premap, budget, o.look, o.amp_max, o.display_peak, taper, sky, *next));
             } else
                 check_halide("formation_v4 failed",
-                             sa_formation_v4_noptw(*current, budget, o.look, o.amp_max, taper, sky, *next));
+                             sa_formation_v4_noptw(*current, budget, o.look, o.amp_max, o.display_peak, taper, sky, *next));
             current = next;
         }
         ++v4_frames;
-        check_halide("project failed", sa_project(*current, budget, result));
+        check_halide("project failed", sa_project(*current, budget, o.display_peak, result));
 
         EncodeSlot slot;
         slot.frame.reset(av_frame_alloc());
@@ -1062,7 +1063,7 @@ int run(const Options& o, Clock::time_point started)
 
     const unsigned max_cll = unsigned(std::min(65535.0, std::ceil(double((*previous_stats)(0)))));
     const unsigned max_fall = unsigned(std::min(65535.0, std::ceil(double((*previous_stats)(1)))));
-    const std::vector<uint8_t> sei = hdr10_sei(max_cll, max_fall);
+    const std::vector<uint8_t> sei = hdr10_sei(max_cll, max_fall, o.display_peak);
 
     AVFormatContext* raw_output = nullptr;
     check("cannot create Matroska muxer",
@@ -1090,7 +1091,7 @@ int run(const Options& o, Clock::time_point started)
     }
     mastering->white_point[0] = av_make_q(int(std::llround(kWhite[0] * 50000)), 50000);
     mastering->white_point[1] = av_make_q(int(std::llround(kWhite[1] * 50000)), 50000);
-    mastering->max_luminance = av_make_q(int(std::llround(kMaxNits * 10000)), 10000);
+    mastering->max_luminance = av_make_q(int(std::llround(double(o.display_peak) * 10000)), 10000);
     mastering->min_luminance = av_make_q(int(std::llround(kMinNits * 10000)), 10000);
     mastering->has_primaries = 1;
     mastering->has_luminance = 1;

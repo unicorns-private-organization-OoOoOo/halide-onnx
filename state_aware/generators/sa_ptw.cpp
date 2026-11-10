@@ -33,7 +33,6 @@ constexpr double kPqC1 = 0.8359375;
 constexpr double kPqC2 = 18.8515625;
 constexpr double kPqC3 = 18.6875;
 constexpr double kWhiteNits = 203.0;
-constexpr double kPeakNits = 1000.0;
 constexpr double kTheta0Degrees = 89.038;
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kLaneCount = 128;
@@ -675,6 +674,7 @@ public:
     Input<Buffer<float, 1>> white{"white"};
     Input<float> look{"look", 1.25f};
     Input<float> amp_max{"amp_max", 700.0f};
+    Input<float> peak_nits{"peak_nits", 1000.0f};
     Output<Buffer<float, 3>> output{"output"};
 
     void generate() {
@@ -738,7 +738,7 @@ public:
         Exprs3 zp;
         for (int c = 0; c < 3; ++c) zp[c] = select(yp > 0.0f, rgbP[c] / safeYp - 1.0f, 0.0f);
         const Expr y2 = y * y;
-        const Expr target = min(static_cast<float>(kPeakNits), y * (static_cast<float>(kWhiteNits) + amplitude * y2 * y2));
+        const Expr target = min(peak_nits, y * (static_cast<float>(kWhiteNits) + amplitude * y2 * y2));
 
         const Expr yRel = yp / max(whiteY, 1e-3f);
         const Expr lightGate = smooth(0.25f, 0.5f, yRel);

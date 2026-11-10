@@ -7,6 +7,7 @@ class SaProject : public Generator<SaProject> {
 public:
     Input<Buffer<float, 3>> input{"input"};
     Input<Buffer<float, 1>> budget{"budget"};
+    Input<float> peak_nits{"peak_nits", 1000.0f};
     Output<Buffer<float, 3>> output{"output"};
 
     void generate() {
@@ -29,7 +30,7 @@ public:
         const Expr b = input(pixelX, pixelY, 2);
         const Expr y = 0.2627002120112671f * r + 0.6779980715188708f * g + 0.0593017164698620f * b;
         const Expr largest = max(r, max(g, b));
-        const Expr ceiling = select(largest > 0.0f, 1000.0f * y / largest, 0.0f);
+        const Expr ceiling = select(largest > 0.0f, peak_nits * y / largest, 0.0f);
         const Expr target = min(y, ceiling);
         planePartials_(i_) = sum(target, "project_plane_target");
         groupPartials_ = stripedReduction(planePartials_, planeCount_, "project_group_targets");
@@ -46,7 +47,7 @@ public:
         const Expr bb = input(x_, y_, 2);
         const Expr yy = 0.2627002120112671f * rr + 0.6779980715188708f * gg + 0.0593017164698620f * bb;
         const Expr ll = max(rr, max(gg, bb));
-        const Expr cc = select(ll > 0.0f, 1000.0f * yy / ll, 0.0f);
+        const Expr cc = select(ll > 0.0f, peak_nits * yy / ll, 0.0f);
         const Expr tt = min(yy, cc);
         const Expr scale = select(yy > 0.0f, tt * factor / yy, 0.0f);
         output(x_, y_, c_) = input(x_, y_, c_) * scale;
