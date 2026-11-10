@@ -4,6 +4,8 @@
 
 **Prepared; awaiting user review.** Luma was measured on 886 eligible segments (one midpoint frame each, source only). The cohort bound 12 windows, one dark-half and one bright-half per film, with zero technical exclusions. All 36 cells passed Main10/PQ/BT.2020/limited-range, mastering/light SEI, frame-count and timing checks; full-frame deduplication found no aliases, giving **36 unique candidates**. The session is published at `G:/state-aware/brightness3/` (`Start review.cmd`, README). The launcher reports 0/36; all media hashes verify; the decision script refuses to run before all 36 verdicts are terminal. Tooling: `tools/state_aware/brightness3_{prepare,review,analyze}.py` and `brightness3_review.lua`, with code hashes bound in the session's `verification.json`. No defaults were changed.
 
+**Result: INCONCLUSIVE** (frozen rule, run once). Per-shot verdicts, current / intermediate / candidate: 1/4/8 usable, 9/6/2 reject, 2/2/2 skipped. 1.6/1500 failed the ≤1-reject condition (2) and the worst-case condition (4 > 3). Both candidate rejects were bright-stratum shots (w01 Walter Mitty: current and intermediate usable; w11 Lord of War: intermediate usable). In the dark stratum the candidate was usable in all 5 judged shots and the current default in none. The reviewer skipped every candidate of w09 and w10, reporting nothing specular or bright to judge. Before unsealing, they asked that those be treated as brighter-usable; that post-hoc sensitivity gives the candidate 10 usable / 2 reject and still fails. Raw ratings are unchanged.
+
 ## Question
 
 Should the runtime defaults change from **budget factor 1.1 / AMP_MAX 700** to **1.6 / 1500**?
