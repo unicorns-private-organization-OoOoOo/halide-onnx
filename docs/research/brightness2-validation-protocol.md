@@ -218,3 +218,23 @@ The viewer now accepts self-paced usable/reject verdicts without minimum viewing
 
 Media, manifest, candidate identities, models, features, predictions, cohort, render provenance, protocol, colour amendment, analysis code and prior ratings were unchanged. The new review-code hashes and `key/review-amendment-01.json` are bound by the updated freeze receipt. An actual mpv fixture saved immediate usable/reject verdicts and completed a shot. The real launcher reports 12/33 judgments. Prospective analysis must disclose that later judgments used the self-paced viewing procedure.
 
+## Completed prospective result
+
+All 33 unique candidates received terminal verdicts: 14 usable, 15 reject, 3 uncertain, 1 skipped. The locked analysis ran once after the completion barrier, under the ratings lock with a frozen byte copy of the log (`key/results.json`, `key/ratings-frozen.jsonl`).
+
+**Status: INCONCLUSIVE.** The observed screen passed: primary-minus-constant macro log-loss −0.0614 and Brier −0.0420, with four of five definite-label titles improved (Lord of War, Ratatouille, Sicario, Walter Mitty) and two worse (Arrival +0.408, The Revenant +0.090). The fixed-panel guard failed: allowing the four unknown verdicts either outcome gives log-loss bounds [−0.0557, +0.0430] and Brier [−0.0396, +0.0078]. Sicario's three uncertain candidates drive most of that range. Under the frozen rule this is not GO and not MISS.
+
+| Procedure | Definite macro log-loss | Brier | Accuracy | Top-choice usable / reject / uncertain |
+| --- | ---: | ---: | ---: | --- |
+| Bounded dense mean (primary) | 0.632 | 0.208 | 79.2% | 10 / 0 / 2 |
+| Bounded sparse mean | 0.630 | 0.218 | 70.8% | 10 / 0 / 2 |
+| Bounded dense extrema | 0.590 | 0.202 | 73.6% | 10 / 0 / 2 |
+| Unbounded dense mean | 0.660 | 0.234 | 68.1% | 10 / 0 / 2 |
+| Old-data constant | 0.693 | 0.250 | 50.0% | ties |
+
+Comparators are diagnostic only; none replaces the primary after results.
+
+**Control-cell pattern (descriptive; aliased cells share one judgment):** budget 1.1 / AMP 700 — 11 reject, 1 uncertain; 1.1 / 1500 — 3 usable, 6 reject, 2 uncertain, 1 skipped; 1.6 / 700 — 3 usable, 8 reject, 1 uncertain; 1.6 / 1500 — 10 usable, 0 reject, 2 uncertain. Every learned procedure top-selected only usable or uncertain candidates. A fixed brightest-cell rule would have matched that here, so this panel does not show the learned critic adds value over the brighter setting; brightness1's b06 (only 1.1/1500 accepted) shows the brightest cell is not universally safe. Two optional issues were recorded: one highlights too dim, one skin oversaturated; empty issue lists remain unreported, not clean.
+
+Limits: one reviewer, six title clusters, a convenience pool, four colour-tag-interpreted sources, and a mid-review switch to self-paced viewing after 12 judgments. No deployment, threshold or model selection follows.
+
