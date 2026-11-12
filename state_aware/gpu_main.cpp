@@ -575,7 +575,7 @@ double seconds_between(Clock::time_point a, Clock::time_point b)
 }
 
 void rasterize_face_mask(Halide::Runtime::Buffer<float, 2>& mask, const std::vector<halide_onnx::Detection>& dets,
-                         int W, int H, const state_aware::GpuCrop& crop)
+                         int W, int H, const state_aware::GpuCrop& crop, const halide_onnx::BgrView& bgr)
 {
     const int mw = mask.width(), mh = mask.height();
     std::vector<float> buf(size_t(mw) * mh, 0.0f);
@@ -598,6 +598,54 @@ void rasterize_face_mask(Halide::Runtime::Buffer<float, 2>& mask, const std::vec
             }
         }
     }
+    // skin gate at mask resolution from the BGR frame (BT.709 gamma)
+    std::vector<uint8_t> gate(size_t(mw) * mh, 0);
+    for (int y = 0; y < mh; ++y) {
+        const int syi = std::clamp(crop.y + int((y + 0.5) * crop.height / mh), 0, bgr.height - 1);
+        for (int x = 0; x < mw; ++x) {
+            const int sxi = std::clamp(crop.x + int((x + 0.5) * crop.width / mw), 0, bgr.width - 1);
+            const uint8_t* p = bgr.data + size_t(syi) * bgr.row_stride + size_t(sxi) * 3;
+            const double B = p[0], G = p[1], R = p[2];
+            const double Y = 16 + 219 * (0.2126 * R + 0.7152 * G + 0.0722 * B) / 255.0;
+            const double Cb = 128 + 224 * (B / 255.0 - (Y - 16) / 219) / 1.8556;
+            const double Cr = 128 + 224 * (R / 255.0 - (Y - 16) / 219) / 1.5748;
+            gate[size_t(y) * mw + x] = (Cb >= 80 && Cb <= 130 && Cr >= 130 && Cr <= 175 && Y >= 50 && Y <= 230) ? 1 : 0;
+        }
+    }
+    // region-grow: dilate the face seed constrained to skin, 12 iterations
+    std::vector<uint8_t> grown(size_t(mw) * mh, 0), tmp(size_t(mw) * mh, 0);
+    for (size_t i = 0; i < buf.size(); ++i) grown[i] = buf[i] > 0.3f ? 1 : 0;
+    for (int it = 0; it < 12; ++it) {
+        for (int y = 0; y < mh; ++y)
+            for (int x = 0; x < mw; ++x) {
+                uint8_t mx = 0;
+                for (int dy = -1; dy <= 1 && !mx; ++dy)
+                    for (int dx = -1; dx <= 1 && !mx; ++dx) {
+                        const int ny = y + dy, nx = x + dx;
+                        if (ny >= 0 && ny < mh && nx >= 0 && nx < mw) mx = grown[size_t(ny) * mw + nx];
+                    }
+                tmp[size_t(y) * mw + x] = (mx && gate[size_t(y) * mw + x]) ? 1 : 0;
+            }
+        grown.swap(tmp);
+    }
+    // soft falloff via distance-from-boundary (2 px), combined with the face box
+    for (int y = 0; y < mh; ++y)
+        for (int x = 0; x < mw; ++x) {
+            const size_t i = size_t(y) * mw + x;
+            if (!grown[i]) continue;
+            int d = 2;
+            for (int r = 1; r <= 2 && d == 2; ++r) {
+                bool edge = false;
+                for (int dy = -r; dy <= r && !edge; ++dy)
+                    for (int dx = -r; dx <= r && !edge; ++dx) {
+                        const int ny = y + dy, nx = x + dx;
+                        if (ny < 0 || ny >= mh || nx < 0 || nx >= mw || !grown[size_t(ny) * mw + nx]) edge = true;
+                    }
+                if (edge) d = r - 1;
+            }
+            const float soft = std::clamp(float(d) / 2.0f, 0.0f, 1.0f);
+            buf[i] = std::max(buf[i], soft * gate[i]);
+        }
     for (int y = 0; y < mh; ++y)
         for (int x = 0; x < mw; ++x)
             mask(x, y) = buf[size_t(y) * mw + x];
@@ -922,7 +970,7 @@ int run(const Options& o, Clock::time_point started)
             check("face download failed", av_hwframe_transfer_data(detect_frame.get(), frame, 0));
             const halide_onnx::BgrImage bgr = bgr_converter.convert(*detect_frame);
             detections = detector->detect(bgr.view());
-            rasterize_face_mask(face_mask, detections, W, H, crop);
+            rasterize_face_mask(face_mask, detections, W, H, crop, bgr.view());
             face_mask.set_host_dirty();
             check_halide("face mask upload failed", face_mask.copy_to_device(cuda));
         }
