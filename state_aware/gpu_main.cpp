@@ -690,6 +690,8 @@ int run(const Options& o, Clock::time_point started)
     Stats budget(1);
     check_halide("cannot allocate budget", budget.device_malloc(cuda));
     Image premap(nullptr, W, H, 5);
+    Halide::Runtime::Buffer<float, 2> face_mask(1, 1);
+    face_mask(0, 0) = 1.0f;
     const int gridW = (W + 15) / 16, gridH = (H + 15) / 16;
     Halide::Runtime::Buffer<float, 2> prev_grid_a(gridW, gridH), prev_grid_b(gridW, gridH);
     Stats white(16), cut(66), previous_hist(64), hist_next(64), held_state(7), held_next(7);
@@ -879,10 +881,10 @@ int run(const Options& o, Clock::time_point started)
                     check_halide("scene_white failed", sa_scene_white_frame(*current, cut, held_in, white, held_out));
                 check_halide("premap failed", sa_ptw_premap(*current, budget, white, o.look, o.amp_max, o.display_peak, premap));
                 check_halide("formation_v4 failed",
-                             sa_formation_v4(premap, budget, o.look, o.amp_max, o.display_peak, taper, sky, *next));
+                             sa_formation_v4(premap, budget, o.look, o.amp_max, o.display_peak, taper, sky, 0.0f, face_mask, *next));
             } else
                 check_halide("formation_v4 failed",
-                             sa_formation_v4_noptw(*current, budget, o.look, o.amp_max, o.display_peak, taper, sky, *next));
+                             sa_formation_v4_noptw(*current, budget, o.look, o.amp_max, o.display_peak, taper, sky, 0.0f, face_mask, *next));
             current = next;
         }
         ++v4_frames;

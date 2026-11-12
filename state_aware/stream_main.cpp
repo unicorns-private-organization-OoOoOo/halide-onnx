@@ -45,6 +45,8 @@ int main(int argc, char **argv) {
                              "DUMP DUMP_EVERY: optional float32 file; every DUMP_EVERY-th frame appends planar x0 then the V input\n"
                              "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.6; may follow any existing positional prefix\n"
                              "--display-peak: finite > 203 and <= 10000; default 1000\n"
+                             "--skin-look: skin chroma attenuation in [0,1]; default 0 (off); scales the formation skin gate\n"
+                             "--face-mask: raw file (int32 w, int32 h, then w*h float32) restricting skin-look to face regions; default all-ones\n"
                              "AMP_MAX: finite >= 203 with float32 5*(amp_max-203) finite\n");
         return 2;
     }
@@ -76,11 +78,13 @@ int main(int argc, char **argv) {
     }
     float budget_factor = 1.6f;
     float display_peak = 1000.0f;
+    float skin_look = 0.0f;
+    std::string faceMaskPath;
     const char *fixesArg = posAt(6), *policyArg = posAt(7);
     const char *whiteLogArg = posAt(8), *dumpArg = posAt(9), *dumpEveryArg = posAt(10);
     for (int i = posEnd; i < argc; ++i) {
         const std::string k = argv[i];
-        if (k == "--budget-factor" || k == "--display-peak") {
+        if (k == "--budget-factor" || k == "--display-peak" || k == "--skin-look") {
             if (++i >= argc) {
                 std::fprintf(stderr, "missing value for %s\n", k.c_str());
                 return 2;
@@ -91,7 +95,14 @@ int main(int argc, char **argv) {
                 return 2;
             }
             if (k == "--budget-factor") budget_factor = parsed;
-            else display_peak = parsed;
+            else if (k == "--display-peak") display_peak = parsed;
+            else skin_look = parsed;
+        } else if (k == "--face-mask") {
+            if (++i >= argc) {
+                std::fprintf(stderr, "missing value for %s\n", k.c_str());
+                return 2;
+            }
+            faceMaskPath = argv[i];
         } else {
             std::fprintf(stderr, "unknown option %s\n", k.c_str());
             return 2;
@@ -141,6 +152,29 @@ int main(int argc, char **argv) {
     const int gridW = (W + 15) / 16, gridH = (H + 15) / 16;
     Halide::Runtime::Buffer<float, 2> prevGridA(gridW, gridH), prevGridB(gridW, gridH);
     Halide::Runtime::Buffer<float, 1> budget(1);
+    Halide::Runtime::Buffer<float, 2> faceMask(1, 1);
+    faceMask(0, 0) = 1.0f;
+    if (!faceMaskPath.empty()) {
+        FILE *fmf = std::fopen(faceMaskPath.c_str(), "rb");
+        if (!fmf) {
+            std::fprintf(stderr, "cannot open face mask %s\n", faceMaskPath.c_str());
+            return 2;
+        }
+        int32_t dims[2];
+        if (std::fread(dims, sizeof(int32_t), 2, fmf) != 2 || dims[0] <= 0 || dims[1] <= 0) {
+            std::fprintf(stderr, "bad face mask header\n");
+            return 2;
+        }
+        faceMask = Halide::Runtime::Buffer<float, 2>(dims[0], dims[1]);
+        const size_t n = size_t(dims[0]) * dims[1];
+        if (std::fread(faceMask.data(), sizeof(float), n, fmf) != n) {
+            std::fprintf(stderr, "bad face mask data\n");
+            return 2;
+        }
+        std::fclose(fmf);
+    }
+    faceMask.set_host_dirty();
+    faceMask.device_malloc(cuda);
     Vec white(16), cut(66), previousHist(64), histNext(64), heldState(7), heldNext(7);
     for (auto *b : {&x0, &ping, &pong, &result}) b->device_malloc(cuda);
     budget.device_malloc(cuda);
@@ -220,9 +254,9 @@ int main(int argc, char **argv) {
                                          white(2), white(3), white(4));
                     }
                     status = status ? status : sa_ptw_premap(*current, budget, white, look, amp_max, display_peak, premap);
-                    status = status ? status : sa_formation_v4(premap, budget, look, amp_max, display_peak, taper, sky, *next);
+                    status = status ? status : sa_formation_v4(premap, budget, look, amp_max, display_peak, taper, sky, skin_look, faceMask, *next);
                 } else {
-                    status = status ? status : sa_formation_v4_noptw(*current, budget, look, amp_max, display_peak, taper, sky, *next);
+                    status = status ? status : sa_formation_v4_noptw(*current, budget, look, amp_max, display_peak, taper, sky, skin_look, faceMask, *next);
                 }
                 formed = true;
             } else {

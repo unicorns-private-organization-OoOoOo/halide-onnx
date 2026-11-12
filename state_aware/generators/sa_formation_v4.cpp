@@ -16,6 +16,8 @@ public:
     Input<float> peak_nits{"peak_nits", 1000.0f};
     Input<bool> taper{"taper", true};
     Input<bool> sky{"sky", true};
+    Input<float> skin_look{"skin_look", 0.0f};
+    Input<Buffer<float, 2>> face_mask{"face_mask"};
     Output<Buffer<float, 3>> output{"output"};
 
     void generate() {
@@ -184,8 +186,16 @@ public:
             ptw ? Expr(input(x_, y_, 4))
                 : smoothFrom(0.01f, 1.0f / 0.04f, chroma0) * (1.0f - smoothFrom(0.12f, 1.0f / 0.18f, chroma0)) *
                       smoothFrom(0.35f, 1.0f / 0.25f, y0) * (1.0f - wide);
+        const Expr fmw = face_mask.dim(0).extent(), fmh = face_mask.dim(1).extent();
+        const Expr fmu = (x_ + 0.5f) * fmw / width - 0.5f, fmv = (y_ + 0.5f) * fmh / height - 0.5f;
+        const Expr fx0 = clamp(Halide::cast<int>(floor(fmu)), 0, fmw - 1), fy0 = clamp(Halide::cast<int>(floor(fmv)), 0, fmh - 1);
+        const Expr fx1 = min(fx0 + 1, fmw - 1), fy1 = min(fy0 + 1, fmh - 1);
+        const Expr ftx = fmu - fx0, fty = fmv - fy0;
+        const Expr fm = (1 - ftx) * (1 - fty) * face_mask(fx0, fy0) + ftx * (1 - fty) * face_mask(fx1, fy0) +
+                        (1 - ftx) * fty * face_mask(fx0, fy1) + ftx * fty * face_mask(fx1, fy1);
+        const Expr skinAtten = 1.0f - clamp(skin_look, 0.0f, 1.0f) * clamp(fm, 0.0f, 1.0f) * skin;
         const Expr rpxW =
-            select(Expr(sky) && protect > 0.0f, 1.0f + (rpxTaper - 1.0f) * (1.0f - 0.6f * protect), rpxTaper);
+            1.0f + (select(Expr(sky) && protect > 0.0f, 1.0f + (rpxTaper - 1.0f) * (1.0f - 0.6f * protect), rpxTaper) - 1.0f) * skinAtten;
         const Expr hTheta = clamp((rpxW - 1.0f) * 4.0f, 0.0f, 1.2f);
         const Expr hKappa = min(hTheta, 1.0f);
         const Expr fua = clamp((p1u - p1min) * invP1Step, 0.0f, 15.0f);

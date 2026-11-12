@@ -124,6 +124,8 @@ int main(int argc, char **argv) {
     const bool sky = fixes.find("sky") != std::string::npos;
     halide_device_interface_t *cuda = const_cast<halide_device_interface_t *>(halide_cuda_device_interface());
     Image x0(W, H, 3), premap(W, H, 5), v3(W, H, 3), v4(W, H, 3);
+    Halide::Runtime::Buffer<float, 2> faceMask(1, 1);
+    faceMask(0, 0) = 1.0f;
     Vec budget(1), white(16), cut(66), heldState(7), heldNext(7);
     if (!Load(argv[3], x0)) {
         std::fprintf(stderr, "cannot read input\n");
@@ -151,9 +153,9 @@ int main(int argc, char **argv) {
         double p = 0, f4 = 0;
         if (ptw) {
             p = Timed([&] { return sa_ptw_premap(x0, budget, white, look, amp_max, display_peak, premap); }, premap);
-            f4 = Timed([&] { return sa_formation_v4(premap, budget, look, amp_max, display_peak, taper, sky, v4); }, v4);
+            f4 = Timed([&] { return sa_formation_v4(premap, budget, look, amp_max, display_peak, taper, sky, 0.0f, faceMask, v4); }, v4);
         } else {
-            f4 = Timed([&] { return sa_formation_v4_noptw(x0, budget, look, amp_max, display_peak, taper, sky, v4); }, v4);
+            f4 = Timed([&] { return sa_formation_v4_noptw(x0, budget, look, amp_max, display_peak, taper, sky, 0.0f, faceMask, v4); }, v4);
         }
         const double f3 = Timed([&] { return sa_formation(x0, budget, look, amp_max, display_peak, v3); }, v3);
         if (iterations == 1 || it > 0) {

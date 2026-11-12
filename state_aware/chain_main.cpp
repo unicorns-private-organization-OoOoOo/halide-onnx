@@ -300,6 +300,8 @@ int main(int argc, char **argv) {
     const bool taper = a.v4_fixes.find("taper") != std::string::npos;
     const bool sky = a.v4_fixes.find("sky") != std::string::npos;
     Halide::Runtime::Buffer<float, 3> premap(W, H, 5);
+    Halide::Runtime::Buffer<float, 2> faceMask(1, 1);
+    faceMask(0, 0) = 1.0f;
     Halide::Runtime::Buffer<float, 1> white(16), cut(66), heldState(7), heldNext(7);
     premap.device_malloc(const_cast<halide_device_interface_t *>(cuda));
     white.device_malloc(const_cast<halide_device_interface_t *>(cuda));
@@ -366,10 +368,10 @@ int main(int argc, char **argv) {
                     w = Timed([&] { return sa_scene_white_frame(*current, cut, heldIn, white, heldOut); }, white);
                     std::swap(heldState, heldNext);
                     pm = Timed([&] { return sa_ptw_premap(*current, budget, white, a.look, a.amp_max, a.display_peak, premap); }, premap);
-                    f += Timed([&] { return sa_formation_v4(premap, budget, a.look, a.amp_max, a.display_peak, taper, sky, *next); },
+                    f += Timed([&] { return sa_formation_v4(premap, budget, a.look, a.amp_max, a.display_peak, taper, sky, 0.0f, faceMask, *next); },
                                *next);
                 } else {
-                    f += Timed([&] { return sa_formation_v4_noptw(*current, budget, a.look, a.amp_max, a.display_peak, taper, sky, *next); },
+                    f += Timed([&] { return sa_formation_v4_noptw(*current, budget, a.look, a.amp_max, a.display_peak, taper, sky, 0.0f, faceMask, *next); },
                                *next);
                 }
                 formed = true;

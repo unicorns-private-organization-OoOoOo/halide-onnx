@@ -208,6 +208,8 @@ int main(int argc, char **argv) {
     Summary budget(nullptr, 1), observed(8), chroma(6), white(16), cut(66), heldState(7), heldNext(7);
     Summary previousHist(64), histNext(64);
     Image premap(nullptr, W, H, 5);
+    Halide::Runtime::Buffer<float, 2> faceMask(1, 1);
+    faceMask(0, 0) = 1.0f;
     const int gridW = (W + 15) / 16, gridH = (H + 15) / 16;
     Halide::Runtime::Buffer<float, 2> prevGridA(gridW, gridH), prevGridB(gridW, gridH);
     int status = planes.device_malloc(cuda);
@@ -285,7 +287,7 @@ int main(int argc, char **argv) {
         for (float look : looks) {
             if (v4) {
                 status = status ? status : sa_ptw_premap(detailed, budget, white, look, amp_max, display_peak, premap);
-                status = status ? status : sa_formation_v4(premap, budget, look, amp_max, display_peak, true, true, shaped);
+                status = status ? status : sa_formation_v4(premap, budget, look, amp_max, display_peak, true, true, 0.0f, faceMask, shaped);
             } else {
                 status = status ? status : sa_formation(detailed, budget, look, amp_max, display_peak, shaped);
             }
