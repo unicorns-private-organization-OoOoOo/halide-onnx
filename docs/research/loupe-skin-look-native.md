@@ -69,28 +69,26 @@ Verified on v10 (4:4:4 `--dump-pq`, before -> after `--skin-look 0.86 --face-det
 | Face core (mask > 0.3) | 9.99 -> 2.82 deg (-72%) | 2.0 -> 0.94 deg | 1.217 -> 1.16x |
 | Skin-colored outside face box (incl. hand) | 1.71 -> 1.71 deg (unchanged) | 0.82 -> 0.82 deg | unchanged |
 
-**Hand/neck region-grow (commit 9f66a04, `--no-grow` ablation toggle):** the rasterizer grows the
-face-box seed into connected skin-colored pixels (YCbCr gate, 12 dilations, 2 px falloff), sampling
-the BGR frame **through the crop** (`crop.y + (y+0.5)*crop.height/mh`). It reaches the hand/neck
-spatially. **But same-build ablation (native `--no-grow` vs grow, same detection/frames, 4:4:4) shows
-the hand is essentially NOT attenuated:**
+**Hand/neck region-grow: investigated, reverted (feature is face-only by decision).** A region-grow
+rasterizer (grow the face seed into connected skin-colored pixels) was built and ablated on one build
+(`--no-grow` vs grow, same detection/frames, 4:4:4). It reaches the hand spatially but does **not**
+attenuate it:
 
 | Region | chroma ratio face-only | chroma ratio grow | tight-gate coverage |
 | --- | --- | --- | --- |
 | Face core | 1.163x | 1.162x | 33% |
 | Hand (skin outside face box) | 1.297x | 1.295x | 8% |
 
-Chroma ratio (the attenuation metric) is unchanged on the hand. The hue p95 difference (2.76 -> 2.37)
-is noise on an already-low tail, not attenuation. Cause: the formation's internal `skin` gate is a
-tight chroma-direction smoothstep (cos 0.996 -> 0.999); it fires on only ~8% of hand pixels vs ~33%
+Chroma ratio (the attenuation metric) is unchanged on the hand. The formation's internal `skin` gate
+is a tight chroma-direction smoothstep (cos 0.996 -> 0.999) firing on only ~8% of hand pixels vs ~33%
 of face pixels, so `skinAtten = 1 - skin_look*fm*skin` stays ~1 on the hand even when the mask reaches
-it. **Region-grow extends mask reach but does not meaningfully attenuate the hand** — the tight gate,
-not the mask, is the limiting factor. An earlier "hand -29%" claim was wrong (compared different
-pipelines and used hue, the wrong metric); retracted.
+it. The tight gate, not the mask, limits attenuation. An earlier "hand -29%" claim was wrong (different
+pipelines + hue metric); retracted. The grow code and `--no-grow` toggle were removed; the shipped
+feature is face-only. Attenuating the hand would require widening the formation's tight skin gate (a
+separate change affecting the LUT theta/kappa path), which was declined.
 
 Crop scaling verified end-to-end on b07 (3840x2160, crop 3840x1634 -> 1920x816): 1 face detected and
-mapped correctly. To attenuate the hand, the formation's tight skin gate would need widening (a
-separate change with broader blast radius), not more mask reach.
+mapped correctly through the crop.
 
 **Measurement caveat (isolated on v10, same build/frame, identical 4:4:4 decode):**
 
