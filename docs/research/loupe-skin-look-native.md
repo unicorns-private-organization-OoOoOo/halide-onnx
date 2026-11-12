@@ -100,12 +100,26 @@ mapped correctly through the crop.
 | p010 re-encoded lossy NVENC (cq16) | 15.67 deg |
 | GPU output mkv (lossy cq16) | 18.83 deg |
 
-The formation is correct (2.72 deg). The tail inflates through the encode chain: 4:2:0 chroma
-siting in `sa_pq_p010` (2.72 -> 7.94), then NVENC chroma processing even losslessly (7.94 -> 10.34),
-then lossy compression (-> 15.67+). It is **not** a formation bug, but it is also not purely
-"subsampling" — NVENC chroma handling and lossy compression dominate. The accurate measure of the
-conversion is the 4:4:4 `--dump-pq`. Note: prior brightness colour/visibility measurements were
-taken on the encoded mkv, so they include this encode-chain inflation; comparisons between settings
-are still valid (same chain), but absolute hue-tail numbers on mkv overstate the formation's effect.
+The formation is correct (2.72 deg). The unweighted hue-tail inflation through the encode chain is
+**a near-neutral metric artifact, not boundary mixing or an encoder defect.** Stratifying |dHue| by
+render chroma magnitude on the same 4:4:4 vs simulated-4:2:0 frame (v10 skin pixels):
+
+| Render chroma band | n | hue p95 4:4:4 | hue p95 4:2:0 | inflation |
+| --- | ---: | ---: | ---: | ---: |
+| 0.01-0.02 (near neutral) | 112k | 3.01 | 21.50 | +18.49 |
+| 0.02-0.04 | 822k | 1.98 | 5.01 | +3.03 |
+| 0.04-0.08 | 177k | 1.51 | 6.37 | +4.86 |
+| 0.08-0.16 | 167k | 1.96 | 3.44 | +1.48 |
+| 0.16+ (saturated) | 51k | 8.95 | 8.34 | -0.61 |
+
+The inflation sits entirely on the lowest-chroma pixels; saturated skin (where hue matters
+perceptually) is unaffected. Hue angle is ill-conditioned near neutral, and skin-LOOK attenuates
+chroma toward neutral, so a tiny absolute chroma perturbation becomes a large angle on short chroma
+vectors. Chroma-weighted mean |dHue| is 1.14 -> 1.63 deg (modest +0.49), vs the unweighted p95 jumping
+2.12 -> 6.75. **Fix the metric, not the encoder:** use chroma-weighted hue error or exclude cr < ~0.02-0.04.
+The accurate measure of the conversion is the 4:4:4 `--dump-pq` with a chroma-weighted or
+near-neutral-thresholded hue metric. Prior brightness colour/visibility measurements taken on the
+encoded mkv include this artifact; relative comparisons between settings remain valid (same chain),
+but absolute unweighted hue-tail numbers on mkv overstate the effect. No encode change is warranted.
 
 Stage 3 (two-pass adaptive alpha) is unnecessary per the fixed-alpha result above.
