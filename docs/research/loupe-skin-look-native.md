@@ -69,12 +69,21 @@ Verified on v10 (4:4:4 `--dump-pq`, before -> after `--skin-look 0.86 --face-det
 | Face core (mask > 0.3) | 9.99 -> 2.82 deg (-72%) | 2.0 -> 0.94 deg | 1.217 -> 1.16x |
 | Skin-colored outside face box (incl. hand) | 1.71 -> 1.71 deg (unchanged) | 0.82 -> 0.82 deg | unchanged |
 
-**Scope limit:** the attenuation is face-box only. The user's v10 note was "oversaturated on the
-face, hand looks green-ish"; the hand sits outside the expanded face box (mask <= 0.3 there) and is
-**not attenuated** — the native rasterizer has no chroma region-grow. So this fixes the face hue
-tail, not the hand. Note the outside-face skin already had a low base tail (1.71 deg), so the
-green-ish hand may not be a formation-introduced rotation there. The mask rasterizer maps
-detections through the crop (`(box - crop) * W/crop.width`), so 3840-wide sources scale correctly.
+**Hand/neck region-grow (commit 9f66a04):** the rasterizer now grows the face-box seed into
+connected skin-colored pixels (YCbCr gate, 12 dilation iterations, 2 px soft falloff), so the
+hand/neck are attenuated too. The skin gate samples the BGR frame **through the crop**
+(`crop.y + (y+0.5)*crop.height/mh`), matching the face-box mapping. Re-measured on v10 (4:4:4):
+
+| Region | base | face-only | region-grow |
+| --- | --- | --- | --- |
+| Face core hue p95 | 9.99 deg | 2.82 deg | 2.68 deg |
+| Hand (skin outside face box) hue p95 | 3.34 deg | 3.34 deg (untouched) | 2.37 deg (-29%) |
+
+The hand was previously untouched; region-grow reduces its tail 29% while preserving the face fix.
+Crop scaling verified end-to-end on b07 (3840x2160 source, crop 3840x1634 -> 1920x816): 1 face
+detected, mapped correctly; b07 whole-skin unchanged between base and region-grow (clean shot spared).
+Note the hand's base tail was already low (3.34 deg vs the face's 10 deg), so the absolute hand gain
+is modest; the green-ish hand the user saw may be partly source intent rather than formation rotation.
 
 **Measurement caveat (isolated on v10, same build/frame, identical 4:4:4 decode):**
 
