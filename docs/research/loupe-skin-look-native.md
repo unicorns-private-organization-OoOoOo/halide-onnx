@@ -62,9 +62,19 @@ YuNet model sparsely (every 12 frames), rasterizes a soft face mask with crop sc
 it to the formation. CPU model avoids the shared-CUDA-context interaction NOTES.md flags. Weights
 (`yunet_cpu.hxm`) are staged next to the exe by a POST_BUILD copy.
 
-Verified on v10: auto-detect face-skin hue p95 **2.72 deg** (4:4:4 `--dump-pq`), matching the
-offline mask's 2.49 deg. The mask rasterizer maps detections through the crop
-(`(box - crop) * W/crop.width`), so 3840-wide sources scale correctly.
+Verified on v10 (4:4:4 `--dump-pq`, before -> after `--skin-look 0.86 --face-detect`):
+
+| Region | hue p95 | hue mean | chroma ratio vs source |
+| --- | --- | --- | --- |
+| Face core (mask > 0.3) | 9.99 -> 2.82 deg (-72%) | 2.0 -> 0.94 deg | 1.217 -> 1.16x |
+| Skin-colored outside face box (incl. hand) | 1.71 -> 1.71 deg (unchanged) | 0.82 -> 0.82 deg | unchanged |
+
+**Scope limit:** the attenuation is face-box only. The user's v10 note was "oversaturated on the
+face, hand looks green-ish"; the hand sits outside the expanded face box (mask <= 0.3 there) and is
+**not attenuated** — the native rasterizer has no chroma region-grow. So this fixes the face hue
+tail, not the hand. Note the outside-face skin already had a low base tail (1.71 deg), so the
+green-ish hand may not be a formation-introduced rotation there. The mask rasterizer maps
+detections through the crop (`(box - crop) * W/crop.width`), so 3840-wide sources scale correctly.
 
 **Measurement caveat (isolated on v10, same build/frame, identical 4:4:4 decode):**
 
