@@ -112,10 +112,17 @@ render chroma magnitude on the same 4:4:4 vs simulated-4:2:0 frame (v10 skin pix
 | 0.08-0.16 | 167k | 1.96 | 3.44 | +1.48 |
 | 0.16+ (saturated) | 51k | 8.95 | 8.34 | -0.61 |
 
-The inflation sits entirely on the lowest-chroma pixels; saturated skin (where hue matters
-perceptually) is unaffected. Hue angle is ill-conditioned near neutral, and skin-LOOK attenuates
-chroma toward neutral, so a tiny absolute chroma perturbation becomes a large angle on short chroma
-vectors. Chroma-weighted mean |dHue| is 1.14 -> 1.63 deg (modest +0.49), vs the unweighted p95 jumping
+The inflation sits entirely on the lowest-chroma pixels; saturated skin is unaffected **by
+subsampling** (not "clean" — see residual below). Hue angle is ill-conditioned near neutral, and
+skin-LOOK attenuates chroma toward neutral, so a tiny absolute chroma perturbation becomes a large
+angle on short chroma vectors.
+
+**Residual:** the 0.16+ band still carries 8.95 deg hue p95 in 4:4:4 *after* skin-LOOK. The aggregate
+tail dropped (9.99 -> 2.82 deg face-core), but the most saturated skin pixels retain real hue
+rotation that alpha=0.86 does not remove — that is the part of the v10 face complaint the fix leaves
+behind. "Saturated skin unaffected" refers only to the subsampling inflation, not to the conversion
+being hue-clean there.
+Chroma-weighted mean |dHue| is 1.14 -> 1.63 deg (modest +0.49), vs the unweighted p95 jumping
 2.12 -> 6.75. **Fix the metric, not the encoder:** use chroma-weighted hue error or exclude cr < ~0.02-0.04.
 The accurate measure of the conversion is the 4:4:4 `--dump-pq` with a chroma-weighted or
 near-neutral-thresholded hue metric. Prior brightness colour/visibility measurements taken on the
