@@ -12,3 +12,4 @@ __pycache__/
 !/ext/pycode/models/
 /ext/pycode/models/*
 !/ext/pycode/models/face_detection_yunet_2023mar.onnx
+*.pdf
