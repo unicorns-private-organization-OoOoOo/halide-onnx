@@ -129,6 +129,7 @@ struct Options {
     float skin_look = 0.0f;
     bool face_detect = false;
     int face_every = 12;
+    bool no_grow = false;
 };
 
 Options parse(int argc, char** argv)
@@ -137,6 +138,7 @@ Options parse(int argc, char** argv)
     for (int i = 1; i < argc; ++i) {
         const std::string key = argv[i];
         if (key == "--face-detect") { o.face_detect = true; continue; }
+        if (key == "--no-grow") { o.no_grow = true; continue; }
         if (i + 1 >= argc)
             throw std::runtime_error("missing value for " + key);
         const std::string value = argv[++i];
@@ -575,7 +577,7 @@ double seconds_between(Clock::time_point a, Clock::time_point b)
 }
 
 void rasterize_face_mask(Halide::Runtime::Buffer<float, 2>& mask, const std::vector<halide_onnx::Detection>& dets,
-                         int W, int H, const state_aware::GpuCrop& crop, const halide_onnx::BgrView& bgr)
+                         int W, int H, const state_aware::GpuCrop& crop, const halide_onnx::BgrView& bgr, bool grow)
 {
     const int mw = mask.width(), mh = mask.height();
     std::vector<float> buf(size_t(mw) * mh, 0.0f);
@@ -598,6 +600,7 @@ void rasterize_face_mask(Halide::Runtime::Buffer<float, 2>& mask, const std::vec
             }
         }
     }
+    if (grow) {
     // skin gate at mask resolution from the BGR frame (BT.709 gamma)
     std::vector<uint8_t> gate(size_t(mw) * mh, 0);
     for (int y = 0; y < mh; ++y) {
@@ -646,6 +649,7 @@ void rasterize_face_mask(Halide::Runtime::Buffer<float, 2>& mask, const std::vec
             const float soft = std::clamp(float(d) / 2.0f, 0.0f, 1.0f);
             buf[i] = std::max(buf[i], soft * gate[i]);
         }
+    }
     for (int y = 0; y < mh; ++y)
         for (int x = 0; x < mw; ++x)
             mask(x, y) = buf[size_t(y) * mw + x];
@@ -970,7 +974,7 @@ int run(const Options& o, Clock::time_point started)
             check("face download failed", av_hwframe_transfer_data(detect_frame.get(), frame, 0));
             const halide_onnx::BgrImage bgr = bgr_converter.convert(*detect_frame);
             detections = detector->detect(bgr.view());
-            rasterize_face_mask(face_mask, detections, W, H, crop, bgr.view());
+            rasterize_face_mask(face_mask, detections, W, H, crop, bgr.view(), !o.no_grow);
             face_mask.set_host_dirty();
             check_halide("face mask upload failed", face_mask.copy_to_device(cuda));
         }
