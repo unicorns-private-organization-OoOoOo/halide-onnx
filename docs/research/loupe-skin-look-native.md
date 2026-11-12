@@ -66,9 +66,22 @@ Verified on v10: auto-detect face-skin hue p95 **2.72 deg** (4:4:4 `--dump-pq`),
 offline mask's 2.49 deg. The mask rasterizer maps detections through the crop
 (`(box - crop) * W/crop.width`), so 3840-wide sources scale correctly.
 
-**Measurement caveat:** the encoded 4:2:0 mkv reads ~19 deg hue p95 because chroma subsampling
-averages attenuated skin pixels with unattenuated neighbours, inflating the tail. The accurate
-measure is the 4:4:4 `--dump-pq` (or `--dump-p010` decoded to 4:4:4). The formation itself is
-correct; the mkv number is a subsampling artifact, not a bug.
+**Measurement caveat (isolated on v10, same build/frame, identical 4:4:4 decode):**
+
+| Stage | face-skin hue p95 |
+| --- | ---: |
+| `--dump-pq` (formation+project, 4:4:4) | 2.72 deg |
+| `--dump-p010` (encoder input, 4:2:0) decoded to 4:4:4 | 7.94 deg |
+| p010 re-encoded lossless NVENC (qp0) | 10.34 deg |
+| p010 re-encoded lossy NVENC (cq16) | 15.67 deg |
+| GPU output mkv (lossy cq16) | 18.83 deg |
+
+The formation is correct (2.72 deg). The tail inflates through the encode chain: 4:2:0 chroma
+siting in `sa_pq_p010` (2.72 -> 7.94), then NVENC chroma processing even losslessly (7.94 -> 10.34),
+then lossy compression (-> 15.67+). It is **not** a formation bug, but it is also not purely
+"subsampling" — NVENC chroma handling and lossy compression dominate. The accurate measure of the
+conversion is the 4:4:4 `--dump-pq`. Note: prior brightness colour/visibility measurements were
+taken on the encoded mkv, so they include this encode-chain inflation; comparisons between settings
+are still valid (same chain), but absolute hue-tail numbers on mkv overstate the formation's effect.
 
 Stage 3 (two-pass adaptive alpha) is unnecessary per the fixed-alpha result above.
