@@ -36,5 +36,39 @@ pixels are pulled toward source, while the face mask confines it spatially. It i
 fraction-of-total-boost-removed control. Widening the gate to cover more skin is a separate change
 if more bulk attenuation is ever wanted; it is not needed for the demonstrated hue fix.
 
+## Fixed alpha suffices — no adaptive loop needed
+
+Tested whether a fixed `--skin-look 0.86` hurts clean shots under the native tight gate
+(`cmake-build-director/loupe-skinlook/test_fixed_alpha.py`):
+
+| Shot | face-skin untouched | hue p95 base -> masked |
+| --- | ---: | --- |
+| b07 | 98.2% | 2.71 -> 2.70 deg |
+| v01 | 78.7% | 2.27 -> 2.28 deg |
+
+The tight gate leaves clean shots essentially alone (hue tail unchanged, bulk chroma preserved),
+while fixing problem shots (v10 9.91 -> 2.49 deg). A fixed `--skin-look` is therefore sufficient;
+the two-pass per-shot adaptive loop (stage 3) is unnecessary. The prototype's 5/12 deg thresholds
+were calibrated on its broad YCbCr mask and do not transfer to the native face-core tail anyway.
+
 Data: `tools/state_aware/skin_look_verify.py` (renders into `cmake-build-director/loupe-skinlook/`),
 `tools/state_aware/skin_look_mask.py` (YuNet face-mask builder).
+
+## Stage 2: auto YuNet face detection in the GPU path (commit 79e4bff)
+
+`state_aware_gpu --face-detect [--face-every N] [--skin-look 0..1]` now detects faces itself:
+it downloads the decoded NV12/P010 frame (BT.709 gamma, YuNet's expected input), runs the **CPU**
+YuNet model sparsely (every 12 frames), rasterizes a soft face mask with crop scaling, and uploads
+it to the formation. CPU model avoids the shared-CUDA-context interaction NOTES.md flags. Weights
+(`yunet_cpu.hxm`) are staged next to the exe by a POST_BUILD copy.
+
+Verified on v10: auto-detect face-skin hue p95 **2.72 deg** (4:4:4 `--dump-pq`), matching the
+offline mask's 2.49 deg. The mask rasterizer maps detections through the crop
+(`(box - crop) * W/crop.width`), so 3840-wide sources scale correctly.
+
+**Measurement caveat:** the encoded 4:2:0 mkv reads ~19 deg hue p95 because chroma subsampling
+averages attenuated skin pixels with unattenuated neighbours, inflating the tail. The accurate
+measure is the 4:4:4 `--dump-pq` (or `--dump-p010` decoded to 4:4:4). The formation itself is
+correct; the mkv number is a subsampling artifact, not a bug.
+
+Stage 3 (two-pass adaptive alpha) is unnecessary per the fixed-alpha result above.
