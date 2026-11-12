@@ -49,6 +49,8 @@ extern "C" {
 #include "sa_scene_white.h"
 #include "sa_scene_white_frame.h"
 #include "shot_white.h"
+#include "halide_onnx/yunet.h"
+#include "yunet_cpu.model.h"
 
 namespace {
 
@@ -124,6 +126,9 @@ struct Options {
     std::string white = "shot";
     std::string dump_pq;
     std::string dump_p010;
+    float skin_look = 0.0f;
+    bool face_detect = false;
+    int face_every = 12;
 };
 
 Options parse(int argc, char** argv)
@@ -131,6 +136,7 @@ Options parse(int argc, char** argv)
     Options o;
     for (int i = 1; i < argc; ++i) {
         const std::string key = argv[i];
+        if (key == "--face-detect") { o.face_detect = true; continue; }
         if (i + 1 >= argc)
             throw std::runtime_error("missing value for " + key);
         const std::string value = argv[++i];
@@ -151,6 +157,8 @@ Options parse(int argc, char** argv)
         else if (key == "--white") o.white = value;
         else if (key == "--dump-pq") o.dump_pq = value;
         else if (key == "--dump-p010") o.dump_p010 = value;
+        else if (key == "--skin-look") { if (!state_aware::ParseBudgetScalar(value, o.skin_look)) throw std::runtime_error("--skin-look must be a finite number"); }
+        else if (key == "--face-every") o.face_every = std::stoi(value);
         else if (key == "--crop") {
             state_aware::GpuCrop c{};
             if (std::sscanf(value.c_str(), "%d:%d:%d:%d", &c.width, &c.height, &c.x, &c.y) != 4)
@@ -163,12 +171,14 @@ Options parse(int argc, char** argv)
         throw std::runtime_error("usage: state_aware_gpu --input PATH --output PATH.mkv [--order D>J>V|D>J>F|F|E>F] [--start s] "
                                  "[--seconds s] [--width 1920] [--crop W:H:X:Y] [--gain 1.6] [--deband-floor 4] [--emult 1] "
                                  "[--look 1.25] [--amp-max 1500] [--budget-factor 1.6] [--display-peak 1000] [--v4-fixes ptw,taper,sky|none] [--white shot|frame] "
-                                 "[--dump-pq PATH] [--dump-p010 PATH] "
+                                 "[--dump-pq PATH] [--dump-p010 PATH] [--skin-look 0..1] [--face-detect] [--face-every N] "
                                  "--budget-factor: finite >= 1 with float32 factor*203 finite; --amp-max: finite >= 203 with float32 5*(amp_max-203) finite; --display-peak: finite > 203 and <= 10000");
     if (o.white != "shot" && o.white != "frame")
         throw std::runtime_error("--white must be shot or frame");
     if (o.width <= 0 || o.width % 2)
         throw std::runtime_error("--width must be positive and even");
+    if (o.face_every <= 0)
+        throw std::runtime_error("--face-every must be positive");
     if (o.start < 0 || (o.seconds <= 0 && o.seconds != -1))
         throw std::runtime_error("--start must be >= 0 and --seconds > 0");
     if (!std::isfinite(o.start) || !std::isfinite(o.seconds) || !std::isfinite(o.emult) ||
@@ -564,6 +574,36 @@ double seconds_between(Clock::time_point a, Clock::time_point b)
     return std::chrono::duration<double>(b - a).count();
 }
 
+void rasterize_face_mask(Halide::Runtime::Buffer<float, 2>& mask, const std::vector<halide_onnx::Detection>& dets,
+                         int W, int H, const state_aware::GpuCrop& crop)
+{
+    const int mw = mask.width(), mh = mask.height();
+    std::vector<float> buf(size_t(mw) * mh, 0.0f);
+    for (const auto& d : dets) {
+        const double sx = double(W) / crop.width, sy = double(H) / crop.height;
+        const double cx = ((d.xyxy[0] + d.xyxy[2]) * 0.5 - crop.x) * sx;
+        const double cy = ((d.xyxy[1] + d.xyxy[3]) * 0.5 - crop.y) * sy;
+        const double bw = (d.xyxy[2] - d.xyxy[0]) * 1.5 * sx;
+        const double bh = (d.xyxy[3] - d.xyxy[1]) * 1.7 * sy;
+        for (int y = 0; y < mh; ++y) {
+            const double py = (y + 0.5) * H / mh;
+            const double dy = std::abs(py - cy) / (bh * 0.5);
+            for (int x = 0; x < mw; ++x) {
+                const double px = (x + 0.5) * W / mw;
+                const double dx = std::abs(px - cx) / (bw * 0.5);
+                const double dist = std::max(dx, dy);
+                const double v = std::clamp(1.0 - (dist - 0.7) / 0.5, 0.0, 1.0);
+                float& cell = buf[size_t(y) * mw + x];
+                cell = std::max(cell, float(v));
+            }
+        }
+    }
+    for (int y = 0; y < mh; ++y)
+        for (int x = 0; x < mw; ++x)
+            mask(x, y) = buf[size_t(y) * mw + x];
+    mask.set_host_dirty();
+}
+
 int run(const Options& o, Clock::time_point started)
 {
     const std::vector<std::string> stages = parse_order(o.order);
@@ -690,8 +730,23 @@ int run(const Options& o, Clock::time_point started)
     Stats budget(1);
     check_halide("cannot allocate budget", budget.device_malloc(cuda));
     Image premap(nullptr, W, H, 5);
-    Halide::Runtime::Buffer<float, 2> face_mask(1, 1);
-    face_mask(0, 0) = 1.0f;
+    const int maskW = (W + 3) / 4, maskH = (H + 3) / 4;
+    Halide::Runtime::Buffer<float, 2> face_mask(maskW, maskH);
+    face_mask.fill(1.0f);
+    face_mask.set_host_dirty();
+    check_halide("cannot allocate face mask", face_mask.device_malloc(cuda));
+    std::unique_ptr<halide_onnx::YunetDetector> detector;
+    halide_onnx::BgrConverter bgr_converter;
+    Frame detect_frame(av_frame_alloc());
+    std::vector<halide_onnx::Detection> detections;
+    if (o.face_detect) {
+        halide_onnx::DetectorOptions dopts;
+        dopts.confidence = 0.4;
+        wchar_t exe_path[MAX_PATH];
+        GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+        const std::filesystem::path weights = std::filesystem::path(exe_path).parent_path() / "yunet_cpu.hxm";
+        detector = std::make_unique<halide_onnx::YunetDetector>(halide_onnx::models::yunet_cpu(), weights, dopts);
+    }
     const int gridW = (W + 15) / 16, gridH = (H + 15) / 16;
     Halide::Runtime::Buffer<float, 2> prev_grid_a(gridW, gridH), prev_grid_b(gridW, gridH);
     Stats white(16), cut(66), previous_hist(64), hist_next(64), held_state(7), held_next(7);
@@ -856,6 +911,21 @@ int run(const Options& o, Clock::time_point started)
         DeviceView y(frame->data[0], element, source_width, source_height, frame->linesize[0], true);
         DeviceView uv(frame->data[1], element, source_width, chroma_height, frame->linesize[1], true);
         check_halide("linearize failed", plan->linearize(y.get(), uv.get(), p010, full_range, x0));
+        if (detector && (v4_frames % o.face_every == 0)) {
+            av_frame_unref(detect_frame.get());
+            detect_frame->format = source_frames->sw_format;
+            detect_frame->width = source_width;
+            detect_frame->height = source_height;
+            detect_frame->color_range = frame->color_range;
+            detect_frame->colorspace = frame->colorspace;
+            check("face frame alloc failed", av_frame_get_buffer(detect_frame.get(), 0));
+            check("face download failed", av_hwframe_transfer_data(detect_frame.get(), frame, 0));
+            const halide_onnx::BgrImage bgr = bgr_converter.convert(*detect_frame);
+            detections = detector->detect(bgr.view());
+            rasterize_face_mask(face_mask, detections, W, H, crop);
+            face_mask.set_host_dirty();
+            check_halide("face mask upload failed", face_mask.copy_to_device(cuda));
+        }
         check_halide("budget failed", sa_budget(x0, o.budget_factor, budget));
         if (v4 && ptw && shot_white) {
             Stats &hist_in = (v4_frames & 1) ? hist_next : previous_hist;
@@ -881,10 +951,10 @@ int run(const Options& o, Clock::time_point started)
                     check_halide("scene_white failed", sa_scene_white_frame(*current, cut, held_in, white, held_out));
                 check_halide("premap failed", sa_ptw_premap(*current, budget, white, o.look, o.amp_max, o.display_peak, premap));
                 check_halide("formation_v4 failed",
-                             sa_formation_v4(premap, budget, o.look, o.amp_max, o.display_peak, taper, sky, 0.0f, face_mask, *next));
+                             sa_formation_v4(premap, budget, o.look, o.amp_max, o.display_peak, taper, sky, o.skin_look, face_mask, *next));
             } else
                 check_halide("formation_v4 failed",
-                             sa_formation_v4_noptw(*current, budget, o.look, o.amp_max, o.display_peak, taper, sky, 0.0f, face_mask, *next));
+                             sa_formation_v4_noptw(*current, budget, o.look, o.amp_max, o.display_peak, taper, sky, o.skin_look, face_mask, *next));
             current = next;
         }
         ++v4_frames;
@@ -1066,6 +1136,8 @@ int run(const Options& o, Clock::time_point started)
                                  std::to_string(frames_out) + " frames");
     check_halide("stats download failed", previous_stats->copy_to_host());
     driver.synchronize(*g_cuda);
+    if (detector)
+        detector->close();
     const auto pipeline_finished = Clock::now();
 
     const unsigned max_cll = unsigned(std::min(65535.0, std::ceil(double((*previous_stats)(0)))));

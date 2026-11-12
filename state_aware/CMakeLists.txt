@@ -182,8 +182,13 @@ if(HALIDE_ONNX_BUILD_GPU_STREAM)
         sa_nv12_linearize sa_p010_linearize sa_pq_p010
         sa_budget sa_deband sa_detail_pre sa_detail_jd4 sa_formation sa_formation_v4 sa_formation_v4_noptw
         sa_scene_white sa_scene_white_frame sa_ptw_premap sa_cutdetect sa_project sa_encode_pq
-        sa_runtime Halide::Runtime FFmpeg::avformat FFmpeg::avcodec FFmpeg::avutil)
+        sa_runtime Halide::Runtime FFmpeg::avformat FFmpeg::avcodec FFmpeg::avutil FFmpeg::swscale
+        halide_onnx_yunet yunet_cpu_model)
     set_target_properties(state_aware_gpu PROPERTIES JOB_POOL_LINK halide_onnx_heavy)
     halide_onnx_stage_halide(state_aware_gpu)
     halide_onnx_stage_ffmpeg(state_aware_gpu)
+    add_custom_command(TARGET state_aware_gpu POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_BINARY_DIR}/bin/yunet_cpu.hxm" "$<TARGET_FILE_DIR:state_aware_gpu>/yunet_cpu.hxm"
+        VERBATIM)
 endif()
