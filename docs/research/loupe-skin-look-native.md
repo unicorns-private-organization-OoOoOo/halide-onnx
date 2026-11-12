@@ -130,3 +130,26 @@ encoded mkv include this artifact; relative comparisons between settings remain 
 but absolute unweighted hue-tail numbers on mkv overstate the effect. No encode change is warranted.
 
 Stage 3 (two-pass adaptive alpha) is unnecessary per the fixed-alpha result above.
+
+## No-face behavior and testing gaps (not yet broadly verified)
+
+**No-face = no attenuation, not whole-frame.** `rasterize_face_mask` starts `buf` all-zero; empty
+detections leave it all-zero, so the mask is all-zero and `skinAtten = 1 - skin_look*0*skin = 1`
+(no attenuation). All-ones exists only at init (before the first detection) or without
+`--face-detect`. The mask holds its last value between detection frames (every `face_every`).
+
+Real no-face risks (to test, not whole-frame false positives):
+- **Missed attenuation:** a face YuNet fails to detect (dark/profile/small) gets no skin-LOOK.
+- **0<->mask pop:** an intermittent empty detection snaps the held mask face-shaped -> all-zero ->
+  back at the next detection, a visible attenuation pop at the detection boundary.
+
+**Verified so far (narrow):** v10 (single face, problem shot), b07 (3840->1920 crop, clean),
+v01 (clean). Feature-off byte-identical to base; all five consumers build.
+
+**Not yet verified:** multi-face shots; no-face shots; profile/dark/small faces (YuNet recall);
+varied skin tones / chroma directions (tight-gate coverage); cross-title generalization (2 of 6
+films); temporal stability across cuts / face motion (the 0<->mask pop); subjective 4:2:0 deliverable.
+
+**For Loupe:** safe to re-enable with skin-LOOK default-off (byte-identical to base), treating it as
+a verified single-point fix, not a general robust skin protection. Broad robustness testing is the
+next goal before relying on it across scenes.
