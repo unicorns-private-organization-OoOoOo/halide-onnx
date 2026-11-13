@@ -3,6 +3,8 @@
 ColorVideoVDP 0.5.7 (`cvvdp`, default metric), assumed 55-inch 1000-nit PQ display at 2 m, dim room;
 full clips, both renders as delivered. 168 pairs: all 53 v5 A/B pairs plus every within-shot
 candidate pair of brightness1-3. JOD 10 = identical; >= 9.8 practically invisible.
+Identity control: the same v5 mkv (calib2/pair04 A) against itself scores JOD 10.0, so the
+"mean color value < 1" warnings (dark frames) do not indicate a photometry/range regression.
 Data: `cmake-build-director/cvvdp-rated/{pairs,results,summary}.json`;
 tools: `cmake-build-director/cvvdp-rated/run.py`, `tools/state_aware/loupe_visibility_rated.py`.
 
