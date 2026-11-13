@@ -108,3 +108,8 @@ Extraction and fitting run once each after this file is committed; results go to
   numbers are reported alongside, so the result cannot be selected.
 - `analyze` relabels arms from the inventory at load (features.json stored extraction-time arms).
   Check before the rerun: 21 arms (two D>J>F), 179/180 decisions arm-informative.
+- Provenance: the stopped run's wrapper launched a stale-arm `--shards 1` pass that overwrote 6 folds
+  (arrival, dune_2021, hereditary, matrix_1999, severance_s01, the_batman_2022) during the corrected
+  run. All 35 fold files were checked against shard logs; the 6 were quarantined in
+  `loupe-joint/contaminated/` and refit with relabelled arms (logs `redo*.out`). After the refit, all
+  35 folds match their logs.
