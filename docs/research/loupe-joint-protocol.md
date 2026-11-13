@@ -106,3 +106,5 @@ Extraction and fitting run once each after this file is committed; results go to
   grid, metric or gate changed. "v4 fixes" has no separate recorded field; it is implied by order.
 - The full analysis is rerun once; the first run is kept as `loupe-joint/run1-order-bug/` and its
   numbers are reported alongside, so the result cannot be selected.
+- `analyze` relabels arms from the inventory at load (features.json stored extraction-time arms).
+  Check before the rerun: 21 arms (two D>J>F), 179/180 decisions arm-informative.

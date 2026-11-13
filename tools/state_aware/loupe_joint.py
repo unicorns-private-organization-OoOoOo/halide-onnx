@@ -322,6 +322,8 @@ def bootstrap(diff, seed, level):
 
 def analyze(args):
     features = json.loads((args.work / "features.json").read_text())["renders"]
+    for rid, r in inventory()[0].items():
+        features[rid]["arms"] = r["arms"]
     design = Design(features, decisions(features))
     titles = sorted({d["title"] for d in design.decs})
     import torch
