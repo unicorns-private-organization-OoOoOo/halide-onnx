@@ -129,6 +129,8 @@ struct Options {
     float skin_look = 0.0f;
     bool face_detect = false;
     int face_every = 12;
+    float face_max_coverage = 0.5f;
+    float face_smooth = 0.5f;
 };
 
 Options parse(int argc, char** argv)
@@ -159,6 +161,8 @@ Options parse(int argc, char** argv)
         else if (key == "--dump-p010") o.dump_p010 = value;
         else if (key == "--skin-look") { if (!state_aware::ParseBudgetScalar(value, o.skin_look)) throw std::runtime_error("--skin-look must be a finite number"); }
         else if (key == "--face-every") o.face_every = std::stoi(value);
+        else if (key == "--face-max-coverage") o.face_max_coverage = std::stof(value);
+        else if (key == "--face-smooth") o.face_smooth = std::stof(value);
         else if (key == "--crop") {
             state_aware::GpuCrop c{};
             if (std::sscanf(value.c_str(), "%d:%d:%d:%d", &c.width, &c.height, &c.x, &c.y) != 4)
@@ -171,7 +175,7 @@ Options parse(int argc, char** argv)
         throw std::runtime_error("usage: state_aware_gpu --input PATH --output PATH.mkv [--order D>J>V|D>J>F|F|E>F] [--start s] "
                                  "[--seconds s] [--width 1920] [--crop W:H:X:Y] [--gain 1.6] [--deband-floor 4] [--emult 1] "
                                  "[--look 1.25] [--amp-max 1500] [--budget-factor 1.6] [--display-peak 1000] [--v4-fixes ptw,taper,sky|none] [--white shot|frame] "
-                                 "[--dump-pq PATH] [--dump-p010 PATH] [--skin-look 0..1] [--face-detect] [--face-every N] "
+                                 "[--dump-pq PATH] [--dump-p010 PATH] [--skin-look 0..1] [--face-detect] [--face-every N] [--face-max-coverage 0..1] [--face-smooth 0..1] "
                                  "--budget-factor: finite >= 1 with float32 factor*203 finite; --amp-max: finite >= 203 with float32 5*(amp_max-203) finite; --display-peak: finite > 203 and <= 10000");
     if (o.white != "shot" && o.white != "frame")
         throw std::runtime_error("--white must be shot or frame");
@@ -179,6 +183,10 @@ Options parse(int argc, char** argv)
         throw std::runtime_error("--width must be positive and even");
     if (o.face_every <= 0)
         throw std::runtime_error("--face-every must be positive");
+    if (!(o.face_max_coverage >= 0.0f && o.face_max_coverage <= 1.0f))
+        throw std::runtime_error("--face-max-coverage must be in [0,1]");
+    if (!(o.face_smooth >= 0.0f && o.face_smooth <= 1.0f))
+        throw std::runtime_error("--face-smooth must be in [0,1]");
     if (o.start < 0 || (o.seconds <= 0 && o.seconds != -1))
         throw std::runtime_error("--start must be >= 0 and --seconds > 0");
     if (!std::isfinite(o.start) || !std::isfinite(o.seconds) || !std::isfinite(o.emult) ||
@@ -575,11 +583,22 @@ double seconds_between(Clock::time_point a, Clock::time_point b)
 }
 
 void rasterize_face_mask(Halide::Runtime::Buffer<float, 2>& mask, const std::vector<halide_onnx::Detection>& dets,
-                         int W, int H, const state_aware::GpuCrop& crop)
+                         int W, int H, const state_aware::GpuCrop& crop, float max_coverage)
 {
     const int mw = mask.width(), mh = mask.height();
+    // limit how many faces are rasterized so crowd scenes don't mask the whole frame: keep the
+    // highest-confidence faces up to a budget (max_coverage fraction of the frame, ~one face each)
+    std::vector<const halide_onnx::Detection*> ordered;
+    for (const auto& d : dets) ordered.push_back(&d);
+    std::sort(ordered.begin(), ordered.end(),
+              [](const halide_onnx::Detection* a, const halide_onnx::Detection* b) { return a->score > b->score; });
+    if (max_coverage > 0.0f && max_coverage < 1.0f) {
+        const size_t max_faces = std::max<size_t>(1, size_t(max_coverage * 8.0f));
+        if (ordered.size() > max_faces) ordered.resize(max_faces);
+    }
     std::vector<float> buf(size_t(mw) * mh, 0.0f);
-    for (const auto& d : dets) {
+    for (const auto* dp : ordered) {
+        const auto& d = *dp;
         const double sx = double(W) / crop.width, sy = double(H) / crop.height;
         const double cx = ((d.xyxy[0] + d.xyxy[2]) * 0.5 - crop.x) * sx;
         const double cy = ((d.xyxy[1] + d.xyxy[3]) * 0.5 - crop.y) * sy;
@@ -735,6 +754,9 @@ int run(const Options& o, Clock::time_point started)
     face_mask.fill(1.0f);
     face_mask.set_host_dirty();
     check_halide("cannot allocate face mask", face_mask.device_malloc(cuda));
+    Halide::Runtime::Buffer<float, 2> face_smooth(maskW, maskH);
+    face_smooth.fill(1.0f);
+    bool face_smooth_init = false;
     std::unique_ptr<halide_onnx::YunetDetector> detector;
     halide_onnx::BgrConverter bgr_converter;
     Frame detect_frame(av_frame_alloc());
@@ -922,7 +944,19 @@ int run(const Options& o, Clock::time_point started)
             check("face download failed", av_hwframe_transfer_data(detect_frame.get(), frame, 0));
             const halide_onnx::BgrImage bgr = bgr_converter.convert(*detect_frame);
             detections = detector->detect(bgr.view());
-            rasterize_face_mask(face_mask, detections, W, H, crop);
+            rasterize_face_mask(face_mask, detections, W, H, crop, o.face_max_coverage);
+            // temporal EMA: blend new mask into the held mask so an empty/missed detection decays
+            // gradually instead of snapping to zero (kills the 0<->mask pop)
+            const float a = o.face_smooth;
+            for (int y = 0; y < maskH; ++y)
+                for (int x = 0; x < maskW; ++x) {
+                    const float prev = face_smooth_init ? face_smooth(x, y) : face_mask(x, y);
+                    face_smooth(x, y) = a * face_mask(x, y) + (1.0f - a) * prev;
+                }
+            face_smooth_init = true;
+            for (int y = 0; y < maskH; ++y)
+                for (int x = 0; x < maskW; ++x)
+                    face_mask(x, y) = face_smooth(x, y);
             face_mask.set_host_dirty();
             check_halide("face mask upload failed", face_mask.copy_to_device(cuda));
         }
