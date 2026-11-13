@@ -75,3 +75,18 @@ pair (168), 55-inch 1000-nit display at 2 m. Reported: label agreement vs JOD ba
 
 Extraction and fitting run once each after this file is committed; results go to
 `cmake-build-director/loupe-joint/`. No re-selection after seeing held-out results.
+
+## Amendment 1 (before any real fit; only random-feature smoke tests seen)
+
+- The 4 calib5 attention-check (credit) pairs are excluded, matching the v5 convention: 49 v5 pairs.
+- Penalty: objective = (weighted NLL + lambda * ||w||^2) / total decision weight. Grid widened to
+  {1, 10, 100, 1000, 10000}; the original grid with a per-decision-count penalty left random
+  features 4-8x worse than the constant on held-out titles (under-regularised, not a signal test).
+- Primary comparison is restricted to **arm-informative** decisions: usability verdicts plus pairs
+  and sliders whose candidates have different arms (identical-arm pairs cancel the offset, where A
+  degenerates to C). "Feature model adds value" = an arm-informative AL/AQ/AI - A 95% CI below 0.
+  All-decision comparisons are still reported. Count: 169 of 180 decisions; 18 of 19 arms occur in
+  2 or more titles.
+- Title groups checked: no source file maps to two groups; trailer and film of one title share a
+  group; brightness films do not overlap v5.
+- Per-title overall = mean NLL over that title's decisions (as written above; code corrected).
