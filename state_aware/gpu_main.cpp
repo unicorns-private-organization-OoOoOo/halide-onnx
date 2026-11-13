@@ -594,11 +594,11 @@ void rasterize_face_mask(Halide::Runtime::Buffer<float, 2>& mask, const std::vec
               [](const halide_onnx::Detection* a, const halide_onnx::Detection* b) { return a->score > b->score; });
     // rasterize one face into buf at a given expansion scale; returns union coverage (>0.3)
     std::vector<float> buf(n, 0.0f), trial(n, 0.0f);
-    auto raster = [&](const halide_onnx::Detection& d, double scale, std::vector<float>& out) {
+    auto raster = [&](const halide_onnx::Detection& d, double s, std::vector<float>& out) {
         const double cx = ((d.xyxy[0] + d.xyxy[2]) * 0.5 - crop.x) * sx;
         const double cy = ((d.xyxy[1] + d.xyxy[3]) * 0.5 - crop.y) * sy;
-        const double bw = (d.xyxy[2] - d.xyxy[0]) * scale * sx;
-        const double bh = (d.xyxy[3] - d.xyxy[1]) * scale * sy;
+        const double bw = (d.xyxy[2] - d.xyxy[0]) * 1.5 * s * sx;
+        const double bh = (d.xyxy[3] - d.xyxy[1]) * 1.7 * s * sy;
         for (int y = 0; y < mh; ++y) {
             const double dy = std::abs((y + 0.5) * H / mh - cy) / (bh * 0.5);
             for (int x = 0; x < mw; ++x) {
@@ -617,7 +617,7 @@ void rasterize_face_mask(Halide::Runtime::Buffer<float, 2>& mask, const std::vec
     const bool capped = max_coverage > 0.0f && max_coverage < 1.0f;
     for (size_t i = 0; i < ordered.size(); ++i) {
         const auto& d = *ordered[i];
-        double scale = 1.5;
+        double scale = 1.0;
         if (capped && i == 0) {
             // shrink the first (highest-confidence) face's expansion until it fits the budget
             trial = buf;
@@ -971,6 +971,26 @@ int run(const Options& o, Clock::time_point started)
                     face_smooth(x, y) = a * face_mask(x, y) + (1.0f - a) * prev;
                 }
             face_smooth_init = true;
+            // re-enforce the coverage budget on the smoothed mask: EMA blending near the 0.3
+            // threshold can push union coverage above the cap, so trim lowest values to fit
+            if (o.face_max_coverage > 0.0f && o.face_max_coverage < 1.0f) {
+                const size_t total = size_t(maskW) * maskH;
+                std::vector<float> vals(total);
+                size_t covered = 0;
+                for (size_t i = 0; i < total; ++i) {
+                    vals[i] = face_smooth(int(i % maskW), int(i / maskW));
+                    covered += vals[i] > 0.3f ? 1 : 0;
+                }
+                const size_t budget = size_t(o.face_max_coverage * float(total));
+                if (covered > budget && budget > 0) {
+                    std::vector<float> sorted = vals;
+                    std::nth_element(sorted.begin(), sorted.begin() + (total - budget), sorted.end());
+                    const float thresh = sorted[total - budget];
+                    for (int y = 0; y < maskH; ++y)
+                        for (int x = 0; x < maskW; ++x)
+                            if (face_smooth(x, y) < thresh) face_smooth(x, y) = 0.0f;
+                }
+            }
             for (int y = 0; y < maskH; ++y)
                 for (int x = 0; x < maskW; ++x)
                     face_mask(x, y) = face_smooth(x, y);
