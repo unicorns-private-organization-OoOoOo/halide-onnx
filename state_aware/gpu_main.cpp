@@ -586,36 +586,53 @@ void rasterize_face_mask(Halide::Runtime::Buffer<float, 2>& mask, const std::vec
                          int W, int H, const state_aware::GpuCrop& crop, float max_coverage)
 {
     const int mw = mask.width(), mh = mask.height();
-    // limit how many faces are rasterized so crowd scenes don't mask the whole frame: keep the
-    // highest-confidence faces up to a budget (max_coverage fraction of the frame, ~one face each)
+    const size_t n = size_t(mw) * mh;
+    const double sx = double(W) / crop.width, sy = double(H) / crop.height;
     std::vector<const halide_onnx::Detection*> ordered;
     for (const auto& d : dets) ordered.push_back(&d);
     std::sort(ordered.begin(), ordered.end(),
               [](const halide_onnx::Detection* a, const halide_onnx::Detection* b) { return a->score > b->score; });
-    if (max_coverage > 0.0f && max_coverage < 1.0f) {
-        const size_t max_faces = std::max<size_t>(1, size_t(max_coverage * 8.0f));
-        if (ordered.size() > max_faces) ordered.resize(max_faces);
-    }
-    std::vector<float> buf(size_t(mw) * mh, 0.0f);
-    for (const auto* dp : ordered) {
-        const auto& d = *dp;
-        const double sx = double(W) / crop.width, sy = double(H) / crop.height;
+    // rasterize one face into buf at a given expansion scale; returns union coverage (>0.3)
+    std::vector<float> buf(n, 0.0f), trial(n, 0.0f);
+    auto raster = [&](const halide_onnx::Detection& d, double scale, std::vector<float>& out) {
         const double cx = ((d.xyxy[0] + d.xyxy[2]) * 0.5 - crop.x) * sx;
         const double cy = ((d.xyxy[1] + d.xyxy[3]) * 0.5 - crop.y) * sy;
-        const double bw = (d.xyxy[2] - d.xyxy[0]) * 1.5 * sx;
-        const double bh = (d.xyxy[3] - d.xyxy[1]) * 1.7 * sy;
+        const double bw = (d.xyxy[2] - d.xyxy[0]) * scale * sx;
+        const double bh = (d.xyxy[3] - d.xyxy[1]) * scale * sy;
         for (int y = 0; y < mh; ++y) {
-            const double py = (y + 0.5) * H / mh;
-            const double dy = std::abs(py - cy) / (bh * 0.5);
+            const double dy = std::abs((y + 0.5) * H / mh - cy) / (bh * 0.5);
             for (int x = 0; x < mw; ++x) {
-                const double px = (x + 0.5) * W / mw;
-                const double dx = std::abs(px - cx) / (bw * 0.5);
-                const double dist = std::max(dx, dy);
-                const double v = std::clamp(1.0 - (dist - 0.7) / 0.5, 0.0, 1.0);
-                float& cell = buf[size_t(y) * mw + x];
+                const double dx = std::abs((x + 0.5) * W / mw - cx) / (bw * 0.5);
+                const double v = std::clamp(1.0 - (std::max(dx, dy) - 0.7) / 0.5, 0.0, 1.0);
+                float& cell = out[size_t(y) * mw + x];
                 cell = std::max(cell, float(v));
             }
         }
+    };
+    auto coverage = [&](const std::vector<float>& b) {
+        size_t c = 0;
+        for (float v : b) c += v > 0.3f ? 1 : 0;
+        return double(c) / double(n);
+    };
+    const bool capped = max_coverage > 0.0f && max_coverage < 1.0f;
+    for (size_t i = 0; i < ordered.size(); ++i) {
+        const auto& d = *ordered[i];
+        double scale = 1.5;
+        if (capped && i == 0) {
+            // shrink the first (highest-confidence) face's expansion until it fits the budget
+            trial = buf;
+            raster(d, scale, trial);
+            while (coverage(trial) > max_coverage && scale > 0.5) {
+                scale *= 0.8;
+                trial = buf;
+                raster(d, scale, trial);
+            }
+        } else {
+            trial = buf;
+            raster(d, scale, trial);
+            if (capped && coverage(trial) > max_coverage) break;
+        }
+        buf = trial;
     }
     for (int y = 0; y < mh; ++y)
         for (int x = 0; x < mw; ++x)
