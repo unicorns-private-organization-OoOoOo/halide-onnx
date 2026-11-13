@@ -97,3 +97,12 @@ Extraction and fitting run once each after this file is committed; results go to
   (as written above; code corrected). Per-fraction 90% CIs are emitted.
 - JOD-tie sensitivity implemented: all 68 pair decisions have a JOD; the 17 at >= 9.8 become ties
   and A/AL are refit with each fold's already-selected lambda (no re-selection).
+
+## Amendment 3 (implementation fix after the first run; results were seen)
+
+- `arm()` silently dropped `order`, although the arm above includes it. The 10 v4review2 pairs
+  (D>J>V vs D>J>F at equal look/emult) therefore had equal arms and fell out of the primary metric.
+  Fixed: `order` is part of the arm (default D>J>V, the v5/brightness render order). No model, lambda
+  grid, metric or gate changed. "v4 fixes" has no separate recorded field; it is implied by order.
+- The full analysis is rerun once; the first run is kept as `loupe-joint/run1-order-bug/` and its
+  numbers are reported alongside, so the result cannot be selected.

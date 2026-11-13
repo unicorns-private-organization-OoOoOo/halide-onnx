@@ -16,12 +16,12 @@ SESSIONS = Path("G:/state-aware")
 FRAMES = tuple(range(0, 144, 12))
 WIDTH = 640
 SELECT = "select='" + "+".join(f"eq(n,{n})" for n in FRAMES) + "'"
-DEFAULT_ARM = {"look": 1.25, "emult": 1.0, "budget_factor": 1.1, "amp_max": 700.0}
+DEFAULT_ARM = {"look": 1.25, "emult": 1.0, "budget_factor": 1.1, "amp_max": 700.0, "order": "D>J>V"}
 
 
 def arm(settings):
     merged = {**DEFAULT_ARM, **{k: v for k, v in settings.items() if k in DEFAULT_ARM}}
-    return json.dumps({k: round(float(merged[k]), 4) for k in sorted(merged)})
+    return json.dumps({k: v if isinstance(v, str) else round(float(v), 4) for k, v in sorted(merged.items())})
 
 
 def geometry(crop):
