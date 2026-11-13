@@ -140,8 +140,8 @@ detections leave it all-zero, so the mask is all-zero and `skinAtten = 1 - skin_
 
 Real no-face risks (to test, not whole-frame false positives):
 - **Missed attenuation:** a face YuNet fails to detect (dark/profile/small) gets no skin-LOOK.
-- **0<->mask pop:** an intermittent empty detection snaps the held mask face-shaped -> all-zero ->
-  back at the next detection, a visible attenuation pop at the detection boundary.
+- **0<->mask pop:** an intermittent empty detection would snap the held mask to all-zero. Now
+  mitigated by EMA smoothing (below): the mask decays toward zero instead of snapping.
 
 **Verified so far (narrow):** v10 (single face, problem shot), b07 (3840->1920 crop, clean),
 v01 (clean). Feature-off byte-identical to base; all five consumers build.
@@ -149,6 +149,22 @@ v01 (clean). Feature-off byte-identical to base; all five consumers build.
 **Not yet verified:** multi-face shots; no-face shots; profile/dark/small faces (YuNet recall);
 varied skin tones / chroma directions (tight-gate coverage); cross-title generalization (2 of 6
 films); temporal stability across cuts / face motion (the 0<->mask pop); subjective 4:2:0 deliverable.
+
+## Crowd/pop mitigations (commits fb0ac86, 9ac0d2d, fc85149)
+
+Active whenever `--face-detect` runs (`state_aware_gpu` only):
+- `--face-max-coverage C` (default 0.5, in [0,1]; 0 or 1 disables): confidence-ordered faces are
+  added one at a time; the next face is skipped once union coverage (mask > 0.3) would exceed C. If
+  the first face alone exceeds C its expansion shrinks (×0.8 steps, floor 0.5). Expansion stays
+  anisotropic: width ×1.5, height ×1.7.
+- `--face-smooth A` (default 0.5, in [0,1]): `held = A*new + (1-A)*held` at each detection frame.
+- The coverage budget is re-enforced on the smoothed mask before upload (values below the
+  budget-quantile are zeroed), because blending can push coverage over C.
+
+Verified on b03 (14-face crowd, frames 0-5): raw coverage 0.63-0.70 -> capped <= 0.5; smoothed
+0.559/0.507 -> 0.500 after enforcement. `--skin-look 0` remains byte-identical. Verification used a
+corrected Python replica of the C++ mask algorithm (OpenCV YuNet xywh -> xyxy), **not** an
+end-to-end dump of the shipped C++ `face_mask` buffer; subjective visibility not checked.
 
 **For Loupe:** safe to re-enable with skin-LOOK default-off (byte-identical to base), treating it as
 a verified single-point fix, not a general robust skin protection. Broad robustness testing is the

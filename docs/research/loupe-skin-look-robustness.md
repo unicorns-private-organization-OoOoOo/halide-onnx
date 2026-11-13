@@ -57,9 +57,23 @@ nothing. Some (b12, v09, w04) have high skin-gate fractions, so skin is present 
   mostly stable) that is not the majority of shots.
 - Default-off remains safe (byte-identical to base). Treat skin-LOOK as an opt-in fix for stable
   few-face live-action shots, not a general feature.
-- Two concrete mitigations if broadening is wanted (separate changes, not implemented):
-  1. **Cap mask coverage** / shrink box expansion so multi-face shots don't mask the whole frame.
-  2. **Temporal hold-last-good-mask / smoothing** to kill the 0<->mask pop.
+- Two mitigations are now **implemented** (commits fb0ac86, 9ac0d2d, fc85149), active whenever
+  `--face-detect` runs:
+  1. **Coverage budget** (`--face-max-coverage`, default 0.5): rasterizes confidence-ordered faces
+     one at a time, recomputing union coverage (>0.3), stopping before the next face would exceed
+     the budget; if the first face alone exceeds it, its box expansion is shrunk (×0.8 steps, floor
+     0.5) until it fits. Box expansion is anisotropic (width ×1.5, height ×1.7, times the shrink
+     factor). The budget is **re-enforced on the final smoothed mask before upload** (trim lowest
+     values), because EMA blending near the 0.3 threshold can push union coverage over the cap.
+  2. **Temporal EMA smoothing** (`--face-smooth`, default 0.5): blends each new mask into a held
+     mask (`a*new + (1-a)*prev`), so a missed/empty detection decays gradually instead of snapping
+     to zero — kills the 0<->mask pop.
+
+  Verified on b03 (14-face crowd): raw coverage 0.63-0.70 -> capped <=0.5; smoothed coverage that
+  rose to 0.559/0.507 is trimmed back to 0.500. Feature-off (`--skin-look 0`) stays byte-identical.
+  **Verification method:** a corrected Python replica of the C++ mask logic (OpenCV YuNet xywh
+  converted to xyxy), not an end-to-end C++ `face_mask` dump. The replica matches the C++ algorithm
+  but is not a pixel-exact dump of the shipped buffer.
 
 ## Not covered
 
