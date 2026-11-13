@@ -195,7 +195,22 @@ class Design:
         self.decs = [dict(d, rows=[index[i] for i in d["ids"]],
                           arm_informative=d["kind"] == "usable" or
                           len({tuple(features[i]["arms"]) for i in d["ids"]}) > 1) for d in decs]
+        jod = {frozenset(r["ids"]): r["jod"] for r in visibility_pairs()}
+        for d in self.decs:
+            d["jod"] = jod.get(frozenset(d["ids"]))
         self.arm_titles = {a: len({features[r]["title"] for r in self.ids if a in features[r]["arms"]}) for a in self.arms}
+
+
+def visibility_pairs():
+    rows = json.loads((ROOT / "cmake-build-director/cvvdp-rated/results.json").read_text())
+    out = []
+    for r in rows:
+        if r["kind"] == "v5ab":
+            out.append(dict(ids=[f"{r['id']}/A", f"{r['id']}/B"], jod=r["jod"]))
+        else:
+            name, shot, pair = r["id"].split("/")
+            out.append(dict(ids=[f"{name}/{shot}/{c}" for c in pair.split("-")], jod=r["jod"]))
+    return out
 
 
 def phi(model, Z):
@@ -323,6 +338,12 @@ def analyze(args):
             lam = select_lambda(design, train, model)
             fold["lambda"][model] = lam
             fold["models"][model] = title_score(fit(design, train, model, lam), held)
+        tied = [dict(d, target=[0.5, 0.5]) if d["kind"] == "pair" and d["jod"] is not None and d["jod"] >= 9.8 else d
+                for d in design.decs]
+        tied_train = [d for d in tied if d["title"] != t]
+        tied_held = [d for d in tied if d["title"] == t]
+        fold["ties"] = {m: title_score(fit(design, tied_train, m, fold["lambda"][m]), tied_held)["arm_informative"]
+                        for m in ("A", "AL")}
         curve = {}
         rng = np.random.default_rng([202611132, i])
         for frac in (0.25, 0.5, 0.75):
@@ -374,7 +395,13 @@ def summarize(results, work):
     ci = bootstrap(gain, 202611133, 0.90)
     summary["curve"] = {f: float(np.mean([folds[t]["curve"][f] for t in titles])) for f in ("0.25", "0.5", "0.75", "1.0")}
     summary["curve_gain_0.75_to_1.0"] = ci
-    summary["curve_verdict"] = "still rising" if ci["lo"] > 0 else "flat" if ci["hi"] < 0.01 else "undetermined"
+    summary["curve_verdict"] = ("still rising" if ci["lo"] > 0 else
+                                "flat" if ci["lo"] <= 0 <= ci["hi"] and ci["hi"] < 0.01 else "undetermined")
+    summary["curve_ci90"] = {f: bootstrap([folds[t]["curve"][f] for t in titles], 202611134, 0.90)
+                             for f in ("0.25", "0.5", "0.75", "1.0")}
+    tie = [folds[t]["ties"]["AL"] - folds[t]["ties"]["A"] for t in titles if folds[t]["ties"]["A"] is not None]
+    summary["comparisons"]["AL-A arm-informative, JOD>=9.8 pairs as ties"] = dict(
+        bootstrap(tie, 202611131, 0.95), n_titles=len(tie))
     summary["feature_model_adds_value"] = any(summary["comparisons"][f"{k}-A arm-informative"]["hi"] < 0
                                               for k in ("AL", "AQ", "AI"))
     (work / "summary.json").write_text(json.dumps(summary, indent=1))

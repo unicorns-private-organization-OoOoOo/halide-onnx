@@ -90,3 +90,10 @@ Extraction and fitting run once each after this file is committed; results go to
 - Title groups checked: no source file maps to two groups; trailer and film of one title share a
   group; brightness films do not overlap v5.
 - Per-title overall = mean NLL over that title's decisions (as written above; code corrected).
+
+## Amendment 2 (before any real fit)
+
+- Learning-curve "flat" now requires the 0.75 -> 1.0 CI to include 0 and its upper bound < 0.01
+  (as written above; code corrected). Per-fraction 90% CIs are emitted.
+- JOD-tie sensitivity implemented: all 68 pair decisions have a JOD; the 17 at >= 9.8 become ties
+  and A/AL are refit with each fold's already-selected lambda (no re-selection).
