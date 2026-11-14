@@ -76,7 +76,7 @@ def resident(args, source, start, seconds, order, output_path, dump_path=None, p
     cw, ch, cx, cy, height = R.geometry(source)
     command = [args.gpu, "--input", source["path"], "--output", output_path,
                "--order", order, "--start", f"{start:.8f}", "--seconds", f"{seconds:.8f}",
-               "--width", R.WIDTH, "--crop", f"{cw}:{ch}:{cx}:{cy}"]
+               "--width", R.WIDTH, "--crop", f"{cw}:{ch}:{cx}:{cy}", "--skin-look", "0"]
     if dump_path is not None:
         command += ["--dump-pq", dump_path]
     if p010_path is not None:

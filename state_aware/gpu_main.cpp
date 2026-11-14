@@ -126,8 +126,8 @@ struct Options {
     std::string white = "shot";
     std::string dump_pq;
     std::string dump_p010;
-    float skin_look = 0.0f;
-    bool face_detect = false;
+    float skin_look = 0.86f;
+    bool face_detect = true;
     int face_every = 12;
     float face_max_coverage = 0.5f;
     float face_smooth = 0.5f;
@@ -139,6 +139,7 @@ Options parse(int argc, char** argv)
     for (int i = 1; i < argc; ++i) {
         const std::string key = argv[i];
         if (key == "--face-detect") { o.face_detect = true; continue; }
+        if (key == "--no-face-detect") { o.face_detect = false; continue; }
         if (i + 1 >= argc)
             throw std::runtime_error("missing value for " + key);
         const std::string value = argv[++i];
@@ -175,7 +176,7 @@ Options parse(int argc, char** argv)
         throw std::runtime_error("usage: state_aware_gpu --input PATH --output PATH.mkv [--order D>J>V|D>J>F|F|E>F] [--start s] "
                                  "[--seconds s] [--width 1920] [--crop W:H:X:Y] [--gain 1.6] [--deband-floor 4] [--emult 1] "
                                  "[--look 1.25] [--amp-max 1500] [--budget-factor 1.6] [--display-peak 1000] [--v4-fixes ptw,taper,sky|none] [--white shot|frame] "
-                                 "[--dump-pq PATH] [--dump-p010 PATH] [--skin-look 0..1] [--face-detect] [--face-every N] [--face-max-coverage 0..1] [--face-smooth 0..1] "
+                                 "[--dump-pq PATH] [--dump-p010 PATH] [--skin-look 0..1 (default 0.86; 0 = off, byte-identical)] [--face-detect|--no-face-detect (default on)] [--face-every N] [--face-max-coverage 0..1] [--face-smooth 0..1] "
                                  "--budget-factor: finite >= 1 with float32 factor*203 finite; --amp-max: finite >= 203 with float32 5*(amp_max-203) finite; --display-peak: finite > 203 and <= 10000");
     if (o.white != "shot" && o.white != "frame")
         throw std::runtime_error("--white must be shot or frame");
@@ -187,6 +188,10 @@ Options parse(int argc, char** argv)
         throw std::runtime_error("--face-max-coverage must be in [0,1]");
     if (!(o.face_smooth >= 0.0f && o.face_smooth <= 1.0f))
         throw std::runtime_error("--face-smooth must be in [0,1]");
+    if (!(o.skin_look >= 0.0f && o.skin_look <= 1.0f))
+        throw std::runtime_error("--skin-look must be in [0,1]");
+    if (o.skin_look == 0.0f)
+        o.face_detect = false;
     if (o.start < 0 || (o.seconds <= 0 && o.seconds != -1))
         throw std::runtime_error("--start must be >= 0 and --seconds > 0");
     if (!std::isfinite(o.start) || !std::isfinite(o.seconds) || !std::isfinite(o.emult) ||

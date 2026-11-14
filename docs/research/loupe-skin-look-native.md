@@ -169,3 +169,20 @@ end-to-end dump of the shipped C++ `face_mask` buffer; subjective visibility not
 **For Loupe:** safe to re-enable with skin-LOOK default-off (byte-identical to base), treating it as
 a verified single-point fix, not a general robust skin protection. Broad robustness testing is the
 next goal before relying on it across scenes.
+
+## Default on in `state_aware_gpu` (user decision, 2026-11-14)
+
+`state_aware_gpu` now defaults to `--skin-look 0.86` with YuNet face detection on.
+- Off: `--skin-look 0` (also disables detection; byte-identical to base).
+- Whole-frame skin gate without faces: `--no-face-detect` (all-ones mask).
+- `state_aware_stream`, `state_aware_chain`, `calib_observe`, `v4_probe` and the Python research
+  render tools are unchanged (off), so rated sessions and the meters protocol stay reproducible.
+  `gpu_resident_check.py` pins `--skin-look 0` because it compares GPU against the stream.
+- Basis: v10 9.91 -> 2.49 deg and clean-shot checks above; not validated on the rated set.
+
+Verified on v10 (`D>J>V`, 2 s, lossless-HEVC local clip; `cmake-build-director/skin-look-default-check/`):
+`--skin-look 0` is deterministic and its output is independent of the face mask (with/without
+`--no-face-detect` byte-identical), so off reproduces the pre-change formation exactly; the default
+differs from off (protection engages) and `--no-face-detect` differs from the default (face gating
+active). A GPU-vs-stream PQ gap of 37 codes on this clip is a decode-path difference, not a skin-LOOK
+effect; GPU/stream byte parity is covered by `gpu_resident_check.py` on its own cases.
