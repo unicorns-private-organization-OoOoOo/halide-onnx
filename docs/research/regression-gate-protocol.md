@@ -30,7 +30,8 @@ clips from the v4 review. The set is frozen here; adding clips requires a dated 
   shadow_crush — using the thresholds/definitions frozen in the meters protocol; only meters validated
   on synthetic damage are hard flags, others reported.
 - **Chroma guard**: global/skin visibility peak, radial growth, hue change (nominal critic; ranking
-  signal, not a verdict).
+  signal, not a verdict). Regression flag: candidate peak > default × (1 + 0.10) — a *relative*
+  tolerance, since the critic is uncalibrated (model units, not JNDs).
 - All measured against the same source window/crop/peak; serial G:, BelowNormal, C: outputs.
 
 ## 4. Decision rule (frozen)

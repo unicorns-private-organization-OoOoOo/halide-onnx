@@ -285,7 +285,7 @@ def compare_clip(key, d, c, hard, args):
         dp = peak((d.get("chroma") or {}).get("evidence"), region)
         cp = peak((c.get("chroma") or {}).get("evidence"), region)
         chroma[region] = {"default": dp, "candidate": cp, "delta": diff(cp, dp)}
-        if cp is not None and cp > (dp if dp is not None else 0.0) + args.chroma_tol:
+        if cp is not None and dp is not None and cp > dp * (1.0 + args.chroma_tol):
             chroma_regs.append(region)
     if chroma_regs:
         regs.append("chroma_peak:" + ",".join(chroma_regs))
@@ -381,7 +381,8 @@ def main():
     p.add_argument("--default-dir", help="directory of per-shot default renders; omit to use cached clean renders")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--hard-meters", default=",".join(LM.THRESHOLDED))
-    p.add_argument("--chroma-tol", type=float, default=CHROMA_TOL)
+    p.add_argument("--chroma-tol", type=float, default=CHROMA_TOL,
+                   help="relative chroma-peak increase tolerance, fraction (0.1 = 10%%)")
     p.add_argument("--strength-tol", type=float, default=STRENGTH_TOL)
     args = p.parse_args()
     if args.stage == "measure":
