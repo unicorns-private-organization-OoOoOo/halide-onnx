@@ -10,6 +10,9 @@ class SaFormation : public Generator<SaFormation> {
 public:
     Input<Buffer<float, 3>> input{"input"};
     Input<Buffer<float, 1>> budget{"budget"};
+    Input<float> look{"look", 1.25f};
+    Input<float> amp_max{"amp_max", 700.0f};
+    Input<float> peak_nits{"peak_nits", 1000.0f};
     Output<Buffer<float, 3>> output{"output"};
 
     void generate() {
@@ -51,7 +54,7 @@ public:
         const Expr meanY5 = frameMoments_()[1] / max(count, 1.0f);
         const Expr limit = budget(0);
         const Expr candidateA = (limit - kW * meanY) / select(meanY5 > 0.0f, meanY5, 1.0f);
-        const Expr amplitude = select(meanY5 > 0.0f, min(kN - kW, max(0.0f, candidateA)), kN - kW);
+        const Expr amplitude = select(meanY5 > 0.0f, min(amp_max - kW, max(0.0f, candidateA)), amp_max - kW);
 
         const float u1 = 0.9199004885904384f;
         const float u2 = 0.3921518724819161f;
@@ -147,9 +150,9 @@ public:
         const Expr direc = primFrom(0.42f, 0.46f, invRecRise, dsc) - primFrom(0.52f, 0.60f, invRecFall, dsc);
         const Expr dnet = didip - 2.0f * direc;
         const Expr deficit = 0.25f * dskin * max(dnet, 0.0f);
-        const Expr rdip = select(ds > 1e-4f, clamp(1.25f - deficit / max(ds, 1e-4f), 1.0f, 1.25f), 1.25f);
-        const Expr deficitPx = (1.25f - rdip) * (kLook - 1.0f) * 4.0f;
-        rpxf_(x_, y_) = clamp(kLook - deficitPx, 1.0f, kLook);
+        const Expr rdip = select(ds > 1e-4f, clamp(look - deficit / max(ds, 1e-4f), 1.0f, look), look);
+        const Expr deficitPx = (look - rdip) * (look - 1.0f) * 4.0f;
+        rpxf_(x_, y_) = clamp(look - deficitPx, 1.0f, look);
 
         const Expr y0 = yy;
         const Expr zr = zr0;
@@ -195,11 +198,10 @@ public:
 
         const Expr ySq = y0 * y0;
         const Expr yQuad = ySq * ySq;
-        const Expr tone = min(kP, y0 * (kW + amplitude * yQuad));
-
-        const Expr inversePeak = 1.0f / kP;
+        const Expr tone = min(peak_nits, y0 * (kW + amplitude * yQuad));
+        const Expr inversePeak = 1.0f / peak_nits;
         const Expr uu = tone * inversePeak;
-        const Expr jj = (kP - tone) * inversePeak;
+        const Expr jj = (peak_nits - tone) * inversePeak;
         auto alloc = [&](const Expr &z0, const Expr &z1, const Expr &z2, const Expr &a0, const Expr &a1,
                          const Expr &a2) -> Tuple {
             const Expr mm = max(jj, max(a0, max(a1, a2)));
@@ -210,9 +212,9 @@ public:
                             eighthPower(a2 * inverseM);
             const Expr denom = sqrt(sqrt(sqrt(select(ss > 0.0f, ss, 1.0f))));
             const Expr cc = rpxW * js / denom;
-            const Expr o0 = clamp(tone * (1.0f + cc * z0), 0.0f, kP);
-            const Expr o1 = clamp(tone * (1.0f + cc * z1), 0.0f, kP);
-            const Expr o2 = clamp(tone * (1.0f + cc * z2), 0.0f, kP);
+            const Expr o0 = clamp(tone * (1.0f + cc * z0), 0.0f, peak_nits);
+            const Expr o1 = clamp(tone * (1.0f + cc * z1), 0.0f, peak_nits);
+            const Expr o2 = clamp(tone * (1.0f + cc * z2), 0.0f, peak_nits);
             return Tuple(o0, o1, o2);
         };
         const Expr heldA0 = rpxW * (jj * max(-zk0, 0.0f) + uu * max(zk0, 0.0f));
@@ -238,6 +240,7 @@ public:
         frameMoments_.gpu_single_thread();
         output.compute_root().bound(c_, 0, 3).reorder(c_, x_, y_).unroll(c_).gpu_tile(x_, y_, xo, yo, xi, yi, 32, 8,
                                                                       TailStrategy::GuardWithIf);
+        output.specialize(peak_nits == 1000.0f);
         coordinates_.compute_at(output, xo).bound_extent(x_, 34).bound_extent(y_, 10).gpu_threads(x_, y_);
         horizontal_.compute_at(output, xo).bound_extent(x_, 32).bound_extent(y_, 10).gpu_threads(x_, y_);
         g1f_.compute_at(output, xo).bound_extent(x_, 32).bound_extent(y_, 8).gpu_threads(x_, y_);
@@ -248,9 +251,6 @@ public:
 
 private:
     static constexpr float kW = 203.0f;
-    static constexpr float kN = 700.0f;
-    static constexpr float kP = 1000.0f;
-    static constexpr float kLook = 1.25f;
     static constexpr int kRowsPerPartial = 2;
     static constexpr int kLaneCount = 128;
     static constexpr int kTermsPerLane = 256;

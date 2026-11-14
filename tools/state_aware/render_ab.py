@@ -17,9 +17,10 @@ import numpy as np
 import joint_sweep as JS
 import stages as S
 
+import os
 BIN = Path("C:/converter-project/halide-onnx-lib/cmake-build-release/_deps/ffmpegsdk-src/bin")
 FFMPEG = str(BIN / "ffmpeg.exe")
-STREAM = "C:/converter-project/halide-onnx-lib/cmake-build-release/bin/state_aware_stream.exe"
+STREAM = os.environ.get("SA_STREAM", "C:/converter-project/halide-onnx-lib/cmake-build-release/bin/state_aware_stream.exe")
 OUT = Path("G:/state-aware/ab")
 SECONDS = 10.0
 WIDTH = 1920
@@ -31,12 +32,20 @@ def geometry(source):
     return crop_w, crop_h, crop_x, crop_y, int(round(crop_h * WIDTH / crop_w / 2)) * 2
 
 
-def decode_command(source, start, seconds, frames=None):
+def decode_command(source, start, seconds, frames=None, hwaccel=False):
     crop_w, crop_h, crop_x, crop_y, height = geometry(source)
     vf = (f"crop={crop_w}:{crop_h}:{crop_x}:{crop_y},scale={WIDTH}:{height}:flags=lanczos+accurate_rnd+full_chroma_int+bitexact"
           f":in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le")
-    command = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{start:.3f}", "-i", source["path"],
-               "-map", "0:v:0", "-an", "-sn", "-vf", vf]
+    command = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{start:.3f}"]
+    if hwaccel:
+        formats = {"yuv420p": "nv12", "yuv420p10le": "p010le", "yuv420p12le": "p016le",
+                   "yuv444p": "yuv444p", "yuv444p10le": "yuv444p16le", "yuv444p12le": "yuv444p16le"}
+        pixel_format = source.get("pix_fmt")
+        if pixel_format not in formats:
+            raise ValueError(f"No CUDA download format for {pixel_format}")
+        command += ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
+        vf = f"hwdownload,format={formats[pixel_format]}," + vf
+    command += ["-i", source["path"], "-map", "0:v:0", "-an", "-sn", "-vf", vf]
     command += ["-frames:v", str(frames)] if frames else ["-t", f"{seconds:.3f}"]
     return command + ["-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"], height
 
@@ -51,7 +60,7 @@ def encode_command(height, fps, path):
     NVENC on its own wrote transfer 1 (BT.709) into the bitstream, so players treated the stream as SDR."""
     return [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gbrp16le",
             "-s", f"{WIDTH}x{height}", "-r", fps, "-color_range", "pc", "-i", "pipe:0",
-            "-vf", "scale=out_color_matrix=bt2020nc:in_range=pc:out_range=tv,format=p010le",
+            "-vf", "scale=out_color_matrix=bt2020:in_range=pc:out_range=tv,format=p010le",
             "-c:v", "hevc_nvenc", "-profile:v", "main10", "-preset", "p7", "-bf", "0", "-rc", "vbr", "-cq", "16", "-b:v", "0",
             "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-color_range", "tv",
             "-bsf:v", "hevc_metadata=colour_primaries=9:transfer_characteristics=16:matrix_coefficients=9:video_full_range_flag=0",

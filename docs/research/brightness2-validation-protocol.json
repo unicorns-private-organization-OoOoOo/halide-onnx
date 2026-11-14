@@ -1,0 +1,349 @@
+{
+ "schema": 1,
+ "experiment": "brightness2-fresh-film-usability",
+ "protocol_version": 1,
+ "status": "design_complete_sources_required",
+ "authorization": "Protocol preparation only; user selected fresh_full_films over trailers or newwindowsfromoldfilms",
+ "ready_for_review": false,
+ "cohort_bound": false,
+ "models_fitted": false,
+ "stimuli_prepared": false,
+ "question": "Does the predeclared bounded full-shot mean usability procedure improve prospective recorded usability prediction over the old-data constant on new full-film titles?",
+ "scope": {
+  "primary": "bounded_dense_mean",
+  "diagnostic_comparators": [
+   "bounded_sparse_mean",
+   "bounded_dense_extrema",
+   "unbounded_dense_mean",
+   "old_training_prevalence_constant"
+  ],
+  "training_labels": "Only the33definitebrightness1candidates;6uncertainexcluded. No newlabels, candidatevalues or titlecontent enter preprocessing/model selection/fitting.",
+  "interpretation": "Prospective small single-reviewer research screen on a supplied convenience pool, not deployment validation or a representative population sample. Six title clusters, not 48 independent observations."
+ },
+ "input_sha256": {
+  "G:/state-aware/inventory-films.json": "d88598a1ea60c94247192533d55bc5028d278cee1e263b3461dcd457a31110f2",
+  "G:/state-aware/inventory-v2.json": "723451ef548b063befef7946f40fb76ec0764048051290b31438b0ffdf1cd2b0",
+  "C:/converter-project/halide-onnx-scene-director/cmake-build-director/overnight-v1/contract.json": "afe8aeb82c399c380a8b224789d0a0ad24cd06d6f8193036d89d77498f8033ce",
+  "C:/converter-project/halide-onnx-scene-director/cmake-build-director/brightness1-critic-audit-v1/session_snapshot.json": "aba7849977db367cb3c64769e37fdeec74153c7b224814ccc2809f5e22c01f1d",
+  "C:/converter-project/halide-onnx-scene-director/tools/state_aware/loupe.py": "88d565f719fd7dcbd07d6dfb5429384619762297710065b99e475a12094a0ef2",
+  "C:/converter-project/halide-onnx-scene-director/tools/state_aware/split-films.json": "98530ec17ef419ff8886797290df02990b0688b12bb1dd7ace1a6454a70480ef",
+  "C:/converter-project/halide-onnx-scene-director/tools/state_aware/split.json": "67963cff7cf3cec540896230ea5bfe4ec16804f8eb217f3ed946a719b29eb793",
+  "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-critic-experiment-v1\\contract.json": "1bfe317acb5f902075ca1c4e7958ac8c3d1831eea7039336c51a46fb03697eba",
+  "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-critic-experiment-v1\\designs.json": "d1c1bd467c02a828f3834b06c49459fbb55191aedb067265d85f59e494eb1df4",
+  "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-critic-experiment-v1\\designs.npz": "0a5f6f02ef1dc3cce65a6e429fe5ff0688243056d91d9881e193daf06a32cfcc",
+  "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-critic-experiment-v1\\results.json": "0f7775bbb6956ac93302123e482461cc566fafb9c13c8acad2048b29df7a6fc8",
+  "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-critic-experiment-v1\\verification.json": "77ca538341af066e239345f40ecb0db558b2ebf13269f06d2e455a2275e16066",
+  "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-critic-bounded-v1\\contract.json": "c8e4d7160f45ad006cad08bc1aaa74221e789e268825297aae814d2ae07518bf",
+  "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-critic-bounded-v1\\results.json": "9d160b8c1cf2b7c4d26249a5c044e51601515e176175b3a6f0e068ca42358fb5",
+  "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-critic-bounded-v1\\verification.json": "f8bef0667dabb8deaad9352affbc1aaec09590e6a01a3ee0e8811184c34d0dca",
+  "C:\\converter-project\\halide-onnx-scene-director\\tools\\state_aware\\brightness_critic_model.py": "826ba3aaedc8e53b66638061f0d96020a5bc2411e029a34567057726d067002f",
+  "C:\\converter-project\\halide-onnx-scene-director\\tools\\state_aware\\experiment_brightness_critic.py": "7f88b4809a289bb3d299a7f5b063d74549ded0c65f042147f8f725be8747424a",
+  "C:\\converter-project\\halide-onnx-scene-director\\tools\\state_aware\\experiment_brightness_bounded.py": "a491c4ceec99dcd7803e882740954eaa78e30e7b80588a3f851c5e6dfd53f29c",
+  "C:\\converter-project\\halide-onnx-scene-director\\tools\\state_aware\\loupe_choice.py": "b3a3c6fee035d6fc005a00d778de3c81d62b392a11130552b014697e52bb8391",
+  "C:\\converter-project\\halide-onnx-scene-director\\tools\\state_aware\\render_brightness.py": "ab9e7be63636600acc6e7ee2367d600a2a532d1d02cd65d141e4dcdf017fbbf2",
+  "C:\\converter-project\\halide-onnx-scene-director\\tools\\state_aware\\brightness_review.py": "85b4b893b561d11e49d0b6ed8757a3d5318cad95745b61c44fc4295a248d312c",
+  "C:\\converter-project\\halide-onnx-scene-director\\tools\\state_aware\\brightness_review.lua": "b39215fb133ddfc2667e3d110933d66d236841df98e5c544c66668c2e7f8459b",
+  "C:\\converter-project\\halide-onnx-scene-director\\tools\\state_aware\\retest_session.py": "f88c10410c3b2341bdbf854ac450fae49b97dec50ddf149f1cb6dca748d72c0c"
+ },
+ "source_prerequisite": {
+  "required": 6,
+  "kind": "additional full-length SDR feature-film titlegroups",
+  "currently_eligible_catalog_groups": 0,
+  "catalog_audit": {
+   "sources": 42,
+   "canonical_title_groups": 25,
+   "all_have_known_prior_human_exposure": true
+  },
+  "not_substitutable": [
+   "trailers",
+   "newwindowsfromoldtitlegroups",
+   "anotherencodeofexposedtitle",
+   "sequels/franchisesofexposedgroups"
+  ],
+  "delivery": "User supplies accessiblelocalpaths for6qualifyingSDRfilms before separatepreparationauthorization; extraeligiblefilms becomeorderedreserves"
+ },
+ "exposure": {
+  "excluded_canonical_groups": [
+   "12_12_12",
+   "1917",
+   "1992",
+   "2012",
+   "ad_astra",
+   "agatha_all_along",
+   "ahsoka",
+   "alien_romulus",
+   "barbie",
+   "black_panther",
+   "blade_runner_2049_2017_nordic_2160p_sdr_bluray_dts_hd_ma_truehd_7_1_atmos_x265_nortekst",
+   "budapest",
+   "cat_in_the_hat",
+   "civil_war",
+   "clayface",
+   "drive",
+   "dune_2021",
+   "dune_part_two",
+   "dunkirk",
+   "f1",
+   "ferrari",
+   "hereditary",
+   "hexed",
+   "hunger_games",
+   "inside_out_2_2024_nordic_eng_2160p_sdr_web_dl_ddp5_1_atmos_h_265_nortekst",
+   "john_wick",
+   "mad_max",
+   "matrix_1999",
+   "matrix_reloaded",
+   "matrix_revolutions",
+   "minecraft",
+   "nocturne",
+   "oppenheimer",
+   "project_hail_mary",
+   "quiet_place",
+   "severance_s01",
+   "silo_s01",
+   "spider_verse_across",
+   "spider_verse_into",
+   "stick_s2",
+   "the_batman",
+   "the_batman_2022_nordic_2160p_sdr_bluray_dts_hd_ma_truehd_7_1_atmos_x265_nortekst",
+   "the_beekeeper_2",
+   "the_boy_and_the_heron",
+   "the_end_of_oak_street",
+   "the_odyssey",
+   "top_gun_maverick",
+   "top_gun_maverick_2022_nordic_imax_2160p_sdr_bluray_dts_hd_ma_truehd_7_1_atmos_x265_nortekst",
+   "toy_story_5",
+   "visionquest",
+   "wonka_2023_2160p_web_dl_ddp5_1_atmos_sdr_h265_aoc"
+  ],
+  "basis": "Conservative union of ALL prior film/trailer inventories plus knownhumanLoupev5/brightness1titleledgers, notjustdirectratings",
+  "identity": "Pinnedloupe.title_group plus explicit releaseyear/franchisefamily aliasledger; never infer unfamiliarfilename meansunexposed",
+  "requirements": "No prior projecthumanratings,tuning,featureanalysis or learnedcontexttraining onselectedtitle/family; unknowndocumentedexposure failseligibility untilresolved",
+  "limits": "No claim of absence from externalpretraining of genericdetectors; no learnedsceneencoder isused"
+ },
+ "source_eligibility": {
+  "CFR_rates": [
+   "24000/1001",
+   "24/1"
+  ],
+  "minimum_source_width": 1920,
+  "colour": "verified SDR BT709 source; no PQ/HLG or newHDR-to-SDRconversion",
+  "shot_metadata": "Frozen full sourceidentity, duration, content_start/end, orderedcuts, crop, exactrate andsource-only QC; noquality/brightness/modelselection",
+  "frame_count": 144,
+  "nominal_seconds": 6,
+  "edge_guard_seconds": [
+   300,
+   600
+  ],
+  "minimum_shot_seconds": 6.5,
+  "within_cut_margin_seconds": 0.25,
+  "minimum_start_separation_seconds": 600,
+  "window_start": "Firstdecodedframeat/after(round(segment_start+.25,3)); recordactualPTS/frames, requireall144framesinsideonecutsegmentwithmargin",
+  "crop": "Existing source-only per-window letterboxcroprule, pinnedimplementation; samecropanddecodedframesforallfourcells"
+ },
+ "sampling": {
+  "seed": 202611092,
+  "ordering": "Rank by SHA256(UTF-8 compact JSON [seed, domain, identity]); ascending digest, then serialized identity bytes for an exact digest tie. Serialization: ensure_ascii=false, separators=(',', ':'), no whitespace/newline, arrays/scalars only; seed integer, boundary times fixed-three-decimal strings.",
+  "title_identity": "canonical_title_group; choosefirst6eligible distinctfranchisefamilies afterpoolfreeze; excludeothersasorderedreserves",
+  "source_version": "Ifmultiplecopiesofa newtitle, choosenumericallyhighestresolution, thenhighestbitdepth, thenlexicalcanonicalpath beforemodeloutputexists;pinfilebytes",
+  "shot_identity": "[canonical_group,source_sha256,segment_start_in_fixed3decimal_seconds,segment_end_in_fixed3decimal_seconds]",
+  "domains": {"title": "titles", "segment": "segments", "review_shot": "review-shots", "candidate_label": "candidate-labels", "initial_candidate": "initial-candidate"},
+  "review_shot_identity": "The selected segment identity [canonical_group,source_sha256,start_string,end_string]; assign public v01..v12 in review-shots rank order.",
+  "candidate_identity": "[selected_segment_identity, delivered_full_sequence_sha256, timing_sha256, presentation_metadata_sha256]; these digests identify a deduplicated stimulus class.",
+  "candidate_labels": "Sort unique candidate identities by candidate-labels rank within shot; assign c01..cK in that order. Initial candidate is the minimum initial-candidate rank of those same identities. Retain realized order and mapping.",
+  "two_shots": "rankalleligiblesegments; selectlexicographicallyfirst pair ofrankpositions withdistinctsegments andstarts>=600sapart; avoidsrandomgreedydeadend; noeligiblepairmeans technicalineligible title",
+  "reserve_policy": "Freezecompleteeligiblepool/ranksbeforeselection; forpre-reviewtechnicalfailures takefirstremainingvalidrankedpair/title; preservefailureandreplacementlog",
+  "allowed_pre_review_failures": [
+   "sourceunavailableorchangedbytes",
+   "decodecorruption",
+   "unsupportedSDR/rate/geometry",
+   "insufficientcompleteframes/cutcrossing",
+   "invalidcrop",
+   "HDR10/timing/encodeverificationfailure"
+  ],
+  "not_failures": [
+   "lowbrightness",
+   "poor-lookingactualconversion",
+   "modeldisagreement",
+   "sameoutputs",
+   "uncertainorunfavorablehumanverdict",
+   "titlecardmerelyuninteresting"
+  ],
+  "after_review_starts": "No source/window/candidate substitution; interruptedreviewmayresumeidenticalverifiedbytes; unresolvedtechnicalfailure makesprimarypanelinconclusive"
+ },
+ "panel": {
+  "title_groups": 6,
+  "shots_per_title": 2,
+  "shots": 12,
+  "cells_per_shot": 4,
+  "nominal_candidates": 48,
+  "maximum_unique_judgments": 48,
+  "minimum_unique_judgments_if_allcellsidentical": 12,
+  "pair_trials": 0,
+  "hidden_repeats": 0,
+  "cells": [
+   {
+    "id": "b0a0",
+    "budget_factor": 1.1,
+    "amp_max": 700.0
+   },
+   {
+    "id": "b0a1",
+    "budget_factor": 1.1,
+    "amp_max": 1500.0
+   },
+   {
+    "id": "b1a0",
+    "budget_factor": 1.6,
+    "amp_max": 700.0
+   },
+   {
+    "id": "b1a1",
+    "budget_factor": 1.6,
+    "amp_max": 1500.0
+   }
+  ],
+  "fixed": {
+   "order": "D>J>V",
+   "gain": 1.6,
+   "deband_floor": 4.0,
+   "emult": 1.0,
+   "look": 1.25,
+   "v4_fixes": "ptw,taper,sky",
+   "white": "shot",
+   "reference_white_nits": 203,
+   "channel_ceiling_nits": 1000,
+   "output_width": 1920
+  },
+  "identity": "Dedupwithcomplete144frame decoded10bitYUV+PTS+presentationmetadata beforemodelprediction/review;retaincellaliases;uniqueclassesgetonejudgment",
+  "HDR10": "sameverifiedMain10/PQ/BT2020/limitedrange+ST2086perkeyframe;lightmetadataequalacrossallalternativesper-shotusingmaxacrosscells;pinencodercommands"
+ },
+ "final_model_recipe": {
+  "after_separate_authorization_only": true,
+  "training_candidate_ids": [
+   "b01/c01",
+   "b01/c02",
+   "b01/c03",
+   "b01/c04",
+   "b02/c01",
+   "b02/c02",
+   "b02/c03",
+   "b04/c01",
+   "b04/c02",
+   "b04/c03",
+   "b04/c04",
+   "b05/c01",
+   "b05/c02",
+   "b05/c03",
+   "b05/c04",
+   "b06/c01",
+   "b06/c02",
+   "b06/c03",
+   "b07/c01",
+   "b07/c02",
+   "b07/c03",
+   "b08/c01",
+   "b08/c02",
+   "b08/c03",
+   "b08/c04",
+   "b10/c01",
+   "b10/c02",
+   "b10/c03",
+   "b10/c04",
+   "b11/c01",
+   "b11/c02",
+   "b11/c03",
+   "b11/c04"
+  ],
+  "cv": "5oldlabelbearingtitleLOTO;innertrainingonlypreprocess;equaleligible-title/shot/candidateweightedlogloss;skipoldalluncertaintitle;largestlambda within1e-12ofmin",
+  "lambdas": [
+   0.1,
+   1.0,
+   10.0
+  ],
+  "refit": "onefitperdeclaredlearnedprocedureonall33olddefinitecandidatesafteroldCVselection;NOTreuseouterfoldweightsorconstants",
+  "preprocess": "v1medianimpute/populationstd;dropallmissingorstd<=1e-12;bound3tanh(z/3)onlyboundedprocedures;nosubsequentrescale",
+  "objective": "oldweightedbinaryCE+lambda/2slopenorm\u00b2;unpenalizedintercept;oldconvergencecriteria",
+  "constant": "singleold-datahierarchicalweightedprevalence, frozenbeforefreshcandidatefeatures orlabels",
+  "freeze_before": "Finalweights/scalers/lambdas/codehasheslocked BEFORE measurement/prediction onfreshcandidates; source-onlyeligibilitycannotusepredictions"
+ },
+ "review": {
+  "mode": "explicitcritic_only",
+  "question": "Is this candidate acceptable for this shot without requiring correction?",
+  "responses": [
+   "usable",
+   "reject",
+   "uncertain",
+   "skipped"
+  ],
+  "unreviewed": "notterminal,neverimplicitusable",
+  "uncertain": "notbinarylabel,not.5",
+  "skip": "terminalunknown,notreject",
+  "order": "domain-separatedhashrandomshotorder, candidate-labelpermutation,andinitialcandidateposition; freezeexactrealizedschedule",
+  "blinding": "No modelidentity/scores/parameters/expectedoutcomes/privatemapping inUI; sourcecontentmayberecognized,notclaimedsourceblind",
+  "instructions": "Viewonecomplete144frameclipbeforedefiniteverdict; freepause/replay/time-preservingswitch; giveabsoluteusabilitynotrelativefavorite;multiple/all/noalternativesmayusable",
+  "issues": "Optionalonlyafterverdict;emptymeansunreported;Otherrequiresnonblanktext;nosuggesteddefectfrommodel",
+  "save": "Append-onlymanifest-boundverdicts/revisions;explicitpartialsave/resume;finalstatusperuniqueclass;freezeallterminalrowsbeforeanalysis",
+  "conditions": "SameuserHDRdisplay/player/roomsettings;recordoperatorreportedconditions,neverchangeautomatically",
+  "completion": "Alluniquecandidatesexplicitlyterminal, includinguncertain/skip; noresultspeeking orautomaticearlystop; breaksallowed",
+  "workload": "12 scenes of 144 frames, up to 48 unique candidate judgments, zero A/B preferences and no hidden repeats. One full play per candidate is at most 288.288 seconds of video; deliberation time is not estimated."
+ },
+ "freeze_sequence": [
+  "designprotocolandcurrentexposureledger(now)",
+  "after6newfilmssuppliedandpreparationapproved:sourcepool/exposurealiases/eligiblewindows/reserves+bindingmanifest",
+  "old-dataCV/finalfit+modelhashesbeforefreshfeaturemeasurement",
+  "render/dedup/HDRtimingverification+neutralmanifest",
+  "extractfull144framefeatures+predictallproceduresonce;commitprivatescores/logits/filehashes beforeanyhumanrating",
+  "promptuserthatratingready;completecritic-onlypanelwithoutunblinding",
+  "closerawlogs+hashes;unsealallresults,scoreonce,noautomaticretraining/deployment"
+ ],
+ "metrics": {
+  "primary": "pairedtitlemacro loglossdifference(primaryminusoldconstant) ondefiniteuniquecandidates;equaltitles/equaleligible-shots/equaldefinitecandidates",
+  "secondary": [
+   "same-observationmacroBrier",
+   "pooledlogloss/Brier/accuracywithfrozen.5tiecredit",
+   "all6titlecountsanddeltas",
+   "toprawlogittieswithin1e-12splitmassoverall12shots,usable/reject/uncertain/skippedseparate"
+  ],
+  "fixed_panel_sensitivity": "Within each title, weight each unique candidate by 1/(2*K_shot); definite contributions stay fixed and unknown contributions use min/max over y=0/1. These produce normalized per-title [l_t,u_t] for logloss and Brier. Global bounds are the arithmetic mean of the six title bounds, equivalently candidate weight 1/(6*2*K_shot). These are sensitivity bounds, not CIs or imputed truths.",
+  "top_reject_interval": "[rejected_top_mass/12,(rejected+uncertain+skipped_top_mass)/12];norenormalizingawayunknowns"
+ },
+ "decision": {
+  "epsilon": 1e-12,
+  "meaning": "operationalresearchscreenonly;notpoweredorsafetythreshold;nopracticaleffectmarginestablished",
+  "integrity": "technical/protocolinvalidityorunfinishedreview=>INCONCLUSIVE/incomplete;fewerthan5titleswithdefiniteverdicts=>INCONCLUSIVE",
+  "observed_pass": "Delta_LL_def<-eps AND at least4title_delta_def<-eps AND Delta_Brier_def<=eps",
+  "GO": "observedpass AND fixedpanelU_LL<-eps AND U_Brier<=eps AND atleast4title_upperLL<-eps;meansadvanceonlytoseparatelyauthorizedvalidation",
+  "MISS": "observedscreenfails AND (L_LL>=-eps OR L_Brier>eps OR fewerthan4title_lowerLL<-eps)",
+  "INCONCLUSIVE": "allothercases,includingmissing-labeldependentapparentsuccess",
+  "secondary_procedures": "reportall;cannotreplaceprimaryorchangegateafterfreshlabels"
+ },
+ "authorization_boundary": {
+  "source_intake": "After paths are supplied, provisional read-only path/existence/title/exposure checks may identify likely eligibility from existing metadata. This does not bind a cohort or authorize decoding.",
+  "preparation": "Require explicit preparation authorization before full-file technical registration, probing/cut/crop ingestion, source decoding, cohort binding, model fitting, rendering, measurement or prediction. Exact eligibility is established within this authorized phase.",
+  "review": "Only after technical/media/model/prediction locks and explicit readiness handoff; no rating request during protocol preparation."
+ },
+ "artifact_layout": {
+  "current_design_evidence": "C:/converter-project/halide-onnx-scene-director/cmake-build-director/brightness2-validation-plan",
+  "future_local_work": "C:/converter-project/halide-onnx-scene-director/cmake-build-director/brightness2-validation",
+  "future_review_session": "G:/state-aware/brightness2",
+  "future_private_records": ["key/cohort.json", "key/models.json", "key/render.json", "key/predictions.json", "key/freeze-receipt.json"],
+  "future_public_records": ["manifest.json", "verification.json", "media/", "ratings/critic.jsonl"],
+  "io": "Serial source/media IO; local C: work first, verified serial publication to G:. All paths must be new; refuse overwrite or reuse of prior studies."
+ },
+ "preparation_requirements": [
+  "6qualifyingnewSDRfilmfilesandexplicitpreparationauthorization",
+  "separateexperimentidentity/critic-onlymanifestmode;neverfakepreferencecompletionsorexperimentbrightness1",
+  "rendererplanextensionfornewidentity/seed/framecountwhilepreservingoldstudies",
+  "newprospectiveanalysiswithskipped/unreviewedunknownmassandfixedpanelbounds;oldhelpersonlyhandle3verdictclasses",
+  "actualUI+mediaverificationandpredictioncommitbeforehandoff"
+ ],
+ "prohibitions": [
+  "no current fitting/decoding/rendering/rating",
+  "no inventedsourcepaths orclaimreadycohort",
+  "no sourcepurchase/download",
+  "no newtitlesinoldtraining/preprocessing",
+  "no post-labelsubstitution/thresholdorprocedureselection",
+  "no deploymentorretrainingfromthisprotocol"
+ ]
+}

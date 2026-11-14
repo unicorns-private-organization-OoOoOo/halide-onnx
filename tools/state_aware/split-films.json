@@ -1,0 +1,61 @@
+{
+ "test": [
+  "Barbie (2023) (1080p BluRay x265 SDR DDP Atmos 7.1 English - DarQ HONE).mkv"
+ ],
+ "never_train": [
+  "The.Batman.2022.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst",
+  "Top.Gun.Maverick.2022.NORDiC.IMAX.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst"
+ ],
+ "validation": {
+  "dark": "Blade.Runner.2049.2017.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst",
+  "animation": "Inside.Out.2.2024.NORDiC.eng.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst",
+  "skin_heavy": "Wonka.2023.2160p.WEB-DL.DDP5.1.Atmos.SDR.H265-AOC"
+ },
+ "series_one_title_each": {
+  "Silo S01": [
+   "Silo (2023) S01 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)::Silo (2023) S01E01 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)",
+   "Silo (2023) S01 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)::Silo (2023) S01E02 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)",
+   "Silo (2023) S01 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)::Silo (2023) S01E03 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)",
+   "Silo (2023) S01 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)::Silo (2023) S01E04 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)",
+   "Silo (2023) S01 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)::Silo (2023) S01E05 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)",
+   "Silo (2023) S01 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)::Silo (2023) S01E06 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)",
+   "Silo (2023) S01 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)::Silo (2023) S01E07 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)",
+   "Silo (2023) S01 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)::Silo (2023) S01E08 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)",
+   "Silo (2023) S01 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)::Silo (2023) S01E09 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)",
+   "Silo (2023) S01 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)::Silo (2023) S01E10 (2160p ATVP WEB-DL H265 SDR DDP Atmos 5.1 English - HONE)"
+  ],
+  "Severance S01": [
+   "Severance (2022) S01 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)::Severance (2022) S01E01 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)",
+   "Severance (2022) S01 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)::Severance (2022) S01E02 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)",
+   "Severance (2022) S01 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)::Severance (2022) S01E03 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)",
+   "Severance (2022) S01 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)::Severance (2022) S01E04 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)",
+   "Severance (2022) S01 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)::Severance (2022) S01E05 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)",
+   "Severance (2022) S01 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)::Severance (2022) S01E06 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)",
+   "Severance (2022) S01 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)::Severance (2022) S01E07 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)",
+   "Severance (2022) S01 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)::Severance (2022) S01E08 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)",
+   "Severance (2022) S01 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)::Severance (2022) S01E09 (1080p BluRay x265 SDR DDP 5.1 English - DarQ HONE)"
+  ]
+ },
+ "train": [
+  "A.Quiet.Place.Day.One.2024.NORDiC.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst",
+  "Black.Panther.2018.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst",
+  "Drive.2011.2160p.BluRay.x265.10bit.SDR.DTS-HD.MA.TrueHD.7.1.Atmos-SWTYBLZ.mkv",
+  "Dune.2021.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst",
+  "Dune.Part.Two.2024.NORDiC.2160p.SDR.WEB-DL.DTS-HD.MA.TrueHD.7.1.Atmos.H.265-NorTekst",
+  "Dunkirk.2017.BluRay.1080p.DTS-HD.MA.5.1.AVC.REMUX-FraMeSToR",
+  "F1.The.Movie.2025.NORDiC.REPACK.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst",
+  "Ford.v.Ferrari.2019.NORDiC.REMUX.1080p.BluRay.AVC.DTS-HD.MA.7.1-CDB",
+  "Hereditary.2018.NORDiC.REMUX.1080p.BluRay.AVC.DTS-HD.MA.5.1-CDB",
+  "John Wick (2014) (1080p BluRay x265 SDR DDP Atmos 7.1 English - DarQ HONE).mkv",
+  "Mad Max - Fury Road (2015) (1080p BluRay x265 SDR DDP Atmos 7.1 English - DarQ HONE).mkv",
+  "Oppenheimer (2023) (2160p MA WEB-DL H265 SDR DDP 5.1 English - HONE).mkv",
+  "The Matrix (1999) (1080p BluRay x265 SDR DDP 7.1 English - DarQ HONE).mkv",
+  "The Matrix Reloaded (2003) (1080p BluRay x265 SDR DDP 7.1 English - DarQ HONE).mkv",
+  "The Matrix Revolutions (2003) (1080p BluRay x265 SDR DDP 7.1 English - DarQ HONE).mkv",
+  "The.Grand.Budapest.Hotel.2014.BluRay.1080p.DDP.5.1.x264-hallowed.mkv",
+  "Silo S01",
+  "Severance S01",
+  "Spider-Man.Into.the.Spider-Verse.(2018).2160p.SDR.BluRay.x264.STEREO.WAV-CREATiVE24.mkv"
+ ],
+ "notes": "Barbie test-only. Batman + Top Gun never train. Validation: dark/animation/skin-heavy. Each series counts ONE title."
+}

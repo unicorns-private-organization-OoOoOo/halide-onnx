@@ -45,6 +45,7 @@ public:
     Input<Buffer<float, 3>> input{"input"};
     Input<float> gain{"gain", 1.6f};
     Input<Buffer<float, 2>> gain_map{"gain_map"};
+    Input<float> peak_nits{"peak_nits", 1000.0f};
     Output<Buffer<float, 3>> output{"output"};
 
     void generate() {
@@ -155,7 +156,7 @@ public:
             ynew(x, y) = pq_dec(snew(x, y));
         else
             ynew(x, y) = pow(clamp(snew(x, y), 0.0f, 1.0f), 2.4f);
-        float chlim = is_pq ? 1000.0f : 1.0f;
+        const Expr chlim = is_pq ? Expr(peak_nits) : Expr(1.0f);
         Func lrg("lrg");
         lrg(x, y) = max(max(input(x, y, 0), input(x, y, 1)), input(x, y, 2));
         Expr ratio = select(lum(x, y) > 0.0f, max(ynew(x, y), 0.0f) / max(lum(x, y), 1e-30f), 0.0f);

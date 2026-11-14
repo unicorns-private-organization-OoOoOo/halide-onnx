@@ -6,6 +6,7 @@ namespace {
 class SaBudget : public Generator<SaBudget> {
 public:
     Input<Buffer<float, 3>> input{"input"};
+    Input<float> budget_factor{"budget_factor", 1.1f};
     Output<Buffer<float, 1>> budget{"budget"};
 
     void generate() {
@@ -32,7 +33,7 @@ public:
         RDom remaining(0, superPartialCount_, "budget_remaining");
         frameSum_() = sum(superPartials_(remaining.x), "budget_total");
         const Expr count = Halide::cast<float>(pixelCount);
-        budget(x_) = 1.1f * 203.0f * (frameSum_() / max(count, 1.0f));
+        budget(x_) = budget_factor * 203.0f * (frameSum_() / max(count, 1.0f));
     }
 
     void schedule() {

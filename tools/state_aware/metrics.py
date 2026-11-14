@@ -52,6 +52,14 @@ def source_masks(x_source, code):
     }
 
 
+def halo_masks(x_source, code):
+    v = np.maximum(x_source @ WGT, 0.0) ** (1.0 / 2.4)
+    gradient = np.hypot(nd.sobel(v, 1), nd.sobel(v, 0)) / 8.0
+    edge = gradient > 12.0 * code
+    return {"ring": nd.binary_dilation(edge, iterations=3) & ~nd.binary_dilation(edge, iterations=1),
+            "halo_zone": nd.binary_dilation(edge, iterations=16) & ~edge}
+
+
 def _band(q, sigma):
     return nd.gaussian_filter(q, sigma * 0.5) - nd.gaussian_filter(q, sigma)
 
