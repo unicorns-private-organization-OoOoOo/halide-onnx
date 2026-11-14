@@ -357,6 +357,23 @@ def measure_pair(src, out, base, dist, ref, cuts, skin, ffmpeg, vis_key, family)
     return LM.clean(result)
 
 
+def cache_sources(args):
+    (WORK / "sources").mkdir(exist_ok=True)
+    items = shots()
+    for i, (key, recs) in enumerate(items):
+        cache = WORK / "sources" / f"{key}.npy"
+        if cache.exists():
+            continue
+        rec = recs[0]
+        h, n = LM.lint_height(rec), rec["frames"] or 144
+        src = L.decode(args.ffmpeg, rec["source"]["path"], float(rec["source"]["start"]),
+                       rec["source"]["crop"], "bt709", h, n)
+        if len(src) <= max(IDX):
+            raise RuntimeError(f"{key}: source decoded {len(src)} frames, need {max(IDX) + 1}")
+        np.save(cache, src[list(IDX)])
+        print(f"cache_sources {i + 1}/{len(items)} {key}", flush=True)
+
+
 def measure(args):
     for name in ("manifest.json", "cuts.json", "preflight.json"):
         if not (WORK / name).exists():
@@ -380,11 +397,17 @@ def measure(args):
         if not clean.exists():
             raise RuntimeError(f"clean render missing for {key}; run generate first")
         h, n = LM.lint_height(rec), rec["frames"] or 144
-        src = L.decode(args.ffmpeg, rec["source"]["path"], float(rec["source"]["start"]),
-                       rec["source"]["crop"], "bt709", h, n)
-        if len(src) <= max(IDX):
-            raise RuntimeError(f"{key}: source decoded {len(src)} frames, need {max(IDX) + 1}")
-        src_s = src[list(IDX)]
+        cache = WORK / "sources" / f"{key}.npy"
+        if cache.exists():
+            src_s = np.load(cache)
+        else:
+            src = L.decode(args.ffmpeg, rec["source"]["path"], float(rec["source"]["start"]),
+                           rec["source"]["crop"], "bt709", h, n)
+            if len(src) <= max(IDX):
+                raise RuntimeError(f"{key}: source decoded {len(src)} frames, need {max(IDX) + 1}")
+            src_s = src[list(IDX)]
+            cache.parent.mkdir(exist_ok=True)
+            np.save(cache, src_s)
         base = L.decode(args.ffmpeg, str(clean), None, None, "bt2020", h, NFRAMES)
         skin = np.load(WORK / "masks" / f"{key}.npy")
         shot_cuts = sampled_cuts(cuts[key]["cuts"])
@@ -648,7 +671,7 @@ def write_report(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("stage", choices=("preflight", "generate", "measure", "analyze"))
+    p.add_argument("stage", choices=("preflight", "generate", "cache_sources", "measure", "analyze"))
     p.add_argument("--ffmpeg", default=shutil.which("ffmpeg") or "ffmpeg")
     p.add_argument("--ffprobe", default=shutil.which("ffprobe") or "ffprobe")
     p.add_argument("--shard", type=int, default=0)
@@ -661,6 +684,8 @@ def main():
         sys.exit(0 if preflight(args) else 1)
     elif args.stage == "generate":
         generate(args)
+    elif args.stage == "cache_sources":
+        cache_sources(args)
     elif args.stage == "measure":
         measure(args)
     else:
