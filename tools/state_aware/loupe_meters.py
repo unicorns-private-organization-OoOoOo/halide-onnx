@@ -239,14 +239,20 @@ def clean(obj):
 
 
 def measure_one(rec, baseline, ffmpeg, cuts, src):
+    rid = rec["rid"]
+    print(f"  {rid} decode_pair", flush=True)
     src, out, base = decode_pair(rec, baseline, ffmpeg, src)
     corr = float(np.corrcoef(src.mean(axis=(1, 2, 3)), out.mean(axis=(1, 2, 3)))[0, 1])
+    print(f"  {rid} lint", flush=True)
     lint = L.lint(src, out, skin=L.skin_mask(src))
     result = {"frames": len(src), "alignment_corr": corr,
               "fired": [r for r in lint["fired"] if r in THRESHOLDED], "lint_measures": lint["measures"]}
+    print(f"  {rid} frame_meters", flush=True)
     result.update(frame_meters(src, out, base, cuts))
+    print(f"  {rid} cambi", flush=True)
     with tempfile.TemporaryDirectory(dir=WORK) as td:
         result.update(cambi(ffmpeg, rec["file"], baseline, Path(td) / "cambi.json"))
+    print(f"  {rid} visibility", flush=True)
     vis = visibility(ffmpeg, rec["file"], baseline, key_of(rec["rid"]))
     result.update(region_p99=vis["region_p99"], region_max=vis["region_max"], jod=vis["jod"])
     return clean(result)
@@ -378,6 +384,7 @@ def measure(args):
         if all((WORK / "measure" / f"{key_of(r['rid'])}.json").exists() for r in rs):
             continue
         h, n = lint_height(rs[0]), rs[0]["frames"] or 144
+        print(f"shot {exp}/{shot} src decode", flush=True)
         src = L.decode(args.ffmpeg, rs[0]["source"]["path"], float(rs[0]["source"]["start"]),
                        rs[0]["source"]["crop"], "bt709", h, n)
         for r in rs:
