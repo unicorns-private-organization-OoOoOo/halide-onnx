@@ -206,7 +206,7 @@ def frame_meters(src, out, base, cuts):
     y_out, y_base = L.pq_dec(out), L.pq_dec(base)
     p99, pmax = [], []
     for t in range(len(src)):
-        masks = M.source_masks(src01[t], 1 / 255)
+        masks = M.halo_masks(src01[t], 1 / 255)
         h = M.halo(M.pq_codes(y_out[t]), M.pq_codes(y_base[t]), masks["halo_zone"], masks["ring"])
         p99.append(h["halo_overshoot_p99"])
         pmax.append(h["halo_overshoot_max"])
@@ -300,7 +300,7 @@ def preflight(args):
         bframes = L.decode(args.ffmpeg, str(base), None, None, "bt2020", h, n)
         src01 = (src[:len(bframes)] ** 2.4) @ L.M709_TO_2020.T
         q = M.pq_codes(L.pq_dec(bframes))
-        masks = M.source_masks(src01[0], 1 / 255)
+        masks = M.halo_masks(src01[0], 1 / 255)
         halo = M.halo(q[0], q[0], masks["halo_zone"], masks["ring"])["halo_overshoot_p99"]
         vis = visibility(args.ffmpeg, base, base, "preflight_self")
         results["baseline_self"] = {"pass": halo == 0.0 and vis["region_p99"] == 0.0 and vis["region_max"] == 0.0,
