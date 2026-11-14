@@ -191,9 +191,8 @@ def lint_height(rec):
     return int(round(L.W * crop[1] / crop[0] / 2)) * 2
 
 
-def decode_triple(rec, baseline, ffmpeg):
+def decode_pair(rec, baseline, ffmpeg, src):
     h, n = lint_height(rec), rec["frames"] or 144
-    src = L.decode(ffmpeg, rec["source"]["path"], float(rec["source"]["start"]), rec["source"]["crop"], "bt709", h, n)
     out = L.decode(ffmpeg, rec["file"], None, None, "bt2020", h, n)
     base = L.decode(ffmpeg, str(baseline), None, None, "bt2020", h, n)
     n = min(len(src), len(out), len(base))
@@ -237,8 +236,8 @@ def clean(obj):
     return obj
 
 
-def measure_one(rec, baseline, ffmpeg, cuts):
-    src, out, base = decode_triple(rec, baseline, ffmpeg)
+def measure_one(rec, baseline, ffmpeg, cuts, src):
+    src, out, base = decode_pair(rec, baseline, ffmpeg, src)
     corr = float(np.corrcoef(src.mean(axis=(1, 2, 3)), out.mean(axis=(1, 2, 3)))[0, 1])
     lint = L.lint(src, out, skin=L.skin_mask(src))
     result = {"frames": len(src), "alignment_corr": corr,
@@ -366,23 +365,35 @@ def measure(args):
     index = json.loads((WORK / "baselines" / "index.json").read_text())
     cuts = json.loads((WORK / "cuts.json").read_text())
     (WORK / "measure").mkdir(exist_ok=True)
-    for i, r in enumerate(rows):
+    shots = {}
+    for r in rows:
+        shots.setdefault((r["experiment"], r["shot"]), []).append(r)
+    items = sorted(shots.items())
+    done = 0
+    for i, ((exp, shot), rs) in enumerate(items):
         if i % args.shards != args.shard:
             continue
-        outp = WORK / "measure" / f"{key_of(r['rid'])}.json"
-        if outp.exists():
+        if all((WORK / "measure" / f"{key_of(r['rid'])}.json").exists() for r in rs):
             continue
-        baseline = WORK / "baselines" / f"{index[r['file']]['name']}.mp4"
-        if not baseline.exists():
-            raise RuntimeError(f"baseline missing for {r['rid']}; run render first")
-        d = measure_one(r, baseline, args.ffmpeg, cuts[f"{r['experiment']}/{r['shot']}"]["cuts"])
-        d.update(rid=r["rid"], title=r["title"], experiment=r["experiment"], shot=r["shot"],
-                 candidate=r["candidate"], verdict=r["verdict"], issues=r["issues"], settings=r["settings"],
-                 budget_factor=r["bf"], amp_max=r["amp"], file=r["file"], baseline=str(baseline))
-        outp.write_text(json.dumps(d, indent=1))
-        maybe_delete_baseline(r["file"], index)
-        print(f"measure {i + 1}/{len(rows)} {r['rid']} fired={d['fired']} halo={fmt(d['halo_overshoot_p99'])} "
-              f"banding={fmt(d['banding'])} pumping={fmt(d['pumping_max'])}", flush=True)
+        h, n = lint_height(rs[0]), rs[0]["frames"] or 144
+        src = L.decode(args.ffmpeg, rs[0]["source"]["path"], float(rs[0]["source"]["start"]),
+                       rs[0]["source"]["crop"], "bt709", h, n)
+        for r in rs:
+            outp = WORK / "measure" / f"{key_of(r['rid'])}.json"
+            if outp.exists():
+                continue
+            baseline = WORK / "baselines" / f"{index[r['file']]['name']}.mp4"
+            if not baseline.exists():
+                raise RuntimeError(f"baseline missing for {r['rid']}; run render first")
+            d = measure_one(r, baseline, args.ffmpeg, cuts[f"{exp}/{shot}"]["cuts"], src)
+            d.update(rid=r["rid"], title=r["title"], experiment=r["experiment"], shot=r["shot"],
+                     candidate=r["candidate"], verdict=r["verdict"], issues=r["issues"], settings=r["settings"],
+                     budget_factor=r["bf"], amp_max=r["amp"], file=r["file"], baseline=str(baseline))
+            outp.write_text(json.dumps(d, indent=1))
+            maybe_delete_baseline(r["file"], index)
+            done += 1
+            print(f"measure {done} shot {i + 1}/{len(items)} {r['rid']} fired={d['fired']} halo={fmt(d['halo_overshoot_p99'])} "
+                  f"banding={fmt(d['banding'])} pumping={fmt(d['pumping_max'])}", flush=True)
 
 
 def classify(rows):
