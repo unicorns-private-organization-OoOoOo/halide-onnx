@@ -50,15 +50,18 @@ Two independent causes:
    **λ texture** term `λ·(S·coarse_ref)²` is zero for **any** λ (a dead config dimension); only the coarse
    **μ pedestal** term (`ped_coarse`, mean reference chroma) stays active. Coarse *detection* still works
    (P5 passes; `coarse_delta = hcal·(mean_cand − mean_ref)` is nonzero).
-2. **The isolated band response also exceeds the asymptote — ICtCp→LMS nonlinearity confirmed.** A
-   zero-mean chroma texture was tried to force `coarse_delta=0`, but zero-mean **ICtCp** ≠ zero-mean
-   **RGB** delta after the nonlinear inverse PQ (g=2 measured mean RGB delta `(0.42, −1.15, 6.75)`), so it
-   does not isolate the band. With `disc_radius=1e-60` isolation on zero-mean texture (amplitude .1):
-   g=1.2 band peak **0.370** vs target 0.1; g=2 **1.928** vs 0.5 (both unclamped, ~3.7–3.9× target); g=3
-   **5.347** vs 1.0 (12.5% clipped, excess partly clipping). The consistent unclamped factor confirms
-   `multiplicative_saturation_limit` assumes a multiplicative change in *mechanism-contrast* units, while
-   the stimuli gain in **ICtCp**, which maps nonlinearly (PQ) to LMS contrast (`c_cand ≠ (g−1)·c_ref`).
-   A theorem-hypothesis/test-construction mismatch, not a proof error.
+2. **The isolated band response also exceeds the asymptote; the cause is not fully isolated.** With
+   `disc_radius=1e-60` band isolation: zero-mean texture (amplitude .1) gives g=1.2 **0.370** / g=2 **1.928**
+   / g=3 **5.347** vs targets 0.1/0.5/1.0; textured C_s=.1 gives **2.18 / 14.10 / 52.76**. Turning on
+   pedestal masking (band μ=1) does **not** restore the asymptote: zero-mean peaks barely move
+   (1.928→1.926 at g=2), and textured g=3 attenuates 52.76→24.80 but stays far above 1.0. An unmasked
+   DC/pedestal component is therefore **not a sufficient explanation**. The excess is consistent with
+   `multiplicative_saturation_limit` requiring a multiplicative change in *mechanism-contrast* units with a
+   matching reference mask, whereas the stimuli gain in **ICtCp** (nonlinear PQ→LMS, `c_cand ≠ (g−1)·c_ref`)
+   and the band mask uses reference *deviation-from-mean* while the numerator uses the *full* difference
+   (`:282–286`). The measurements do not cleanly separate these effects; `ped` also varies spatially
+   (textured chroma 0→0.2), not a constant. A theorem-hypothesis/test-construction mismatch, not a proof
+   error; a mechanism-contrast-domain test is needed to validate the asymptote itself.
 
 **Implication:** P3 as frozen does not validate the masking asymptote for this port + ICtCp synthesis.
 To test it properly would require (a) a fixable coarse-reference construction (the coarse λ texture term
