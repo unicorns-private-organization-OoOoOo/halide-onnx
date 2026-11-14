@@ -91,6 +91,8 @@ family. Record the realized magnitude per pair.
 3. One shot, one family: realized magnitude matches requested level within tolerance (e.g. skin hue
    within 0.5°); injection is deterministic (same seed → same frames).
 4. Skin mask coverage recorded per shot; shots with zero skin are excluded from skin families (flagged).
+5. Encode round-trip: `codes_to_raw` → `gbrp16le` encode → decode reproduces the clean frame
+   (max abs error < 1e-3); guards the planar/interleaved layout of the damaged-render encoder.
 
 ## 8. Outputs and acceptance
 
@@ -117,3 +119,18 @@ families (add later if the core six validate). Numerical/native conformance of t
   ±1 PQ-code tolerance was inappropriate.
 - `new_clipping` realized 0.0 on dark shots is expected (no pixels above the clip threshold); such pairs
   are excluded by the visibility gate, not counted as meter misses.
+
+## Amendment 2 (damaged-render planar layout bug; found during measure, after results seen)
+
+- `codes_to_raw` returned pixel-**interleaved** `(H,W,3)` bytes while `S.encode` writes `gbrp16le`
+  (**planar** `(3,H,W)`), scrambling every damaged render. The clean path passes stream planar bytes
+  directly and was unaffected. Symptom: all damaged families showed an identical global scramble
+  (e.g. brightness1_b07 mean_ratio 0.126 vs clean 1.071, p999 −3.7 vs +0.41, halo_p99 ~228 vs 0)
+  independent of the injected distortion.
+- Fix: `codes[..., [1,2,0]].transpose(2,0,1)` before `tobytes()` (commit `e284736`); verified by a
+  codes→raw→codes round-trip and a new preflight `encode_roundtrip` check (§7.5).
+- The first measure's damaged results are **invalid and discarded**: all `generate/*.json`,
+  `damaged/*.mp4`, and non-clean `measure/*.json` were deleted; clean measurements kept. Damaged
+  renders are regenerated with the fixed encoder and re-measured. No damaged result from the first
+  pass is reported. The preflight `global_gate_sanity` did not catch this (a scrambled render still
+  differs from clean), which is why the explicit round-trip guard was added.
