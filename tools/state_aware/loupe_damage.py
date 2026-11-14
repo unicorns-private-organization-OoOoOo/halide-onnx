@@ -64,7 +64,7 @@ def frame_codes(view, t):
 
 
 def codes_to_raw(codes):
-    return np.rint(codes[..., [1, 2, 0]] * 65535.0).astype("<u2").tobytes()
+    return np.rint(codes[..., [1, 2, 0]].transpose(2, 0, 1) * 65535.0).astype("<u2").tobytes()
 
 
 def clean_render(rec, ffmpeg, ffprobe, need_raw=False):
@@ -246,6 +246,15 @@ def preflight(args):
     results["injection_tolerance"] = {"pass": bool(ok), "shot": tol_key, "family": fam,
                                       "requested": val, "realized": realized, "tolerance": tol}
     results["determinism"] = {"pass": bool(raw_a == raw_b), "shot": tol_key, "family": fam, "seed": SEED}
+    rt_raw = codes_to_raw(frame_codes(view, 0))
+    rt_path = WORK / "preflight" / "roundtrip.mp4"
+    S.encode(args.ffmpeg, rt_raw, height, rt_path)
+    rt = L.decode(args.ffmpeg, str(rt_path), None, None, "bt2020", height, 1)
+    rt_base = L.decode(args.ffmpeg, str(clean), None, None, "bt2020", height, 1)
+    rt_err = float(np.max(np.abs(rt[0] - rt_base[0]))) if len(rt) == 1 and len(rt_base) == 1 else 1.0
+    rt_path.unlink()
+    results["encode_roundtrip"] = {"pass": bool(len(rt) == 1 and rt_err < 1e-3), "shot": tol_key,
+                                   "max_abs_error": rt_err}
     if masks["halo_zone"].any():
         _, halo_real, _ = inject_pair("halo", 8.0, view, frames, masks, None)
         results["halo_tolerance"] = {"pass": bool(abs(halo_real - 8.0) <= 4.0), "shot": tol_key,
