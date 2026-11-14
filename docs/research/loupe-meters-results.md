@@ -44,8 +44,11 @@ measured "bright enough" target rather than the setting alone for back-off. The 
 | banding (CAMBI render-baseline) | 0.243 | 1.230 | 2.363 | 44 |
 | pumping (max in-shot log-ratio step) | 0.007 | 0.079 | 0.274 | 44 |
 
-The visibility gate (region p99 > 0) filters nothing: every usable render differs visibly from its
-detail-off baseline, so "all" and "visible" coincide. No threshold is chosen here.
+The `visible` scope is vacuous and is not reported as a separate result: the gate is `region_p99 > 0`,
+which holds for any render that differs from its detail-off baseline at all, so it equals `all` (same
+n and values). That is not a perceptual visibility threshold. A meaningful gate would need a real
+bound (e.g. JOD < 9.6 or a region_max cutoff from the visibility work); the protocol freezes no
+threshold here, so defining one is deferred to a future protocol.
 
 ## 4. Case studies (not statistics)
 
