@@ -148,6 +148,9 @@ target_link_libraries(halide_onnx_media
 add_library(halide_onnx_yunet STATIC src/image.cpp src/yunet.cpp)
 target_link_libraries(halide_onnx_yunet PUBLIC halide_onnx_runtime halide_onnx_media)
 
+add_library(halide_onnx_chroma_critic src/chroma_critic.cpp)
+target_link_libraries(halide_onnx_chroma_critic PUBLIC halide_onnx_options)
+
 if(WIN32)
 add_executable(halide_onnx_demo main.cpp)
 target_link_libraries(halide_onnx_demo PRIVATE

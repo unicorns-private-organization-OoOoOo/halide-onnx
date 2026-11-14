@@ -31,6 +31,9 @@ add_executable(halide_onnx_test_yunet test_yunet.cpp)
 target_link_libraries(halide_onnx_test_yunet PRIVATE halide_onnx_test_support halide_onnx_yunet)
 halide_onnx_stage_ffmpeg(halide_onnx_test_yunet)
 
+add_executable(halide_onnx_test_chroma_critic test_chroma_critic.cpp)
+target_link_libraries(halide_onnx_test_chroma_critic PRIVATE halide_onnx_test_support halide_onnx_chroma_critic)
+
 if(WIN32)
 add_executable(halide_onnx_test_bounded_run test_bounded_run.cpp)
 target_link_libraries(halide_onnx_test_bounded_run PRIVATE
@@ -74,6 +77,7 @@ halide_onnx_guarded_test(media halide_onnx_test_media --fixtures "${fixtures}"
     --sample "${PROJECT_SOURCE_DIR}/ext/samples/mpv-shot0006.jpg"
     --output-dir "${CMAKE_CURRENT_BINARY_DIR}/media-output")
 halide_onnx_guarded_test(yunet_post halide_onnx_test_yunet)
+halide_onnx_guarded_test(chroma_critic halide_onnx_test_chroma_critic)
 halide_onnx_guarded_test(bounded_run halide_onnx_test_bounded_run
     --supervisor "$<TARGET_FILE:halide_onnx_bounded_run>" --compiler "$<TARGET_FILE:halide_onnx_aot>")
 halide_onnx_guarded_test(cuda_target halide_onnx_test_cuda_target --fixtures "${fixtures}"
@@ -91,7 +95,7 @@ set_tests_properties(cuda_configuration_rejection PROPERTIES
 set_tests_properties(onnx_ir emitters_cpu PROPERTIES LABELS "cpu;compiler")
 set_tests_properties(emitters_cuda PROPERTIES LABELS "cuda;compiler")
 set_tests_properties(emitters_cpu emitters_cuda PROPERTIES RUN_SERIAL TRUE)
-set_tests_properties(session_yunet_cpu session_branching_cpu yunet_post bounded_run PROPERTIES LABELS cpu)
+set_tests_properties(session_yunet_cpu session_branching_cpu yunet_post bounded_run chroma_critic PROPERTIES LABELS cpu)
 set_tests_properties(media PROPERTIES LABELS "cpu;media")
 set_tests_properties(session_yunet_cuda session_branching_cuda cuda_target PROPERTIES LABELS cuda)
 set_tests_properties(emitters_cuda session_yunet_cuda session_branching_cuda cuda_target
