@@ -143,4 +143,12 @@ double chroma_norm(Chroma2 u);
 double radial_growth(Chroma2 u, Chroma2 v);
 double hue_chord(Chroma2 u, Chroma2 v);
 Avail<double> reliable_angle(Chroma2 u, Chroma2 v, double threshold);
+
+struct VisibilityScore {
+    Avail<double> peak;
+    Avail<double> exceedance_fraction;
+    ProfileSetStatus profile_set_status = ProfileSetStatus::unavailable;
+};
+
+VisibilityScore visibility_score(const RegionEvidence& region);
 }

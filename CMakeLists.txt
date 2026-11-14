@@ -151,6 +151,11 @@ target_link_libraries(halide_onnx_yunet PUBLIC halide_onnx_runtime halide_onnx_m
 add_library(halide_onnx_chroma_critic src/chroma_critic.cpp)
 target_link_libraries(halide_onnx_chroma_critic PUBLIC halide_onnx_options)
 
+add_executable(halide_onnx_chroma_critic_probe src/chroma_critic_probe.cpp)
+target_link_libraries(halide_onnx_chroma_critic_probe PRIVATE
+    halide_onnx_chroma_critic halide_onnx_media halide_onnx_options)
+halide_onnx_stage_ffmpeg(halide_onnx_chroma_critic_probe)
+
 if(WIN32)
 add_executable(halide_onnx_demo main.cpp)
 target_link_libraries(halide_onnx_demo PRIVATE

@@ -437,4 +437,9 @@ CriticEvidence evaluate_critic(const CriticConfig& config,
     return out;
 }
 
+VisibilityScore visibility_score(const RegionEvidence& region) {
+    return {region.visibility.masked_response_peak, region.visibility.exceedance_fraction,
+            region.visibility.profile_set_status};
+}
+
 }
