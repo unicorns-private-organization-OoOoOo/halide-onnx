@@ -13,27 +13,29 @@ import torch
 import pycvvdp
 
 
-def region_map(ffmpeg, work, sid, display, config):
-    m = pycvvdp.cvvdp(display_name=display, config_paths=[str(config)], heatmap="supra-threshold",
-                      device=torch.device("cuda"), quiet=True)
-    vs = pycvvdp.video_source_file(str(work / f"{sid}.out.mp4"), str(work / f"{sid}.base.mp4"),
-                                   display_photometry=m.display_photometry, full_screen_resize=None)
-    q, stats = m.predict_video_source(vs)
-    hm = stats["heatmap"][0].float().numpy()  # [3, F, H, W] sRGB overlay
-    peak = hm.max(axis=1).transpose(1, 2, 0)  # [H, W, 3] max over frames
-    from PIL import Image
-    Image.fromarray((peak * 255).clip(0, 255).astype("uint8")).save(work / f"{sid}.regionmap.png")
+def region_map(ffmpeg, work, sid, display, config, png=True):
+    out, base = str(work / f"{sid}.out.mp4"), str(work / f"{sid}.base.mp4")
+    if png:
+        m = pycvvdp.cvvdp(display_name=display, config_paths=[str(config)], heatmap="supra-threshold",
+                          device=torch.device("cuda"), quiet=True)
+        q, stats = m.predict_video_source(pycvvdp.video_source_file(out, base,
+                                          display_photometry=m.display_photometry, full_screen_resize=None))
+        hm = stats["heatmap"][0].float().numpy()
+        peak = hm.max(axis=1).transpose(1, 2, 0)
+        from PIL import Image
+        Image.fromarray((peak * 255).clip(0, 255).astype("uint8")).save(work / f"{sid}.regionmap.png")
     raw = pycvvdp.cvvdp(display_name=display, config_paths=[str(config)], heatmap="raw",
                         device=torch.device("cuda"), quiet=True)
-    _, rs = raw.predict_video_source(pycvvdp.video_source_file(str(work / f"{sid}.out.mp4"), str(work / f"{sid}.base.mp4"),
+    q_raw, rs = raw.predict_video_source(pycvvdp.video_source_file(out, base,
                                      display_photometry=raw.display_photometry, full_screen_resize=None))
-    diff = rs["heatmap"][0, 0].float().numpy().max(axis=0)  # [H, W] raw max difference over frames
+    diff = rs["heatmap"][0, 0].float().numpy().max(axis=0)
     h, w = diff.shape
     grid = [[float(diff[y:y + h // 6, x:x + w // 8].max()) for x in range(0, w, w // 8)] for y in range(0, h, h // 6)]
-    result = {"shot": sid, "jod": float(q), "region_max_grid": grid,
+    jod = float(q if png else q_raw)
+    result = {"shot": sid, "jod": jod, "region_max_grid": grid,
               "region_p99": float(np.percentile(diff, 99)), "region_max": float(diff.max())}
     (work / f"{sid}.regionmap.json").write_text(json.dumps(result, indent=1))
-    print(sid, "JOD", round(float(q), 3), "region_max", round(float(diff.max()), 3), flush=True)
+    print(sid, "JOD", round(jod, 3), "region_max", round(float(diff.max()), 3), flush=True)
 
 
 def pumping_strip(ffmpeg, render, source, start, crop, sid, work, offset):

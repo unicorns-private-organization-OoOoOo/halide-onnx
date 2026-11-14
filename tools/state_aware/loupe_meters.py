@@ -153,7 +153,7 @@ def render_baseline(name, rec, ffmpeg, ffprobe):
 def cambi(ffmpeg, dist, ref, log):
     feat = "name=cambi\\:full_ref=true\\:eotf=pq\\:enc_bitdepth=10"
     vf = (f"[0:v]format=yuv420p10le[d];[1:v]format=yuv420p10le[r];"
-          f"[d][r]libvmaf=feature='{feat}':log_fmt=json:log_path={log.name}")
+          f"[d][r]libvmaf=feature='{feat}':n_threads={min(8, os.cpu_count() or 1)}:log_fmt=json:log_path={log.name}")
     p = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(dist), "-i", str(ref),
                         "-lavfi", vf, "-f", "null", "-"], cwd=log.parent, capture_output=True, text=True)
     if p.returncode:
@@ -167,7 +167,7 @@ def cambi(ffmpeg, dist, ref, log):
 
 VIS_DRIVER = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]);"
               "import loupe_regionmap as RM;"
-              "RM.region_map(sys.argv[2], Path(sys.argv[3]), sys.argv[4], 'user_hdr_1000', Path(sys.argv[5]))")
+              "RM.region_map(sys.argv[2], Path(sys.argv[3]), sys.argv[4], 'user_hdr_1000', Path(sys.argv[5]), False)")
 
 
 def visibility(ffmpeg, render, baseline, key):

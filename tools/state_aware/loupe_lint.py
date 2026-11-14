@@ -57,12 +57,14 @@ def ictcp(nits):
 
 def block_medians(values, mask, frames):
     h, w = mask.shape[1] // BLOCK * BLOCK, mask.shape[2] // BLOCK * BLOCK
+    hb, wb = h // BLOCK, w // BLOCK
+    mb = mask[:frames, :h, :w].reshape(frames, hb, BLOCK, wb, BLOCK)
+    total = mb.sum(axis=(0, 2, 4))
+    vb = values[:frames, :h, :w].reshape(frames, hb, BLOCK, wb, BLOCK)
     out = []
-    for by in range(0, h, BLOCK):
-        for bx in range(0, w, BLOCK):
-            sel = mask[:frames, by:by + BLOCK, bx:bx + BLOCK]
-            if sel.sum() >= 100:
-                out.append((float(np.median(values[:frames, by:by + BLOCK, bx:bx + BLOCK][sel])), by, bx))
+    for by, bx in zip(*np.nonzero(total >= 100)):
+        sel = mb[:, by, :, bx, :]
+        out.append((float(np.median(vb[:, by, :, bx, :][sel])), int(by) * BLOCK, int(bx) * BLOCK))
     return out
 
 
@@ -85,7 +87,10 @@ def lint(source_rgb, render_rgb, skin=None, peak=1000.0, code=1 / 255):
     cs = np.hypot(S[..., 1], S[..., 2])
     skin = (np.zeros_like(cs, bool) if skin is None else skin[:n]) & (cs > 0.004) & (S[..., 0] > 0.05)
     if skin.sum() >= 200:
-        d = np.degrees(np.angle(np.exp(1j * (np.arctan2(R[..., 2], R[..., 1]) - np.arctan2(S[..., 2], S[..., 1])))))
+        s1, s2 = S[..., 1][skin], S[..., 2][skin]
+        r1, r2 = R[..., 1][skin], R[..., 2][skin]
+        d = np.zeros_like(cs)
+        d[skin] = np.degrees(np.angle(np.exp(1j * (np.arctan2(r2, r1) - np.arctan2(s2, s1)))))
         g = np.hypot(R[..., 1], R[..., 2]) / np.maximum(cs, 1e-6)
         m["skin_hue_shift"] = float(np.median(d[skin]))
         m["skin_hue_abs_p95"] = float(np.percentile(np.abs(d[skin]), 95))
