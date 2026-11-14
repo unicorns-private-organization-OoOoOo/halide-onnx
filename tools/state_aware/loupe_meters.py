@@ -130,7 +130,9 @@ def render_one(raw, height, frames, rate, rec, name):
     C.ORDER = "V"
     cll, fall, _ = C.render_side(raw, height, frames, rate, setting, work / "base.hevc", work, name,
                                  white_log=work / "white.log")
-    C.finish_side(work / "base.hevc", [cll, fall], rate, out)
+    tmp = out.with_name(name + ".tmp.mp4")
+    C.finish_side(work / "base.hevc", [cll, fall], rate, tmp)
+    os.replace(tmp, out)
     shutil.rmtree(work)
     return out
 
