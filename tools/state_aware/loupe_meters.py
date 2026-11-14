@@ -100,12 +100,23 @@ def baseline_index(rows):
     return {file: {"name": key_of(rids[0]), "rids": rids} for file, rids in sorted(groups.items())}
 
 
+def retry(fn):
+    while True:
+        try:
+            return fn()
+        except subprocess.TimeoutExpired:
+            print("subprocess timeout, retrying", flush=True)
+
+
 def decode_shot(rec, work, ffmpeg, ffprobe):
     rate = rec["rate"] or C.source_rate(ffprobe, rec["source"])
     if rec["decode_cmd"]:
         raw = work / "source.raw"
-        with open(raw, "wb") as out:
-            p = subprocess.run([ffmpeg] + list(rec["decode_cmd"][1:]), stdout=out, stderr=subprocess.PIPE)
+        def decode_once():
+            with open(raw, "wb") as out:
+                return subprocess.run([ffmpeg] + list(rec["decode_cmd"][1:]), stdout=out,
+                                      stderr=subprocess.PIPE, timeout=600)
+        p = retry(decode_once)
         if p.returncode:
             raise RuntimeError(f"decode exit {p.returncode}: {p.stderr.decode(errors='replace')[-500:]}")
         frames, rem = divmod(raw.stat().st_size, 1920 * rec["height"] * 6)
@@ -154,8 +165,8 @@ def cambi(ffmpeg, dist, ref, log):
     feat = "name=cambi\\:full_ref=true\\:eotf=pq\\:enc_bitdepth=10"
     vf = (f"[0:v]format=yuv420p10le[d];[1:v]format=yuv420p10le[r];"
           f"[d][r]libvmaf=feature='{feat}':n_threads={min(8, os.cpu_count() or 1)}:log_fmt=json:log_path={log.name}")
-    p = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(dist), "-i", str(ref),
-                        "-lavfi", vf, "-f", "null", "-"], cwd=log.parent, capture_output=True, text=True)
+    p = retry(lambda: subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(dist), "-i", str(ref),
+                        "-lavfi", vf, "-f", "null", "-"], cwd=log.parent, capture_output=True, text=True, timeout=600))
     if p.returncode:
         raise RuntimeError(f"libvmaf exit {p.returncode}: {p.stderr[-500:]}")
     frames = json.loads(log.read_text())["frames"]
@@ -180,8 +191,8 @@ def visibility(ffmpeg, render, baseline, key):
                 os.link(path, link)
             except OSError:
                 shutil.copyfile(path, link)
-    subprocess.run([str(CVVDP_PY), "-c", VIS_DRIVER, str(Path(__file__).resolve().parent), ffmpeg,
-                    str(work), key, str(DISPLAY_CONFIG)], check=True)
+    retry(lambda: subprocess.run([str(CVVDP_PY), "-c", VIS_DRIVER, str(Path(__file__).resolve().parent), ffmpeg,
+                    str(work), key, str(DISPLAY_CONFIG)], check=True, timeout=900))
     result = json.loads((work / f"{key}.regionmap.json").read_text())
     for tag in ("out", "base"):
         (work / f"{key}.{tag}.mp4").unlink(missing_ok=True)
@@ -398,7 +409,9 @@ def measure(args):
             d.update(rid=r["rid"], title=r["title"], experiment=r["experiment"], shot=r["shot"],
                      candidate=r["candidate"], verdict=r["verdict"], issues=r["issues"], settings=r["settings"],
                      budget_factor=r["bf"], amp_max=r["amp"], file=r["file"], baseline=str(baseline))
-            outp.write_text(json.dumps(d, indent=1))
+            tmp = outp.with_suffix(".tmp")
+            tmp.write_text(json.dumps(d, indent=1))
+            os.replace(tmp, outp)
             maybe_delete_baseline(r["file"], index)
             done += 1
             print(f"measure {done} shot {i + 1}/{len(items)} {r['rid']} fired={d['fired']} halo={fmt(d['halo_overshoot_p99'])} "

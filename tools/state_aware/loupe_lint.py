@@ -40,13 +40,18 @@ def pq_dec(e):
     return 10000 * (np.maximum(p - c1, 0) / (c2 - c3 * p)) ** (1 / m1)
 
 
-def decode(ffmpeg, path, start, crop, matrix, height, frames=144):
+def decode(ffmpeg, path, start, crop, matrix, height, frames=144, timeout=600):
     vf = (f"crop={crop[0]}:{crop[1]}:{crop[2]}:{crop[3]}," if crop else "") + \
          f"scale={W}:{height}:in_color_matrix={matrix}:in_range=tv:out_range=pc,format=gbrp16le"
     pre = ["-ss", f"{start:.3f}"] if start is not None else []
-    raw = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *pre, "-i", str(path), "-map", "0:v:0",
-                          "-an", "-sn", "-frames:v", str(frames), "-vf", vf, "-f", "rawvideo", "pipe:1"],
-                         capture_output=True, check=True, timeout=1800).stdout
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *pre, "-i", str(path), "-map", "0:v:0",
+           "-an", "-sn", "-frames:v", str(frames), "-vf", vf, "-f", "rawvideo", "pipe:1"]
+    while True:
+        try:
+            raw = subprocess.run(cmd, capture_output=True, check=True, timeout=timeout).stdout
+            break
+        except subprocess.TimeoutExpired:
+            print(f"decode timeout after {timeout}s, retry: {path}", flush=True)
     a = np.frombuffer(raw, "<u2").astype(np.float32) / 65535
     return a.reshape(-1, 3, height, W)[:, [2, 0, 1]].transpose(0, 2, 3, 1)
 
