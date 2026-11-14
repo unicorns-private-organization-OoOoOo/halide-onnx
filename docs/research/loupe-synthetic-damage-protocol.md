@@ -103,3 +103,17 @@ family. Record the realized magnitude per pair.
 New human ratings; observer certification of any gate; promotion to a shipped constraint; temporal
 (pumping) damage — pumping needs in-shot temporal injection, a separate protocol; dark-block/grain
 families (add later if the core six validate). Numerical/native conformance of the chroma critic.
+
+## Amendment 1 (mask-scale convention; found before measure)
+
+- Injection masks (`halo_zone`/`ring`, `flat`, `shadow`) are derived at the **203-nit convention**
+  (`pq_dec/203`), matching the meters' source-normalized linear scale (source white = 1.0 ≡ 203 nit).
+  The first generate used `pq_dec/1000`, which under-detected edges (e.g. w01 `halo_zone` 0 → 104260
+  pixels at /203) and shifted the flat/shadow regions off the meter convention. **halo, banding and
+  shadow_crush were regenerated** with the corrected masks; skin and new_clipping are mask-scale-
+  independent and kept.
+- The halo preflight tolerance is **relative** (±50% of injected δ): the realized value is the meter's
+  `halo_overshoot_p99` (a distribution statistic ≈0.75×δ), not the raw injected amplitude, so an absolute
+  ±1 PQ-code tolerance was inappropriate.
+- `new_clipping` realized 0.0 on dark shots is expected (no pixels above the clip threshold); such pairs
+  are excluded by the visibility gate, not counted as meter misses.

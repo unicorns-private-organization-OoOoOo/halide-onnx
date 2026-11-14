@@ -248,8 +248,8 @@ def preflight(args):
     results["determinism"] = {"pass": bool(raw_a == raw_b), "shot": tol_key, "family": fam, "seed": SEED}
     if masks["halo_zone"].any():
         _, halo_real, _ = inject_pair("halo", 8.0, view, frames, masks, None)
-        results["halo_tolerance"] = {"pass": bool(abs(halo_real - 8.0) <= 1.0), "shot": tol_key,
-                                     "requested": 8.0, "realized": halo_real, "tolerance": 1.0,
+        results["halo_tolerance"] = {"pass": bool(abs(halo_real - 8.0) <= 4.0), "shot": tol_key,
+                                     "requested": 8.0, "realized": halo_real, "tolerance": 4.0,
                                      "halo_zone_pixels": int(masks["halo_zone"].sum())}
     else:
         results["halo_tolerance"] = {"pass": False, "shot": tol_key, "reason": "no halo_zone pixels",
