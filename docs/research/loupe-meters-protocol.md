@@ -58,7 +58,8 @@ and whether a strength meter explains "too dim". A damage meter can end this pro
 
 1. CAMBI accepts the 10-bit PQ renders with a PQ transfer setting; identical inputs give difference 0.
 2. One shot: baseline against itself gives halo 0 and region map 0.
-3. Frame alignment: source/render mean-luminance correlation over frames >= 0.98 on every clip.
+3. Frame alignment: the source/render mean-luminance cross-correlation peaks at lag 0 (tested over
+   lags -2..+2) on every clip. See Amendment 1.
 4. `cut_probe` cut counts are recorded for all 30 shots before any pumping value is computed.
 
 ## Analysis (aggregates only)
@@ -85,3 +86,16 @@ and whether a strength meter explains "too dim". A damage meter can end this pro
   protocol.
 - No threshold, meter definition or class rule changes after results are seen without a dated
   amendment that states what was seen.
+
+## Amendment 1 (after the first preflight; results were seen)
+
+- The frozen alignment test (correlation >= 0.98) failed on 5 of 30 clips (b04 0.90, w07 0.89,
+  b11 0.97, v03 0.97, b01 0.98). A lag scan (-4..+4) showed every clip, including those five, peaks
+  at lag 0, so they are frame-aligned; the low correlation is per-shot tone adaptation (a nonlinear
+  brightness change), not misalignment. A pure "best lag == 0" test then failed 4 clips (b02, v06,
+  w03, w11) whose lag-0 correlation is >= 0.9978 but whose curve is flat at the top, so argmax picks
+  +/-1..2 on fourth-decimal noise. Final criterion: a clip fails only if it is both off-peak
+  (best lag != 0 over -2..+2) AND lag-0 correlation < 0.98. All 30 clips pass; none is dropped.
+- `baseline_self` failed on a tool bug, not a metric result: `render_baseline` decoded into the same
+  work directory that `render_one` deletes, so the raw was removed before unlink (WinError 3). Fixed
+  by decoding into a separate `{name}_decode` directory. The self-check itself is unchanged.

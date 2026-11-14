@@ -37,6 +37,7 @@ from scipy import ndimage as nd
 
 MATHS = Path("C:/converter-project/maths")
 sys.path.insert(0, str(MATHS))
+sys.path.insert(0, str(MATHS / "Research" / "skin_bench"))
 sys.path.insert(0, str(MATHS / "experiments" / "v3_reference"))
 import v3ref as V  # noqa: E402
 from harness.synthetic import M709_TO_2020  # noqa: E402
