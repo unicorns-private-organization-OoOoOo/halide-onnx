@@ -59,6 +59,8 @@ new_clipping is visible on all 30 shots at every level; detection grades cleanly
 All meters are clean-specific (0 false alarms on clean). halo/banding fail cross-family specificity:
 they fire on shadow_crush (0.94 / 1.00) and new_clipping (0.56 / 0.81) — darkening and clipping create
 halo-like overshoot and banding-like flats, so these meters confound luminance damage with their target.
+The skin meters pick up slight cross-talk from new_clipping pairs (skin_hue 9/120, skin_chroma 3/120),
+raising their other-family rates to 0.034 / 0.010 — still ≤0.10, so both remain validated.
 
 ## 4. Real-anchor consistency — consistent (True)
 

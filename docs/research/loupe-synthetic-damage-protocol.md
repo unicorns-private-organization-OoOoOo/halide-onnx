@@ -143,9 +143,14 @@ families (add later if the core six validate). Numerical/native conformance of t
   `near_peak_fraction` never rose → meter never fired (top 0.00). Not a meter-threshold problem.
 - Fix (`023d47f`, refined `7d02f8d`): push the **top fraction of pixels by luma up to the 1000-nit clip
   point** via exact rank selection (`k = round(frac·N)`; `argpartition` top-k; `n2[hit] *= PEAK/y[hit]`).
-  Levels are clip fractions {0.0005, 0.002, 0.005, 0.01}; near_peak ≈ frac per frame, graded (L1
-  sub-threshold, L2–L4 fire), regardless of the clean peak. Rank selection avoids the plateau over-clip
+  Levels are clip fractions {0.0005, 0.002, 0.005, 0.01}. `np.clip` to PEAK drops saturated *colored*
+  highlights below 995 nit, so realized near_peak ≈ 0.3× frac (L4 median 0.003), not frac; detection
+  still grades L1 0.00 → L2 0.07 → L3 0.77 → L4 0.87. Rank selection avoids the plateau over-clip
   of a value threshold (`y >= quantile` pulls in all tied pixels). Added a preflight `clipping_sanity`
   guard (inject on the brightest shot, require near_peak_fraction > 0.001).
 - The 120 new_clipping pairs are regenerated + re-measured; other families unchanged. The meter itself
   was anchor-consistent throughout (real false-alarm rate 0.045 matches stored).
+- The effective new_clipping renders also trip the skin meters on a few pairs (skin_hue_drift 9/120,
+  skin_chroma_excess 3/120) and halo (overshoot p99 up to ~421). These enter the other-family specificity
+  denominators: skin_hue_drift cross-talk rose 0.005→0.034 and skin_chroma_excess 0.000→0.010, both still
+  ≤0.10, so both skin meters remain validated (no verdict change); halo/banding cross-talk also rose.
