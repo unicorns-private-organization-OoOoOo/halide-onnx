@@ -41,6 +41,7 @@ BAND_HIGH = 1.0
 STRENGTH_TOL = 0.1
 CHROMA_TOL = 0.1
 HARD_CHOICES = LM.THRESHOLDED + ("halo", "banding")
+VALIDATED = ("shadow_crush", "skin_hue_drift", "skin_chroma_excess")
 DAMAGE_METERS = ("halo", "banding", "pumping") + LM.THRESHOLDED
 STRENGTH_KEYS = ("strength_p999_stops", "strength_over203_fraction", "strength_mean_ratio")
 
@@ -383,7 +384,8 @@ def main():
     p.add_argument("--candidate-dir", help="directory of per-shot candidate renders ({experiment}_{shot}.mp4)")
     p.add_argument("--default-dir", help="directory of per-shot default renders; omit to use cached clean renders")
     p.add_argument("--limit", type=int, default=0)
-    p.add_argument("--hard-meters", default=",".join(LM.THRESHOLDED))
+    p.add_argument("--hard-meters", default=",".join(VALIDATED),
+                   help="comma-separated hard damage flags (default: synthetic-validated meters)")
     p.add_argument("--chroma-tol", type=float, default=CHROMA_TOL,
                    help="relative chroma-peak increase tolerance, fraction (0.1 = 10%%)")
     p.add_argument("--strength-tol", type=float, default=STRENGTH_TOL)
