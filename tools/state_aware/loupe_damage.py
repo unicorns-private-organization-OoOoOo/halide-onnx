@@ -145,7 +145,8 @@ def inject_frame(family, val, codes, mk, skin):
     elif family == "new_clipping":
         y = nits @ WGT
         hit = y > val
-        n2 = nits * np.where(hit, val / np.maximum(y, 1e-12), 1.0)[..., None]
+        n2 = nits.copy()
+        n2[hit] *= (PEAK / np.maximum(y[hit], 1e-12))[..., None]
     else:
         n2 = nits.copy()
         n2[mk["shadow"]] *= val
@@ -291,6 +292,25 @@ def preflight(args):
                                      "family": fam, "requested": val, "realized": realized_g,
                                      "region_p99": vis["region_p99"], "jod": vis["jod"],
                                      "cutoff": REGION_GATE}
+    clip_key = max(coverage, key=lambda k: coverage[k]["highlight_fraction"])
+    rec = dict(items)[clip_key][0]
+    hc = LM.lint_height(rec)
+    clean_c, data_c, height_c, frames_c = clean_render(rec, args.ffmpeg, args.ffprobe, need_raw=True)
+    view_c = codes_view(data_c, height_c, frames_c)
+    masks_c = build_masks(view_c, frames_c)
+    raw_c, realized_c, _ = inject_pair("new_clipping", 400.0, view_c, frames_c, masks_c, None)
+    cpath = WORK / "preflight" / "clipping_sanity.mp4"
+    S.encode(args.ffmpeg, raw_c, height_c, cpath)
+    out_c = L.decode(args.ffmpeg, str(cpath), None, None, "bt2020", hc, NFRAMES)
+    src_c = L.decode(args.ffmpeg, rec["source"]["path"], float(rec["source"]["start"]),
+                     rec["source"]["crop"], "bt709", hc, rec["frames"] or 144)[list(IDX)]
+    lint_c = L.lint(src_c, out_c)
+    cpath.unlink()
+    del raw_c, data_c, view_c, masks_c
+    npf = lint_c["measures"]["near_peak_fraction"]
+    results["clipping_sanity"] = {"pass": bool(realized_c > 0 and npf > 0.001), "shot": clip_key,
+                                  "requested": 400.0, "realized": realized_c, "near_peak_fraction": npf,
+                                  "fired": lint_c["fired"]}
     results["skin_coverage"] = {"pass": True, "shots": len(coverage),
                                 "zero_skin_shots": [k for k, c in coverage.items() if c["zero_skin"]]}
     (WORK / "cuts.json").write_text(json.dumps(cuts, indent=1))
