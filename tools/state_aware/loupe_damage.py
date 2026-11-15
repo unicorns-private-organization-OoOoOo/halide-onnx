@@ -144,7 +144,10 @@ def inject_frame(family, val, codes, mk, skin):
             n2[skin] = LP.ictcp_to_rgb(v)
     elif family == "new_clipping":
         y = nits @ WGT
-        hit = y >= np.quantile(y, 1.0 - val)
+        k = max(1, int(round(val * y.size)))
+        hit = np.zeros(y.size, bool)
+        hit[np.argpartition(y.ravel(), -k)[-k:]] = True
+        hit = hit.reshape(y.shape)
         n2 = nits.copy()
         n2[hit] *= (PEAK / np.maximum(y[hit], 1e-12))[..., None]
     else:
