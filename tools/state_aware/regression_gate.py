@@ -208,6 +208,7 @@ def measure_clip(key, rec, side, directory, args):
                         "skin_fraction": fraction, "source": gsrc, "evidence": evidence}
     result.update(shot=key, rid=rec["rid"], experiment=rec["experiment"], title=rec["title"],
                   render=str(render), input_render=str(input_render), render_stat=fingerprint(input_render),
+                  directory=str(directory) if directory else None,
                   base=str(base_path), frames=len(out), render_frames=render_frames,
                   cuts=None if cuts is None else len(cuts), error=None)
     return LM.clean(result)
@@ -224,6 +225,7 @@ def measure_set(side, directory, items, args):
             rp = old.get("input_render")
             expected = directory / f"{key}.mp4" if directory else None
             if (not old.get("error") and rp and Path(rp).exists()
+                    and old.get("directory") == (str(directory) if directory else None)
                     and fingerprint(Path(rp)) == old.get("render_stat")
                     and (expected is None or Path(rp) == expected)):
                 continue
@@ -232,7 +234,8 @@ def measure_set(side, directory, items, args):
         done += 1
         rec = recs[0]
         result = {"shot": key, "rid": rec["rid"], "experiment": rec["experiment"],
-                  "title": rec["title"], "render": None, "error": None}
+                  "title": rec["title"], "render": None, "directory": str(directory) if directory else None,
+                  "error": None}
         try:
             result = measure_clip(key, rec, side, directory, args)
         except Exception as e:
