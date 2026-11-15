@@ -30,7 +30,7 @@ REGION_GATE = 0.05
 LOCAL = ("halo", "banding", "skin_hue", "skin_chroma")
 FAMILIES = LOCAL + ("new_clipping", "shadow_crush")
 LEVELS = {"halo": [0, 2, 4, 8, 16], "banding": [10, 8, 7, 6, 5], "skin_hue": [0, 2, 4, 8, 16],
-          "skin_chroma": [1.0, 1.1, 1.2, 1.45, 1.8], "new_clipping": [None, 1000, 800, 600, 400],
+          "skin_chroma": [1.0, 1.1, 1.2, 1.45, 1.8], "new_clipping": [None, 0.0005, 0.002, 0.005, 0.01],
           "shadow_crush": [1.0, 0.8, 0.6, 0.4, 0.2]}
 TARGET = {"halo": "halo", "banding": "banding", "skin_hue": "skin_hue_drift",
           "skin_chroma": "skin_chroma_excess", "new_clipping": "new_clipping", "shadow_crush": "shadow_crush"}
@@ -144,7 +144,7 @@ def inject_frame(family, val, codes, mk, skin):
             n2[skin] = LP.ictcp_to_rgb(v)
     elif family == "new_clipping":
         y = nits @ WGT
-        hit = y > val
+        hit = y >= np.quantile(y, 1.0 - val)
         n2 = nits.copy()
         n2[hit] *= (PEAK / np.maximum(y[hit], 1e-12))[..., None]
     else:
@@ -281,7 +281,7 @@ def preflight(args):
         clean, data, height, frames = clean_render(rec, args.ffmpeg, args.ffprobe, need_raw=True)
         view = codes_view(data, height, frames)
         masks = build_masks(view, frames)
-        fam, val = "new_clipping", 400.0
+        fam, val = "new_clipping", 0.01
     raw_g, realized_g, _ = inject_pair(fam, val, view, frames, masks, None)
     gpath = WORK / "preflight" / "global_sanity.mp4"
     S.encode(args.ffmpeg, raw_g, height, gpath)
@@ -298,7 +298,7 @@ def preflight(args):
     clean_c, data_c, height_c, frames_c = clean_render(rec, args.ffmpeg, args.ffprobe, need_raw=True)
     view_c = codes_view(data_c, height_c, frames_c)
     masks_c = build_masks(view_c, frames_c)
-    raw_c, realized_c, _ = inject_pair("new_clipping", 400.0, view_c, frames_c, masks_c, None)
+    raw_c, realized_c, _ = inject_pair("new_clipping", 0.01, view_c, frames_c, masks_c, None)
     cpath = WORK / "preflight" / "clipping_sanity.mp4"
     S.encode(args.ffmpeg, raw_c, height_c, cpath)
     out_c = L.decode(args.ffmpeg, str(cpath), None, None, "bt2020", hc, NFRAMES)
@@ -309,7 +309,7 @@ def preflight(args):
     del raw_c, data_c, view_c, masks_c
     npf = lint_c["measures"]["near_peak_fraction"]
     results["clipping_sanity"] = {"pass": bool(realized_c > 0 and npf > 0.001), "shot": clip_key,
-                                  "requested": 400.0, "realized": realized_c, "near_peak_fraction": npf,
+                                  "requested": 0.01, "realized": realized_c, "near_peak_fraction": npf,
                                   "fired": lint_c["fired"]}
     results["skin_coverage"] = {"pass": True, "shots": len(coverage),
                                 "zero_skin_shots": [k for k, c in coverage.items() if c["zero_skin"]]}
