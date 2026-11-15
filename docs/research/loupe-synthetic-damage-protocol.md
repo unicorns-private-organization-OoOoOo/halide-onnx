@@ -44,7 +44,7 @@ family. Record the realized magnitude per pair.
 | banding | `banding` (CAMBI) | posterize smooth/flat regions to reduced bit depth (PQ codes) | bits ∈ {10,8,7,6,5} |
 | skin_hue | `skin_hue_drift` | rotate ICtCp chroma hue in skin mask | θ ∈ {0,2,4,8,16}° |
 | skin_chroma | `skin_chroma_excess` | scale ICtCp chroma norm in skin mask | g ∈ {1.0,1.1,1.2,1.45,1.8} |
-| new_clipping | `new_clipping` | clip highlights above a falling threshold (linear nits) | clip ∈ {none,1000,800,600,400} nit |
+| new_clipping | `new_clipping` | push the top fraction of pixels (by luma) up to the 1000-nit clip point | clip fraction ∈ {none,0.0005,0.002,0.005,0.01} |
 | shadow_crush | `shadow_crush` | multiply shadow luminance by a falling factor (linear nits) | factor ∈ {1.0,0.8,0.6,0.4,0.2} |
 
 - Edge/flat masks for halo/banding are derived from the **clean** render (frozen), not the damaged one.
@@ -134,3 +134,16 @@ families (add later if the core six validate). Numerical/native conformance of t
   renders are regenerated with the fixed encoder and re-measured. No damaged result from the first
   pass is reported. The preflight `global_gate_sanity` did not catch this (a scrambled render still
   differs from clean), which is why the explicit round-trip guard was added.
+
+## Amendment 3 (new_clipping injection inverted + below clean peak; found after results)
+
+- The original injection clamped highlights **down** to `val` (`nits*val/y` for `y>val`), the opposite
+  of clipping, and `val`∈{1000,800,600,400} nit sat **above** the clean renders' actual peaks
+  (~270–350 nit; only sparse pixels higher). So `hit=y>val` was empty on nearly every shot →
+  `near_peak_fraction` never rose → meter never fired (top 0.00). Not a meter-threshold problem.
+- Fix (`023d47f`): push the **top fraction of pixels by luma up to the 1000-nit clip point**
+  (`hit = y >= quantile(y, 1-frac)`; `n2[hit] *= PEAK/y[hit]`). Levels are clip fractions
+  {0.0005, 0.002, 0.005, 0.01}; this creates near-peak pixels regardless of the clean peak. Added a
+  preflight `clipping_sanity` guard (inject on the brightest shot, require near_peak_fraction > 0.001).
+- The 120 new_clipping pairs are regenerated + re-measured; other families unchanged. The meter itself
+  was anchor-consistent throughout (real false-alarm rate 0.045 matches stored).
