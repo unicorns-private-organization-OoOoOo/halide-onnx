@@ -15,7 +15,7 @@ re-measured results (preflight `encode_roundtrip` + live damaged-pair check pass
 | shadow_crush | **validated-on-synthetic** | monotone (L2 0.45 → L3 1.00), clean 0.000, cross-talk 0.000 |
 | halo | not-validated | non-monotone detection; cross-talk 0.762 (fires on shadow_crush 0.94) |
 | banding | not-validated | non-monotone; top 0.44; cross-talk 0.809 (fires on shadow_crush 1.00) |
-| new_clipping | not-validated | meter never fires on injected clipping (top 0.00) |
+| new_clipping | not-validated | injection inverted (clamps highlights down, not to clip); top 0.00 |
 
 ## 1. Visibility monotonicity (all families JOD- and p99-monotone)
 
@@ -66,8 +66,10 @@ skin_hue_drift 0.091, skin_chroma_excess 0.000. All three v10 overshoot cases fi
   specific, anchor-consistent. These can serve as hard damage flags in the regression gate.
 - **Confounded:** halo and banding meters are not specific — they respond to shadow_crush. Use them as
   reported diagnostics, not hard flags, until decoupled from luminance damage.
-- **Insensitive:** new_clipping meter does not fire on the injected clipping levels (top 0.00); the
-  injection domain or the meter's near-peak threshold needs revisiting before this meter can be trusted.
+- **Inverted injection:** new_clipping scales highlights *down* to `val`∈{1000,800,600,400} nits
+  (`nits*val/y` for `y>val`), pushing them away from the 995-nit near-peak threshold instead of up to
+  the clip point — so the meter never fires (top 0.00). Repair = flip the injection to drive highlights
+  to the clip point, regenerate the 120 pairs, re-measure. The meter itself is anchor-consistent.
 - The skin families rest on few visible pairs (skin shots only; skin_hue near-invisible), so their CIs
   are wide despite point estimates of 1.00.
 
