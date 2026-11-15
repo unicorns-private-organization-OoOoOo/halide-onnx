@@ -28,8 +28,8 @@ clips from the v4 review. The set is frozen here; adding clips requires a dated 
   diffuse white without overshoot.
 - **Damage meters**: halo, banding (CAMBI), skin_hue_drift, skin_chroma_excess, new_clipping,
   shadow_crush — thresholds/definitions frozen in the meters protocol. Hard flags default to the
-  synthetic-validated set **shadow_crush, skin_hue_drift, skin_chroma_excess**; halo/banding (confounded
-  with shadow damage) and new_clipping (insensitive) are reported-only until repaired.
+  synthetic-validated set **new_clipping, shadow_crush, skin_hue_drift, skin_chroma_excess**; halo/banding
+  (confounded with shadow/clipping damage) are reported-only until decoupled.
 - **Chroma guard**: global/skin visibility peak, radial growth, hue change (nominal critic; ranking
   signal, not a verdict). Regression flag: candidate peak > default × (1 + 0.10) — a *relative*
   tolerance, since the critic is uncalibrated (model units, not JNDs).

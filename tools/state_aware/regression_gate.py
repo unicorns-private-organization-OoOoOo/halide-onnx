@@ -41,7 +41,7 @@ BAND_HIGH = 1.0
 STRENGTH_TOL = 0.1
 CHROMA_TOL = 0.1
 HARD_CHOICES = LM.THRESHOLDED + ("halo", "banding")
-VALIDATED = ("shadow_crush", "skin_hue_drift", "skin_chroma_excess")
+VALIDATED = ("new_clipping", "shadow_crush", "skin_hue_drift", "skin_chroma_excess")
 DAMAGE_METERS = ("halo", "banding", "pumping") + LM.THRESHOLDED
 STRENGTH_KEYS = ("strength_p999_stops", "strength_over203_fraction", "strength_mean_ratio")
 
