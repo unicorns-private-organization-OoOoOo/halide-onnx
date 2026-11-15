@@ -141,9 +141,11 @@ families (add later if the core six validate). Numerical/native conformance of t
   of clipping, and `val`∈{1000,800,600,400} nit sat **above** the clean renders' actual peaks
   (~270–350 nit; only sparse pixels higher). So `hit=y>val` was empty on nearly every shot →
   `near_peak_fraction` never rose → meter never fired (top 0.00). Not a meter-threshold problem.
-- Fix (`023d47f`): push the **top fraction of pixels by luma up to the 1000-nit clip point**
-  (`hit = y >= quantile(y, 1-frac)`; `n2[hit] *= PEAK/y[hit]`). Levels are clip fractions
-  {0.0005, 0.002, 0.005, 0.01}; this creates near-peak pixels regardless of the clean peak. Added a
-  preflight `clipping_sanity` guard (inject on the brightest shot, require near_peak_fraction > 0.001).
+- Fix (`023d47f`, refined `7d02f8d`): push the **top fraction of pixels by luma up to the 1000-nit clip
+  point** via exact rank selection (`k = round(frac·N)`; `argpartition` top-k; `n2[hit] *= PEAK/y[hit]`).
+  Levels are clip fractions {0.0005, 0.002, 0.005, 0.01}; near_peak ≈ frac per frame, graded (L1
+  sub-threshold, L2–L4 fire), regardless of the clean peak. Rank selection avoids the plateau over-clip
+  of a value threshold (`y >= quantile` pulls in all tied pixels). Added a preflight `clipping_sanity`
+  guard (inject on the brightest shot, require near_peak_fraction > 0.001).
 - The 120 new_clipping pairs are regenerated + re-measured; other families unchanged. The meter itself
   was anchor-consistent throughout (real false-alarm rate 0.045 matches stored).
