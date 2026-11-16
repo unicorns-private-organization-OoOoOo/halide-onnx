@@ -3,9 +3,9 @@ from pathlib import Path
 import numpy as np
 import render_ab as R
 import render_calib2 as C2
-R.FFMPEG = "C:/converter-project/halide-onnx-scene-director/cmake-build-director/_deps/ffmpegsdk-src/bin/ffmpeg.exe"
-R.STREAM = "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe"
-FFPROBE = "C:/converter-project/halide-onnx-scene-director/cmake-build-director/_deps/ffmpegsdk-src/bin/ffprobe.exe"
+R.FFMPEG = str(Path(__file__).resolve().parents[2] / "cmake-build-director/_deps/ffmpegsdk-src/bin/ffmpeg.exe")
+R.STREAM = str(Path(__file__).resolve().parents[2] / "cmake-build-director/bin/Release/state_aware_stream.exe")
+FFPROBE = str(Path(__file__).resolve().parents[2] / "cmake-build-director/_deps/ffmpegsdk-src/bin/ffprobe.exe")
 plan = json.loads(Path("G:/state-aware/director/v4-port-3-evidence/plan.json").read_text())
 rng = random.Random(plan["seed"])
 key = {}

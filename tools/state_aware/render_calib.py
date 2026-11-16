@@ -1,14 +1,13 @@
 """Threshold-calibration blind A/B set: 8 pairs, 6 s, HDR10 via render_ab path."""
 import json
 import os
-os.environ["SA_STREAM"] = ("C:/converter-project/halide-onnx-scene-director"
-                           "/cmake-build-director/bin/Release/state_aware_stream.exe")
+from pathlib import Path
+os.environ["SA_STREAM"] = str(Path(__file__).resolve().parents[2] / "cmake-build-director/bin/Release/state_aware_stream.exe")
 import random
 import re
 import subprocess
 import tempfile
 import threading
-from pathlib import Path
 
 import numpy as np
 

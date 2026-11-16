@@ -3,6 +3,10 @@
 > Paused research study. The authoritative project goal and active TODOs are in [../GOAL.md](../GOAL.md).
 > Preserve the media, key and saved judgments. No review-subset redesign is active; this study does
 > not block RC-v1, and its human preference picks are not the model's training supervision.
+> Workspace relocation: the checkout and artifacts now live under
+> `C:/converter-project/halide-onnx-lib/.worktrees/scene-director/`. Absolute examples below record
+> the original study location; current operating paths are in [../GOAL.md](../GOAL.md).
+> Sealed manifests, logs and receipts retain their original bytes; do not rewrite them to match the move.
 
 Approved by the user on 2026-11-16 as a research-only comparison, not a release/default change.
 The current baseline is skin-LOOK 0.86; candidate is skin-LOOK off. This is an ablation, not a claim

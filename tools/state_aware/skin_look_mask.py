@@ -9,7 +9,7 @@ import numpy as np
 import cv2
 from scipy import ndimage as nd
 
-repo = Path('C:/converter-project/halide-onnx-scene-director')
+repo = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(repo / 'tools/state_aware'))
 import loupe_lint as L
 

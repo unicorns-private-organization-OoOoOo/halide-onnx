@@ -11,7 +11,7 @@ import scipy.ndimage as nd
 import render_ab as R
 import observe as O
 
-STREAM = "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe"
+STREAM = str(Path(__file__).resolve().parents[2] / "cmake-build-director/bin/Release/state_aware_stream.exe")
 
 
 def encode_variant(height, fps, path, extra):

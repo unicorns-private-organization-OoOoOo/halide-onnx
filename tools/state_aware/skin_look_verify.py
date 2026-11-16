@@ -6,7 +6,7 @@ prototype's blended-toward-LOOK1 result on face-anchored skin (ICtCp p95 |dHue|)
 import json, sys, subprocess
 from pathlib import Path
 import numpy as np
-repo = Path('C:/converter-project/halide-onnx-scene-director')
+repo = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(repo / 'tools/state_aware'))
 import render_ab as R
 import loupe_lint as L

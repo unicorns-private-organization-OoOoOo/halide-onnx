@@ -8,7 +8,7 @@ import numpy as np
 
 import render_ab as R
 
-CUT = "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/cut_probe.exe"
+CUT = str(Path(__file__).resolve().parents[2] / "cmake-build-director/bin/Release/cut_probe.exe")
 FF = R.FFMPEG
 
 def run_trailer(source, seconds=60.0):

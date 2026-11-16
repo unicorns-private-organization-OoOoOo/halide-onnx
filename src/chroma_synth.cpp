@@ -52,8 +52,8 @@ void region(std::ostream& o,const RegionEvidence& r) {
     static const char* statuses[]={"all_subthreshold","all_suprathreshold","uncertain","unavailable"};o<<"\"profile_set_status\":\""<<statuses[static_cast<int>(r.visibility.profile_set_status)]<<"\",\"profile_response_peaks\":[";for(std::size_t i=0;i<r.visibility.profile_response_peaks.size();++i){if(i)o<<',';auto a=r.visibility.profile_response_peaks[i];o<<'{';value(o,"peak",a);o<<"\"profile\":"<<i<<'}';}o<<"]}";
 }
 struct Sample {int family;double cs,g,theta,delta,m,lambda,mu,r;bool textured;};
-int run() {
-    const std::filesystem::path dir="C:/converter-project/halide-onnx-scene-director/cmake-build-director/chroma-synth";std::filesystem::create_directories(dir);
+int run(const std::filesystem::path& dir) {
+    std::filesystem::create_directories(dir);
     std::ofstream out(dir/"stimuli.jsonl"), pred(dir/"predictions.json");out.exceptions(std::ios::badbit|std::ios::failbit);pred.exceptions(std::ios::badbit|std::ios::failbit);out<<std::setprecision(17);pred<<std::setprecision(17);
     std::vector<Sample> samples;
     for(bool t:{false,true}) {
@@ -96,4 +96,14 @@ int run() {
 }
 }
 }
-int main(){try{return halide_onnx::run();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(int argc, char** argv) {
+    try {
+        if (argc > 2) throw std::runtime_error("usage: halide_onnx_chroma_synth [OUTPUT_DIR]");
+        const auto dir = argc == 2 ? std::filesystem::path(argv[1]) :
+            std::filesystem::current_path() / "cmake-build-director/chroma-synth";
+        return halide_onnx::run(dir);
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}

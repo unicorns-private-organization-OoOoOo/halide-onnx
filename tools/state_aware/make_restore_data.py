@@ -85,7 +85,7 @@ def main():
     rng = random.Random(seed)
     np_rng = np.random.default_rng(seed)
     inv = json.loads(Path("G:/state-aware/inventory-v2.json").read_text())
-    split = json.loads(Path("C:/converter-project/halide-onnx-scene-director/tools/state_aware/split.json").read_text())
+    split = json.loads(Path(__file__).with_name("split.json").read_text())
     cands = [s for s in inv["sources"] if s["title"] in split["train"] and s["pix_fmt"] == "yuv420p10le"
              and s["width"] == 3840]
     print(f"{len(cands)} 4K10 train sources", flush=True)

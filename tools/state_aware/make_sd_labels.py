@@ -5,14 +5,13 @@ x0.8, <=5 renders), then probe look from the CHOSEN emult (out709>0.02, -0.1,
 <=5). Look labels are conditioned on the weakened emult; both traces stored.
 """
 import os
-os.environ["SA_STREAM"] = ("C:/converter-project/halide-onnx-scene-director"
-                           "/cmake-build-director/bin/Release/state_aware_stream.exe")
+from pathlib import Path
+os.environ["SA_STREAM"] = str(Path(__file__).resolve().parents[2] / "cmake-build-director/bin/Release/state_aware_stream.exe")
 import json
 import subprocess
 import sys
 import tempfile
 import threading
-from pathlib import Path
 
 import numpy as np
 
@@ -20,8 +19,8 @@ import render_ab as R
 import observe as O
 import stages as S
 
-PROBE = "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/observe_probe.exe"
-FPROBE = "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/features_probe.exe"
+PROBE = str(Path(__file__).resolve().parents[2] / "cmake-build-director/bin/Release/observe_probe.exe")
+FPROBE = str(Path(__file__).resolve().parents[2] / "cmake-build-director/bin/Release/features_probe.exe")
 OUT = Path("G:/state-aware/sd-labels")
 EDGE_THRESH, EDGE_FRAC_MIN, O709_THRESH = 1.15, 0.05, 0.02
 

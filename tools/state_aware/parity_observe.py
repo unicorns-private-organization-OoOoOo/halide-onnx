@@ -1,12 +1,11 @@
 """SD1 parity wide: native sa_observe vs observe.py + rule decision agreement."""
 import os
-os.environ["SA_STREAM"] = ("C:/converter-project/halide-onnx-scene-director"
-                           "/cmake-build-director/bin/Release/state_aware_stream.exe")
+from pathlib import Path
+os.environ["SA_STREAM"] = str(Path(__file__).resolve().parents[2] / "cmake-build-director/bin/Release/state_aware_stream.exe")
 import subprocess
 import sys
 import tempfile
 import threading
-from pathlib import Path
 import json
 
 import numpy as np
@@ -15,7 +14,7 @@ import render_ab as R
 import observe as O
 import stages as S
 
-PROBE = "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/observe_probe.exe"
+PROBE = str(Path(__file__).resolve().parents[2] / "cmake-build-director/bin/Release/observe_probe.exe")
 NAMES = ["edge_gain", "flat_x", "outside_709", "outside_p3", "apl_ratio", "above_600", "cll_full", "cll_half"]
 
 
