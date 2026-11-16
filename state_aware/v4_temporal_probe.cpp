@@ -63,7 +63,7 @@ int main() {
         grid0.fill(0.0f); grid1.fill(0.0f); hist0.fill(0.0f); hist1.fill(0.0f);
         const float levels[] = {0.2f,0.3f,0.8f};
         for (int t=0;t<3;++t) {
-            input.device_sync(); input.set_device_dirty(false); input.fill(levels[t]);
+            input.device_sync(); input.set_device_dirty(false); input.fill(levels[t]); input.set_host_dirty();
             checked(sa_cutdetect(input,t%2?grid1:grid0,t%2?hist1:hist0,detected,t%2?hist0:hist1,t%2?grid0:grid1));
             std::cout << "{\"test\":\"cut\",\"index\":" << t << ",\"gray\":" << levels[t] << ",\"diagnostic\":";
             values(detected,66); std::cout << "}\n";

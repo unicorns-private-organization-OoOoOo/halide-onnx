@@ -42,8 +42,10 @@ native/reference cases.
 All outputs were finite, nonnegative and channel-capped at the requested ceiling. The maximum
 budget error was `3.65e-5` nits; maximum scene-white component error was `2.05e-7`. Across the 64
 PTW cases, maximum premap RGB error was `2.63e-6`, handoff error `2.17e-5`, and original-source sky
-membership error `7.95e-6`. These are numerical parity results on the stated fixtures, not a
-universal float32 bound. The 2000-nit row does not exercise a binding ceiling: with `amp_max=1500`
+membership error `7.95e-6`. These are absolute parity results on the stated fixtures, not a
+pass/fail against a registered tolerance: the earlier port-3 budget (6.2e-4 nits) was set at
+1.1/700 and is not transferable to the 1.6/1500 current setting. The 2000-nit row does not
+exercise a binding ceiling: with `amp_max=1500`
 and normalized SDR input, the largest observed channel is 826.3 nits. It repeats the current
 amplitude/budget setting with a looser cap; the 500-nit row is the binding-ceiling case.
 
@@ -88,12 +90,11 @@ The seven-frame synthetic white sequence exposes a real device-state bug:
 CPU `ShotWhite` matches Python within `5.26e-8`. The device generator has inverted hold polarity:
 `sa_ptw.cpp:459` sets `doHold=1` for a valid estimate and `doHold=0` for fallback. Consequently
 frames 1–2 keep frame 0's log-LMS/confidence/log-Y state (only the frame counter advances), while
-fallback frame 3 runs the EMA toward D65/Y=1 and drops confidence to 0.85. Frame 4 then starts
+fallback frame 3 runs the EMA toward equal-LMS {1,1,1}/Y=1 and drops confidence to 0.85. Frame 4 then starts
 from that corrupted state. `useHeld` is a Halide select and does emit held white within a shot;
 the earlier interpretation that it was a C++ condition was wrong.
 
-Two related contract defects remain. `sa_ptw.cpp:518-519` writes
-`select(wasValid, 1.0f, 1.0f)`, so the validity flag is dead. Separately, `sa_ptw.cpp:502-506`
+A related contract defect remains: `sa_ptw.cpp:502-506`
 emits confidence/Y = 0 on fallback, while CPU/Python ShotWhite returns the held confidence/Y
 within a shot and Y = 1 at a shot-start fallback (`shot_white.cpp:29-69`;
 `path_to_white.py:306-340`). This explains frames 3/6 and contributes to the recovery error at
@@ -166,8 +167,9 @@ reproduce. Private FPL fields `dipDepth`, `outsideFloor`, `amplitudeScale` and
   do not cover high confidence: `near_white` has confidence about 0.274, `sky_pastel` about 0.0016,
   and the shadow fixtures fall back to D65. Full-confidence adaptation, fixed-width fade and
   SkyBand narrowing therefore lack numerical coverage here.
-- The `sky`-only rows use the PTW source membership path. The inline no-PTW sky gate uses a
-  different upper chroma edge (0.18 rather than 0.30); that combination was not exercised.
+- The `sky`-only rows run the inline no-PTW gate (`ptw=false`), whose chroma/luma/sector edges
+  match `sky_pastel_weight` (the `1/0.18` inverse span gives the 0.12–0.30 band); max error there
+  is 1.02e-3 nits.
 - The audit disables skin-LOOK attenuation, not the inherited analytic skin gate. GPU shipping
   defaults enable skin-LOOK at 0.86, so its default output is not the audited `none`/v3 request.
 - The temporal probe covers seven white states, three uniform cut frames and three projection
