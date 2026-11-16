@@ -1,4 +1,4 @@
-# Goal: the first integrated SD-net release candidate
+# Goal: the first qualified SD-net RC-v1 model
 
 **Authoritative goal, next-session prompt, and active TODO list — 2026-11-16.** Read this document
 before continuing. It supersedes the plans in `archive/`; research reports remain evidence, not
@@ -11,12 +11,11 @@ competing instructions. Do not turn a proposal or an unanswered question below i
 - Canonical prompt: `C:/converter-project/halide-onnx-lib/.worktrees/scene-director/docs/GOAL.md`.
 - Maths submodule: `ext/maths`; research and build artifacts remain under `cmake-build-director/`.
   Keep the initialized submodule and retained artifacts; do not recreate a checkout to resume.
-- First delivery: a real, intent-conditioned SD-net RC connected to the backend and UI early, with
-  versioned replaceable model packages. Model-quality qualification remains distinct from integration.
-- Immediate next design step: translate the approved section-2 controls into an implementation-ready,
-  versioned model/backend contract. Input names and the agreed UI scales are settled; calibration,
-  numerical target laws and temporal qualification are not. No new fit or render campaign starts
-  merely from recording this approval.
+- First delivery: a real, intent-conditioned SD-net RC-v1 model we are happy with, qualified through
+  a standalone native evaluation harness. Backend/UI integration and qualification are parked.
+- Immediate next design step: freeze the model and native evaluation contract. Input names and the
+  agreed scales are settled; target calibration, output authority and temporal qualification are
+  not. This TODO setup does not itself launch a fit, render campaign or application work.
 - Current v4 evidence: [maths/native parity audit](research/v4-math-parity-audit.md). Static
   formation parity passes on the stated synthetic fixtures; default GPU device ShotWhite and the
   cut histogram fail their reference contracts. Do not generate temporal supervision or treat the
@@ -34,14 +33,16 @@ competing instructions. Do not turn a proposal or an unanswered question below i
 
 ## 1. Deliverable and scope
 
-Build the first useful **scene-aware, intent-conditioned SD-net RC** and connect it to the converter
-backend and UI early. Generate HDR ourselves through our maths/native pipeline. The model uses
-shot observations plus explicit user requests to drive a small, bounded set of existing conversion
-controls; it does not infer the user's taste from the pixels or become a second rendering engine.
+Build the first useful **scene-aware, intent-conditioned SD-net RC-v1 model** and establish that
+its rendered behaviour meets the agreed goals. Generate HDR through our existing v4 maths/native
+pipeline. The model uses shot observations and explicit requests to drive bounded conversion
+controls; it does not infer taste or become a second rendering engine.
 
-Develop the model contract, mathematical supervision, and backend/UI integration in parallel.
-Later compatible SD-net models and Loupe improvements should replace components through that
-interface, rather than require rebuilding the application integration every time.
+**Model first.** Mathematical supervision, training and standalone native qualification are active.
+Backend/UI adapters, control wiring in the application, preview/export workflows, application
+package discovery and end-to-end application qualification are deferred. Keep a versioned model
+contract and reproducible artifacts so that integration can resume later without redefining the
+model. Do not run backend/UI work in parallel under the earlier integration-first plan.
 
 **No preference fitting for RC-v1.** No learned taste/utility model, Bradley-Terry/PL preference fit,
 A/B-label distillation, or ranking objective trained from human picks. Human inspection can identify
@@ -154,51 +155,23 @@ Expansion default, normalized model fields, observations/state, bounded native o
 rules, constraint-limit reporting and tolerances. The agreed names, main UI scales, independent
 PTW control and protection switches are not open questions to ask again.
 
-### Required boundary contracts before implementation and fitting
+### Evaluation boundary and existing foundations
 
-The approved control surface is sufficient for RC-v1; the completeness review adds no sliders.
-The remaining boundaries must be made explicit rather than assumed from the old prototype:
+The approved controls remain sufficient; the explicit model-first checklist in section 5 covers
+the remaining authority, feature, switch, temporal, failure and qualification contracts. Preview
+UI behaviour, backend adapters and application package loading are parked, not silently dropped.
+Model lifecycle and repeatable standalone rendering remain in scope because training and evaluation
+need correct initial state, cuts, time units and source windows.
 
-1. **Model authority and output contract:** enumerate the actual model-driven native parameters,
-   units, bounds, update cadence and spatial scope (shot scalar versus map). Separate these from
-   controls passed directly to v4. Preserve user PTW/protection settings and H; do not train output
-   heads merely to echo those settings. Include the internal budget policy and the detail-stage
-   interaction: current JD4 also consumes `budget_factor`, `amp_max` and the ceiling.
-2. **Source and feature contract:** pin accepted source colour/range/transfer, linear-light scale,
-   crop/resize policy, feature extraction stage, channel order, units and normalization. Training,
-   preview and export must use the same definitions. Do not feed teacher-only candidate-output
-   measurements into inference inputs. Pin the existing skin/face policy consistently across
-   teacher and runtime paths; GPU/tools currently have different skin-LOOK defaults. Keeping the
-   policy unchanged does not mean those defaults are interchangeable.
-3. **Switch scope and legitimate no-ops:** Shadow Colour Protection has no additional taper effect
-   at LOOK <= 1.25; its conditional-response test must include higher requests. Sky/Pastel
-   Protection controls the standalone request damping, not PTW's internal SkyFix/SkyBand/source-sky
-   exclusions. PTW Off removes PTW pull/handoff but not independent v4 protection. Preserve these
-   existing scopes; distinguish an inapplicable control from an unwired one.
-4. **Temporal lifecycle:** define initial state, cadence/time units, cut and flash precedence,
-   seek/preroll, clip restart, job boundaries and setting/model changes. No state leaks between
-   jobs. Previewing a frame out of sequence must use a declared reconstruction/reset policy, not
-   arbitrary history. Keep request transitions separate from the hard ceiling enforcement.
-5. **Validation and failure policy:** reject invalid/non-finite requests, incompatible packages and
-   invalid model outputs before use. Define unsupported-source and unavailable-state behaviour.
-   Never silently substitute a fixed preset and present it as learned inference. Surface requested
-   versus effective settings, limiting constraints and legitimate no-op conditions.
-6. **Backend/UI and reproducibility:** identify the actual adapter and UI entry points, persist all
-   agreed settings in the job, and bind preview/export to the same model, renderer and feature
-   contract versions. Invalidate cached results when their inputs/settings/model/state change.
-   Record effective parameters and model identity so a UI result can be reproduced offline.
-7. **Qualification budgets:** freeze numerical/interaction tolerances, latency, memory and temporal
-   acceptance criteria before evaluation. Cover black/neutral/flat content, sparse highlights,
-   saturated colours, skin/sky, white-estimate fallback, cuts/flashes and joint input extremes.
-   Test held-out titles and held-out intent combinations, not only control-prediction MAE. Compare
-   with fixed-v4 and a simple analytic policy at matched constraints, including the actual encoded
-   output and CPU/CUDA paths intended for delivery.
+Code evidence: `tools/state_aware/sd_net.py` accepts only `[1,16,68,120]` features and emits
+`[1,1,17,30]` logits reduced to LOOK in 1.0–1.6; it has none of the approved conditioning fields.
+`sa_features.cpp` fills channels 0–10 and leaves 11–15 zero, not temporal/intent data. The fixed
+`chain_main.cpp` controller hook drives the E-stage detail map, not the approved v4 RC controls.
+These components are scaffolding; reuse them only where they match the frozen model contract.
 
-Code evidence: `tools/state_aware/sd_net.py` accepts only a `[1,16,68,120]` feature tensor and
-produces `[1,1,17,30]` logits reduced to LOOK in 1.0–1.6; it has none of the approved conditioning
-fields. `state_aware/generators/sa_features.cpp` fills channels 0–10 and leaves 11–15 zero, not
-temporal/intent data. The `chain_main.cpp` fixed controller hook drives the E-stage detail map,
-not the approved v4 RC controls. These are reusable components, not an existing RC contract.
+Preserve the existing switch scopes: shadow taper has no extra effect at LOOK <= 1.25, and the
+standalone sky/pastel switch does not disable PTW's internal sky exclusions. Test meaningful
+response conditions, not only defaults where a protection may legitimately do nothing.
 
 ## 3. Useful training targets — mathematical supervision, not preference fitting
 
@@ -242,58 +215,97 @@ checks found 12/30 identical pairs and 18 with some difference; all frame timest
 and the original key are preserved. Do not interpret incomplete preferences, silently relabel the set,
 or ask the user to hunt for differences in identical pairs. No new review-subset study is active.
 
-## 5. Active TODOs — first RC, not more meter research
+## 5. Active TODOs — model-first RC-v1
 
-- [x] **Agree the RC-v1 control surface:** four main inputs, independent PTW enable/strength, and two
-  advanced protection switches; v4 retained. Approved UI semantics/defaults are in section 2.
-- [ ] **Freeze the implementation-ready contract:** calibrate the highlight target and startup default,
-  ceiling domain, model normalization, observations/state, bounded native outputs, constraint-limit
-  reporting, cut/reset rules and tolerances. Resolve the documented temporal defects before using
-  that state for supervision; approval of the interface is not numerical qualification.
-- [ ] **Build mathematical supervision:** reproducible candidate generation/teacher search, explicit
-  feasibility and target criteria, varied intent inputs, and title-separated evaluation. No preference fitting.
-- [ ] **Train the smallest useful conditional model:** compare with the fixed default and a simple
-  analytic policy at matched constraints. Verify that intent inputs cause the intended behavior;
-  report misses and unsupported domains honestly rather than increase capacity by default.
-- [ ] **Package and integrate in parallel:** export real weights and their matching AOT graph through
-  the ONNX/Halide/.hxm path; version schema, units, normalization, state, and input/output shapes.
-  Load once per session, expose model identity and intent controls in the UI, and verify model outputs
-  actually drive the conversion. Keep peak/budget enforcement, temporal safeguards and cut resets native.
-- [ ] **Qualify the integrated RC:** full-clip correctness, HDR signalling, latency, stability and visible
-  benefit on appropriate held-out material. Inspect meaningful changed outputs, not no-op pairs.
-  A successful load or inference is not evidence of improved image quality.
+The current priority is a model we are happy to call RC-v1, evaluated through the standalone
+native harness. Backend/UI integration and qualification are deferred by the user's latest
+instruction. Preparing reproducible model artifacts and proving native inference remain active;
+application adapters, interactive preview and package-discovery UX do not.
 
-An **experimental integrated model** enables backend/UI testing early. A **quality-qualified RC**
-additionally needs evidence that its decisions are useful under the stated intents and constraints.
-Do not blur these milestones. No automatic shipping or default change follows from a research score.
+- [x] Agree the four main controls, independent PTW and two advanced protection switches; keep v4.
 
-Compatible models should be swappable without redesigning the application, but the current runtime
-does not support arbitrary same-architecture weight-file swaps. `Session` checks the decrypted
-weight SHA-256 against `CompiledModel::weights_sha256`; encrypted loading also checks the source
-model fingerprint (`src/session.cpp:136-164`, `docs/encrypted-model-format.md`). New weights need
-a matching descriptor/package even when the topology is unchanged; architecture/operator changes
-also need matching AOT code. `.hxm` is an authenticated weight container, not the complete RC
-semantic contract. Package renderer/feature versions, input/output shapes, units, normalization,
-state policy and backend requirements with matching compiled metadata and weights. Preserve the
-integrity checks; package discovery/loading and safe model replacement still need integration.
-Later SD-net variants and Loupe work follow this first end-to-end delivery, rather than displace it.
+### 1. Model and mathematical contract
+
+- [ ] Freeze SD-net output parameters, authority, units, bounds and shot-scalar/map scope.
+- [ ] Freeze Highlight Expansion reference, 0–100% target law, interpolation and startup default.
+- [ ] Freeze mean-light budget, endpoint/ceiling policy and JD4 detail interactions.
+- [ ] Freeze supported Highlight Ceiling domain and linear/encoded-output tolerances.
+- [ ] Define versioned intent/feature/state tensors, layout, units and normalization.
+- [ ] Pin source colour/range/transfer, preprocessing, crop/resize and feature extraction stage.
+- [ ] Pin one existing skin/face policy across teacher and inference without resuming the paused review.
+- [ ] Freeze switch interactions and legitimate no-op expectations, including PTW Off versus On at zero strength.
+
+### 2. Native model-evaluation prerequisites
+
+- [ ] Wire independent PTW strength through native evaluation and validate the approved control domains.
+- [ ] Repair device ShotWhite valid-frame EMA and fallback handling; pass and enable its regression.
+- [ ] Repair and qualify cut histogram, cut/flash decisions and reset precedence in the declared source domain.
+- [ ] Define and verify state initialization, update timing, seek/preroll, restart, job boundaries and setting/model changes.
+- [ ] Validate unsupported sources, unavailable state, malformed packages and invalid/non-finite model outputs without silent substitution.
+- [ ] Record requested/effective controls, constraint saturation and legitimate no-ops in the standalone evaluation harness.
+
+### 3. Mathematical supervision and evaluation protocol
+
+- [ ] Freeze source windows, title-separated splits and held-out intent combinations before teacher search.
+- [ ] Freeze non-preference teacher objectives, bounded search, deterministic tie-breaks and infeasible/ambiguous-target handling.
+- [ ] Freeze numerical, interaction, temporal, latency and memory acceptance gates before evaluation.
+- [ ] Generate v4 supervision across all approved controls using source-only model observations.
+- [ ] Audit and pin dataset provenance, renderer/features/skin policy, settings and source hashes; reject leakage and invalid or mislabeled targets.
+
+### 4. Train and evaluate the RC-v1 model
+
+- [ ] Choose the smallest useful compiler-supported conditional architecture with explicit output bounds and no unused intent inputs.
+- [ ] Train real RC-v1 candidate weights from the frozen mathematical supervision.
+- [ ] Compare the candidate with fixed v4 and a simple analytic policy on held-out titles/intents at matched constraints.
+- [ ] Inspect meaningful render differences and joint-control edge cases; address failed gates without preference fitting.
+
+### 5. Standalone native RC qualification and artifacts
+
+- [ ] Export the candidate through ONNX/Halide AOT with matching descriptors and weights, including .hxm where applicable.
+- [ ] Prove training-reference, ONNX and native CPU/CUDA inference parity for the intended delivery targets.
+- [ ] Qualify full clips in the standalone native harness for caps, encoded headroom, HDR signalling, temporal stability, fallback and cuts/flashes.
+- [ ] Measure model/evaluation latency and memory at supported workloads and enforce the frozen resource budgets.
+- [ ] Archive a reproducible candidate package and evidence: graph/weight/descriptor identity, semantic schema, settings, training recipe and supported-domain limits.
+
+### 6. RC-v1 model decision
+
+- [ ] Review the model's rendered results and evidence with the user and record a qualified/rejected RC-v1 decision without automatically shipping or starting integration.
+
+A trained/exported artifact is a candidate, not automatically a qualified RC. Model qualification
+requires the frozen numerical/temporal gates and useful rendered behaviour under the agreed inputs.
+Human inspection can identify defects and judge readiness; it does not supply preference-fit labels.
+No automatic production-default or shipping change follows from the model decision.
+
+### Deferred — backend/UI integration and qualification
+
+Parked requirements, not part of the active task queue or a prerequisite for the model decision.
+Resume only when the user reopens application work; do not run them in parallel with model work now.
+
+- [ ] Identify backend adapter and UI entry points and implement the application-facing settings contract.
+- [ ] Implement application model discovery/loading, matching package selection and safe model replacement without weakening integrity checks.
+- [ ] Expose approved controls, persist job settings and present model identity, effective settings, limits and failures in the UI.
+- [ ] Match application preview and export behaviour, including state reconstruction and cache invalidation on source/settings/model changes.
+- [ ] Qualify backend/UI end to end: conversions, HDR signalling, performance, stability, model swaps and user workflows.
+
+Artifact compatibility still matters for model evaluation: `Session` verifies the exact weight
+SHA-256 and `.hxm` checks the source-model fingerprint. Same topology is not enough for a bare
+weight swap; keep matching descriptors/code/weights and the semantic contract together. Native
+package correctness is in phase 5; application discovery/loading/replacement remains deferred.
 
 ## Next-session work order and stopping boundaries
 
-1. Translate the approved section-2 interface into a versioned contract; do not reopen the settled
-   names/scales or substitute raw AMP_MAX for calibrated Highlight Expansion. Finish the remaining
-   target-law, supported-domain and temporal-source decisions before generating labels.
-2. Map the contract to native controls, including independent PTW strength and exact Off semantics,
-   and inspect the actual backend/UI package-loading surface instead of guessing its adapter API.
-3. Define non-preference supervision, feasible examples, title split, simple baselines and acceptance
-   criteria before a training run. The old LOOK-only preference-derived labels are not RC-v1 targets.
-4. Implement integration in parallel with that data/model work. Use a genuine trained artifact for
-   inference tests; no random controller, no-op or fixed preset relabelled as the release candidate.
-5. Qualify the integrated RC and report unsupported domains/failed criteria. Further meter research or
-   optional human review is scoped separately and does not silently replace this delivery sequence.
+1. Start with phase 1: freeze the model's actual output authority and calibrated Highlight Expansion
+   target, without reopening the approved controls or relabelling AMP_MAX.
+2. Complete the native evaluation prerequisites and state/feature contracts before using them in
+   supervision. Preserve v4; independent PTW wiring and temporal fixes are not a new renderer.
+3. Freeze the data split, teacher protocol, baselines and gates before generating targets or fitting.
+4. Train, export and evaluate actual model candidates through the standalone native harness. Use
+   bounded, reproducible jobs; report failed criteria rather than silently loosening them.
+5. Present the candidate's rendered evidence for the RC-v1 model decision. Backend/UI work stays
+   parked until separately reopened; neither it nor the optional skin review blocks this decision.
 
-No training is running and no intent-conditioned RC has qualified. The RC input design is approved;
-production defaults, model weights and ship decisions remain unchanged.
+This update creates the plan only. No training, render campaign or integration work has started.
+The approved control surface stands; production defaults, model weights and ship decisions are unchanged.
 
 ## Workspace relocation and operating instructions
 
