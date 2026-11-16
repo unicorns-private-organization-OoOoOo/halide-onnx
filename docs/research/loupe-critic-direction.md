@@ -1,5 +1,8 @@
 # Loupe critic: findings and direction
 
+> Historical research findings. The active goal and non-preference-fitting RC plan are in
+> [../GOAL.md](../GOAL.md); the directions below are retained as context, not a competing roadmap.
+
 Synthesis of the meters results (`loupe-meters-results.md`), a literature survey on synthetic
 damage data and castleCSF, and what the validated strength signal means for the scene-director RC.
 Research notes; no shipped behaviour change.
@@ -19,7 +22,7 @@ Three measures computed from the rendered output (relative to the SDR source map
 **The criterion is highlight expansion, not average brightness.** Too-dim renders keep their
 highlights at or below diffuse white (negative headroom, almost no pixels above 203 nit); usable
 renders push highlights above 203 nit. The average-light ratio barely separates the two (1.05 vs
-1.09). This matches the "stronger HDR" definition in `director-definitions.md`: more of the extra
+1.09). This matches the historical "stronger HDR" definition in [director-definitions.md](../archive/research/director-definitions.md): more of the extra
 range above diffuse white, not a uniform exposure lift.
 
 The setting still matters: at budget factor 1.6, usable renders realised a mean ratio of 1.15 while

@@ -1,5 +1,9 @@
 # Regression gate for v4.x formation changes (research protocol)
 
+> Study-specific research record, not the current RC training/release plan. See [../GOAL.md](../GOAL.md).
+> The skin-LOOK review is paused; its A/B picks are not RC-v1 training targets, and completing this
+> study is not a prerequisite for the intent-conditioned model or backend/UI integration.
+
 Status: **APPROVED FOR RESEARCH ONLY, 2026-11-16**. User approved the full 30-window research screen
 and a first GPU skin-LOOK ablation (current 0.86 versus off). This is not approval to ship a change.
 Builds on the strength signal (`loupe-critic-direction.md` §1), damage-meter evidence

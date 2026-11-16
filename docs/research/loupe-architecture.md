@@ -1,5 +1,8 @@
 # Loupe guard architecture: how the pieces fit
 
+> Historical research synthesis. The active SD-net RC objective and TODOs are in [../GOAL.md](../GOAL.md).
+> This document is evidence/context, not a prerequisite to perfect Loupe before backend/UI integration.
+
 Synthesis of this session's work. The scene-director models lacked a trustworthy target and the ratings
 were too few to fit a preference model (`loupe-joint-results.md`: linear ceiling, arm decides usability,
 pairs at chance). The decision: build the **damage/visibility-measuring half first** — a guard, not a

@@ -1,7 +1,7 @@
 # Halo/banding decoupling — bounded diagnostic protocol
 
 Frozen 2026-11-16 before running these candidates. Follows synthetic-damage Amendment 4 and
-`loupe-forward-plan.md`. The previous complete 30-shot results have already been inspected.
+the [archived forward plan](../archive/research/loupe-forward-plan.md). The previous complete 30-shot results have already been inspected.
 This is one development attempt, not a new held-out validation or a converter change.
 
 ## Scope and stop rule

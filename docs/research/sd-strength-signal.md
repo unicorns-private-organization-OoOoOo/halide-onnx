@@ -47,7 +47,7 @@ Measured across the brightness verdict classes:
 
 **Chroma is a separate axis from brightness.** Global chroma expansion is ~+0.009 for every brightness
 class — it does not predict too-dim/usable, and brightness does not predict it. This matches
-`director-definitions.md` (colour volume is a separate axis).
+the archived [director-definitions.md](../archive/research/director-definitions.md) (colour volume is a separate axis).
 
 **But the chroma signal does flag the oversaturation example.** v10 (the one skin complaint):
 

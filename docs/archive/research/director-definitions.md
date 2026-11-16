@@ -1,5 +1,10 @@
 # Scene director: definitions (draft for agreement)
 
+> Archived 2026-11-16. Superseded by [the current SD-net RC goal](../../GOAL.md).
+> Original location: `docs/research/director-definitions.md`. The taste/preference-learning objective
+> below is historical and is explicitly excluded from RC-v1. Bare research document names refer to
+> the original `docs/research/` directory; retained measurements are historical, not current goals.
+
 Goal: a director that is always scene-aware. For every shot it chooses the rendering a careful viewer would prefer, while avoiding visible damage. A fixed setting is only a baseline to measure against, never the product.
 
 ## 1. Loupe: the critic
@@ -100,9 +105,9 @@ where:
 
 Accepted controls: finite `b >= 1`, with finite float32 `b*203`; finite `AMP_MAX >= 203`, with finite float32 `5*(AMP_MAX-203)`; finite display peak with `203 < peak <= 10000`. These are numerical-domain checks, not blanket safety guarantees for invalid source data or unrelated controls. Delivered linear pixels never exceed the display peak, so `AMP_MAX` above the peak is only a nominal endpoint. For a higher-nit master, raise `--display-peak` and `AMP_MAX` together; with the 700 default, `AMP_MAX` still limits highlights well below a 2000- or 4000-nit peak.
 
-**Display peak:** `--display-peak N` replaces the former fixed 1000-nit ceiling in formation, path-to-white premap, JD4 headroom, detail limiting and projection. The GPU video path writes N as the mastering-display maximum luminance; MaxCLL/MaxFALL remain measured. The default reproduces the previous output byte-for-byte (formation outputs are specialized at 1000 so the compiler keeps its former constant-folded arithmetic). Only 1000 has been viewed on a real display; other peaks are verified numerically. See [display-peak verification](results-display-peak.md).
+**Display peak:** `--display-peak N` replaces the former fixed 1000-nit ceiling in formation, path-to-white premap, JD4 headroom, detail limiting and projection. The GPU video path writes N as the mastering-display maximum luminance; MaxCLL/MaxFALL remain measured. The default reproduces the previous output byte-for-byte (formation outputs are specialized at 1000 so the compiler keeps its former constant-folded arithmetic). Only 1000 has been viewed on a real display; other peaks are verified numerically. See [display-peak verification](../../research/results-display-peak.md).
 
-Test each axis conditionally, then test combinations: changing budget or amplitude also changes JD4's prediction and the colour-protection path. Separate preferred settings cannot simply be added together without interaction checks. See [budget-control verification](results-budget-control.md) for commands and exercised cases.
+Test each axis conditionally, then test combinations: changing budget or amplitude also changes JD4's prediction and the colour-protection path. Separate preferred settings cannot simply be added together without interaction checks. See [budget-control verification](../../research/results-budget-control.md) for commands and exercised cases.
 
 ## 5. Success criteria
 

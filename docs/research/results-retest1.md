@@ -40,7 +40,7 @@ The rater reported that flicker, blocks and over-detail did not occur. This sess
 
 ## What the slider measured
 
-See `director-definitions.md` §4. Across all 154 renders, `LOOK` changed saturation only; luminance did not move. Both slider sessions therefore measured **colour preference**. Highlight headroom is controlled by `AMP_MAX` and the per-frame budget, which no rating session has varied.
+See the archived [director-definitions.md](../archive/research/director-definitions.md) §4. Across all 154 renders, `LOOK` changed saturation only; luminance did not move. Both slider sessions therefore measured **colour preference**. Highlight headroom is controlled by `AMP_MAX` and the per-frame budget, which no rating session has varied.
 
 ## Changes for the next session
 

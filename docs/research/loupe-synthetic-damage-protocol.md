@@ -176,6 +176,6 @@ not a fresh held-out validation. The recorded scores and original injection fami
 - Do not restore the dropped contour-count gate (`loupe-lint-v2.md` §2), tune on individual titles,
   or infer human validation from unchanged cached lint-anchor rates. No converter/default changes.
 
-The bounded follow-on is tracked in `loupe-forward-plan.md`: one frozen candidate per meter, one
+The bounded follow-on was tracked in the [archived forward plan](../archive/research/loupe-forward-plan.md): one frozen candidate per meter, one
 control stage, and at most one full aggregate comparison. A decisive control failure stops that
 candidate; no second design wave or weakened acceptance criterion follows the observed result.

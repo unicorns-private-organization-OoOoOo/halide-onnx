@@ -1,5 +1,10 @@
 # First SD-net RC — supporting Loupe work and forward plan
 
+> Archived 2026-11-16. Superseded by [the current SD-net RC goal](../../GOAL.md).
+> Original location: `docs/research/loupe-forward-plan.md`. This snapshot includes superseded
+> display-context and preference-supervision proposals. Its TODOs are not active. Bare research
+> document names below refer to the original `docs/research/` directory, unless explicitly linked.
+
 Tracking doc. Ties together the research `.md`s and the live TODO list. Updated 2026-11-16.
 
 ## Goal (why the synthetic data exists)

@@ -1,4 +1,8 @@
 # Model catalog
+The only active project goal/roadmap is [GOAL.md](GOAL.md). This catalog records implementations and
+historical experiments; old training sources and parked proposals below are not the RC-v1 training
+plan. RC-v1 uses explicit intent conditioning and mathematical supervision, not preference fitting.
+
 
 Friendly names mapped to what each model actually is. Keep this table current whenever a model changes stage, architecture, weights or status.
 

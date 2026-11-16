@@ -86,5 +86,5 @@ Executed once:
 The complete CLI finished successfully in 19.09 seconds with scientific rejection of both candidates.
 It used synthetic controls on C:, no G: reads, movie renders, CVVDP jobs, or human HDR review. Temporary
 media/logs were scoped to the run's temporary directory and removed on normal exit. Full rows and
-encoded-step histograms are retained in the output JSON. The next goals remain queued in
-`loupe-forward-plan.md`; they were not started as part of this bounded experiment.
+encoded-step histograms are retained in the output JSON. Current goals and TODOs are consolidated in
+[../GOAL.md](../GOAL.md); the RC work was not started as part of this bounded experiment.
