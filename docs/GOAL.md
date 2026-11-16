@@ -267,6 +267,9 @@ a path repair, not a change to the critic maths.
   directory; smoke outputs were removed, existing study outputs untouched.
 - The nine Python scripts whose active absolute paths changed passed syntax compilation. Historical
   producer metadata and main-checkout dependency paths were not renamed.
+- Commit-scope note: `e9b8a09` included the whole-file worktree versions of
+  `tools/state_aware/{render_calib,skin_look_mask,skin_look_verify}.py`, including text the commit tool
+  attributed as pre-existing; these were not path-only hunk selections. Published history is retained.
 
 Small build command from the worktree (no training or media processing):
 
