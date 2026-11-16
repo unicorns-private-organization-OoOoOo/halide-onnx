@@ -199,5 +199,6 @@ reproduce. Private FPL fields `dipDepth`, `outsideFloor`, `amplitudeScale` and
 - Encoded peak enforcement needs an actual encoder/chroma-siting model or measured headroom. A
   float-chain cap alone is insufficient evidence for the public hard-ceiling promise.
 
-The open questions in [GOAL.md](../GOAL.md#2-define-the-user-inputs) remain unanswered. This audit
-adds evidence and constraints; it does not approve a name, scale, onset knob, target law or new CLI.
+The input questions were open when this audit was written; the audit itself approved no interface
+or target law. The subsequently approved RC controls and remaining calibration/qualification work
+are recorded in [GOAL.md](../GOAL.md#2-approved-rc-v1-inputs), the sole current contract authority.

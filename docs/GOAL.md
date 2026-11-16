@@ -13,14 +13,17 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   Keep the initialized submodule and retained artifacts; do not recreate a checkout to resume.
 - First delivery: a real, intent-conditioned SD-net RC connected to the backend and UI early, with
   versioned replaceable model packages. Model-quality qualification remains distinct from integration.
-- Immediate next design step: resolve the open input questions in section 2 with the user. Do not
-  start a new fit, render campaign, review redesign, or invent accepted controls while doing that.
+- Immediate next design step: translate the approved section-2 controls into an implementation-ready,
+  versioned model/backend contract. Input names and the agreed UI scales are settled; calibration,
+  numerical target laws and temporal qualification are not. No new fit or render campaign starts
+  merely from recording this approval.
 - Current v4 evidence: [maths/native parity audit](research/v4-math-parity-audit.md). Static
   formation parity passes on the stated synthetic fixtures; default GPU device ShotWhite and the
   cut histogram fail their reference contracts. Do not generate temporal supervision or treat the
   shot-white/cut contract as frozen until those are fixed and tested.
-- Accepted latest direction: **highlight expansion**, separate from chroma controlled by the existing
-  maths. The user wants to rename "Colour Intent". No onset knob, input scale, or new name is agreed.
+- Accepted RC interface: **Highlight Expansion, Chroma Expansion, Path to White, Highlight Ceiling**,
+  plus advanced **Shadow Colour Protection** and **Sky/Pastel Protection** switches. Keep v4's
+  rendering maths and protections; do not replace it with v3 or a second tone mapper.
 - No preference fitting. Do not resurrect archived taste-model/A-B-label training objectives.
 - The skin-LOOK review is paused, with saved judgments preserved; it is not an RC prerequisite.
 - User preferences: compact readable code, no unnecessary abstraction or code comments; serial G:
@@ -45,111 +48,118 @@ A/B-label distillation, or ranking objective trained from human picks. Human ins
 bugs and check visible quality; it is not the supervision that teaches this model what to prefer.
 The current skin-only review and further halo/banding research do not block RC work.
 
-## 2. Define the user inputs
+## 2. Approved RC-v1 inputs
 
-The agreed concepts are a highlight-expansion request, a separate chroma request through the existing
-maths, and a hard shot-level luminance ceiling. **Their complete model/UI contract is not frozen.**
-Current LOOK/budget/AMP controls are implementation primitives, not already calibrated intent axes.
+The user approved this interface on 2026-11-16: four main controls and two advanced protection
+switches, with v4 retained throughout. This settles the control surface and the specified defaults,
+not a completed implementation, calibrated response law or qualified model. The existing
+LOOK/budget/AMP primitives remain internal implementation controls, not interchangeable intent axes.
 
-### Highlight expansion — agreed direction; input definition still open
+| Main control | Approved meaning | Scale and specified default |
+|---|---|---|
+| Highlight Expansion | Request v4's highlight-weighted luminance expansion, not global exposure or saturation | 0–100%; 0 requests no additional luminance expansion above the 203-nit source mapping, 100% is anchored to the current v4 expansion target. No startup default was specified in the accepted proposal |
+| Chroma Expansion | Colour expansion through the existing v4 request, hue hold and allocation maths | Request ratio 1.00–1.50; default 1.25. Not a guaranteed output saturation multiplier |
+| Path to White | Pull eligible near-whites toward the adapted neutral rather than amplifying their residual tint | On/Off plus strength 0–100%; default On, 25% (k=0.25) |
+| Highlight Ceiling | Maximum permitted output level for the shot, not a level the shot must attain | Nits; default 1000. Supported range and post-encoding tolerance remain to be qualified |
 
-The user chose **highlight expansion**, not general scene exposure or a combined brightness/colour
-control. Working meaning: request additional luminance for eligible highlights relative to a declared
-reference. The model must use scene information and the explicit request, not guess a preferred look.
+### Highlight Expansion: approved intent, response law still to freeze
 
-Separate the following rather than overload one "HDR Strength" label:
+Keep the existing v4 formation; the model coordinates its bounded controls shot by shot. The
+0–100% scale is a normalized request, not a renamed `AMP_MAX` slider. Zero does not bypass v4's
+chroma/protection processing. A dark shot need not reach the ceiling, and increasing the request
+must not become a uniform scene exposure or saturation change.
 
-- **Request:** how much highlight expansion is wanted. Its units and exact target law are undecided.
-- **Eligibility policy:** which regions count as expandable highlights and how the transition is made.
-  This is not automatically a user input. Bright pixels are not necessarily specular highlights.
-- **Constraints:** the output ceiling, average-light budget, midtone/shadow protection, highlight-detail
-  preservation and temporal stability. These are not hidden extra functions of the amount control.
+**The numerical 100% anchor is not frozen.** "Current v4 expansion target" must be pinned to a
+specific reference configuration, source/shot observations and measurement stage before teacher
+generation. It does not mean the raw 1500-nit amplitude endpoint, an unspecified post-budget
+endpoint, or the delivered Highlight Ceiling. Likewise the approved percentage endpoints do not
+choose the interpolation law or startup default.
 
-The requested outcome does not require a dark shot to hit the ceiling or justify inventing a bright
-pixel. Changing this request should not mean uniformly brightening the scene or raising saturation.
-The existing 203-nit diffuse-white convention and highlight headroom/area/local-contrast diagnostics
-are useful starting evidence, not approval of a particular target curve or automatic classifier.
+Implementation work must define the reference-relative target, the internal eligibility policy,
+the mapping to existing controls, and the measurement of achieved versus requested expansion.
+Keep the mean-light budget and ceiling explicit constraints, not hidden extra functions of the
+slider. Define constraint-limit reporting: distinguish budget/endpoint/ceiling limits and report
+plateaus honestly rather than pretending that every percentage produces a distinct render.
 
-**Questions to settle with the user before changing the interface or generating labels:**
+Freeze conditional-response checks before fitting: sweep amount with chroma, PTW and ceiling held
+fixed; measure highlight headroom/area/local contrast, diffuse/midtone/shadow drift and constraint
+saturation. Require the intended response where feasible. V4's current curve is highlight-weighted,
+not proof that all diffuse content and midtones are perfectly unchanged. Do not introduce a new
+onset knob or a replacement tone mapper to hide this calibration work.
 
-1. What should the final input be called: HDR Strength, Highlight Expansion, or another name?
-2. What physical quantity should its value request: extra stops, a normalized fraction of a fixed
-   expansion law, or another explicitly defined quantity? **No scale/range was accepted.**
-3. What is the reference for that request: the source-faithful mapping at the declared reference white,
-   or a specified analytic baseline? Define zero, any neutral/default value, and the maximum.
-4. How should highlight eligibility distinguish diffuse whites, emissive/specular content and noise?
-   What source/shot features, protected regions and transition width make that policy reproducible?
-5. Should onset remain an internal analytic/scene-aware policy, or be an exposed input? The earlier
-   "highlight amount + onset" split was a proposal; **the user did not accept an onset input**.
-6. When ceiling or budget prevents the request, what roll-off/detail behavior and "limited by constraints"
-   status should the backend/UI show? Define achievable response and interaction tolerances.
+### Chroma Expansion and independent Path to White
 
-Conditional verification should hold chroma request and ceiling fixed and report highlight headroom,
-area, local contrast, midtone/shadow drift, eligible coverage and constraint saturation. These are
-diagnostics, not independent scores to maximize or evidence that raw AMP_MAX equals HDR strength.
+Keep v4's existing chroma request, hue hold, allocation and eligibility protections. Request 1.00
+means no added request expansion, not grayscale or a byte-identical source bypass. Near-neutral
+and black pixels cannot supply a reliable hue target. The interior allocation preserves Y, but
+channel clamping and projection can move luminance; measure this interaction rather than promise
+an independent output saturation multiplier.
 
-### Chroma control — existing maths; replacement name and scale open
+**PTW strength is an independent RC input.** Increasing Chroma Expansion must not automatically
+increase the selected PTW strength. The current native law `clip(0.25+2(look-1.25),0,1)` is existing
+implementation behaviour to decouple, not the approved RC parameter wiring. Keep the existing
+PTW algorithm, scene-white/confidence handling, eligibility gates and sky exclusions. This is not
+a new global white-balance operation. The On/25% default matches current pull strength at LOOK 1.25;
+it does not preserve the old LOOK-coupled strength at every other look.
 
-The user confirmed that the separate colour control should control **chroma through the maths already
-implemented**, not global luminance and not learned taste. "Colour Intent" is a temporary label that
-the user wants to rename. Do not introduce a new colour model merely to rename this input.
+- **Off:** bypass both the PTW pull and its chroma-request handoff. Other v4 protections still apply.
+- **On, strength 0:** identity tint premap, but the near-white chroma-request handoff remains active.
+- **On, higher strength:** stronger tint pull inside the existing gates. 100% does not make every
+  highlight white. Preserve the distinction between Off and zero pull strength in UI and API.
 
-Existing hue/neutral/skin/sky protections, gamut limits and the hard peak remain relevant constraints.
-The implemented `look` request also sets PTW strength `clip(0.25+2(look-1.25),0,1)`, enables the
-shadow taper above 1.25, and drives hue-hold/allocation. PTW strength saturates at look 1.125/1.625;
-hue-hold theta saturates at request 1.30 and kappa at 1.25. The interior allocation preserves Y,
-but channel clamping and frame projection can move luminance. Measure that interaction rather than
-assume LOOK is perfectly chroma-only. Near-neutral/black pixels cannot supply a reliable hue target.
+### Highlight Ceiling: hard constraint outside the model
 
-**Open questions:**
+The ceiling H is the maximum permitted highlight/luminance level for the shot. Supply it as model
+context, but enforce it analytically outside the model; SD-net cannot raise or trade away H.
+Require finite, nonnegative output, `Y_out <= H` in the declared BT.2020 convention, and the
+existing channel cap `0 <= R,G,B <= H`. Preserve highlight structure rather than merely flattening
+to pass the cap. Keep H shot-stable; define user-change and cut/reset behaviour explicitly.
 
-1. What is the agreed replacement name (for example, Chroma Expansion or Colour Intensity)?
-2. Should its units expose an existing math parameter, or a normalized request mapped to that parameter?
-3. What are neutral/minimum/maximum behavior and the supported domain? Is attenuation below the neutral
-   setting required, or expansion only? No [0,1] scale or endpoint law is approved yet.
-4. How do the existing protections and highlight expansion limit the chroma request, and how is that
-   reported to the user? Freeze interaction tests with representative neutral, skin, sky and saturated content.
-5. Should PTW strength remain coupled to the chroma request, or become a separate internal/public
-   parameter? The public FPL field exists, but native v4 derives strength from `look`.
+The 1000-nit default is approved. The supported range, model normalization, and encoded/decoded
+tolerance/headroom policy remain to be qualified. A float-chain cap does not prove a 4:2:0 decoded
+bound. Native `--display-peak` is the existing ceiling primitive, not an accepted display-hardware
+intent input or an already-renamed CLI. HDR metadata is not a substitute for pixel validation.
 
-### Highlight/luminance ceiling — a hard per-shot output limit
+Native currently permits endpoint 1500 / ceiling 1000, unlike FPL's endpoint <= peak rule. This
+interface approval does not silently impose that FPL rule or change the current renderer defaults;
+resolve the internal endpoint/ceiling policy in the calibrated mapping.
 
-`highlight_peak_nits = H` is the **maximum permitted emitted highlight/luminance level for the shot**.
-For example, H = 1000 nits means no output highlight may exceed 1000 nits. It is a ceiling, not a
-request that every shot attain 1000 nits, and not an inferred property of the viewing display.
+### Advanced v4 protection switches
 
-- Supply H to the model as context, but enforce it analytically outside the model on the delivered
-  linear-light result. The model cannot raise or trade away this limit.
-- Require finite, nonnegative output and `Y_out <= H` in the declared BT.2020 luminance convention.
-  Retain the existing per-channel cap as well (`0 <= R,G,B <= H`); a luminance-only check must not
-  permit an out-of-range coloured channel. Verify the encoded/decoded output with a documented
-  numerical tolerance and suitable headroom, rather than claim exact real-arithmetic bounds after encoding.
-- Use roll-off/budget allocation to preserve highlight structure; satisfying the cap by flattening
-  highlights is not sufficient quality. Apply the cap after model-driven processing and temporal smoothing.
-- Keep H shot-stable; cut handling and user changes must be explicitly defined. Invalid or unsupported
-  values fail validation. Input normalization and the supported training range are still to be frozen.
+- **Shadow Colour Protection:** On by default. Keep v4's taper of additional chroma in dark
+  regions; this is not a black-level or shadow-brightness control.
+- **Sky/Pastel Protection:** On by default. Keep the existing protection for qualifying pale
+  colours; this is not a semantic detector for every sky.
 
-**Open contract questions:** final public name, supported numeric range and normalization, behaviour
-when the user changes H within a shot, and the exact post-encoding tolerance/headroom policy. The
-example 1000-nit ceiling is agreed semantics, not approval of arbitrary parameter ranges or a new CLI.
-The native output-ceiling primitive is `--display-peak`; formation and projection enforce it in
-linear light. Native does not enforce FPL's `neutralWhiteNits <= targetPeak` rule, and the current
-defaults are endpoint 1500 / ceiling 1000. Decide whether the RC contract requires endpoint <= H.
-The float cap is not proof of an encoded 4:2:0 bound; the peak-guard reference is not ported.
+Use switches for RC-v1, not newly invented continuous strengths. Keep the existing skin/face
+protection policy unchanged during this input-definition step. The paused skin review is not an
+RC prerequisite. Do not add exposure, gamma, highlight-onset, adaptation or display-capability
+inputs to this agreed RC surface.
 
-**Display Peak is rejected as a model intent input.** Display hardware capability, Windows HDR state,
-and playback tone mapping are separate from this conversion limit. Existing `--display-peak` is a
-legacy CLI name for the native output ceiling; this documentation change does not rename the CLI.
-The RC contract must expose the clearer highlight-ceiling semantics, without pretending that a new
-flag or runtime integration already exists. HDR metadata reports the actual output appropriately;
-equal MaxCLL/MaxFALL is not evidence of equal pixels.
+### Model conditioning, authority and qualification
+
+SD-net receives source/shot observations, these user settings and qualified temporal context,
+then selects bounded v4 operating parameters. Directly mapped user controls do not need a learned
+predictor just to echo their values. The model's job is scene-dependent coordination, not a taste
+model or a second renderer. It cannot override PTW Off, the selected protection switches or H.
+Training/evaluation must cover the adjustable settings and their interactions.
+
+**Temporal context is a requirement, not a validated input source yet.** Do not feed the known-broken
+device ShotWhite/cut outputs into labels or model conditioning. Qualify the state source and reset
+semantics first: repaired device ShotWhite must pass `v4_shotwhite_parity`, and cut/flash handling
+needs its own checks. A CPU ShotWhite match alone does not validate the shared cut detector.
+
+Remaining contract work is target calibration, supported ceiling domain, startup Highlight
+Expansion default, normalized model fields, observations/state, bounded native outputs, cut/reset
+rules, constraint-limit reporting and tolerances. The agreed names, main UI scales, independent
+PTW control and protection switches are not open questions to ask again.
 
 ## 3. Useful training targets — mathematical supervision, not preference fitting
 
 1. Freeze title-separated train/validation/test sets and source windows before teacher search.
-2. After the open input definitions are approved, vary source/shot content, highlight expansion,
-   the separately named chroma request, and H over the supported domain. The same scene at different
-   settings must have deliberately different target requests when physically achievable.
+2. Once the approved controls' numerical target laws and state sources are qualified, vary source/shot
+   content, Highlight Expansion, Chroma Expansion, PTW enable/strength, protection switches and H
+   over the supported domain. Different requests must have different targets where physically feasible.
 3. Generate candidate conversions with the existing maths/native chain. Proposed non-preference
    supervision is a **fixed analytic target law or bounded teacher search**: reject hard-constraint
    failures, track the approved intent target, use justified artifact/temporal constraints, and choose
@@ -182,9 +192,12 @@ or ask the user to hunt for differences in identical pairs. No new review-subset
 
 ## 5. Active TODOs — first RC, not more meter research
 
-- [ ] **Resolve the questions with the user, then freeze RC-v1:** input names, highlight request/scale,
-  chroma request/scale, H, reference/eligibility policy, target laws, observations/state, supported domain,
-  bounded native output controls, cut/reset rules and tolerances. Do not invent acceptance from examples.
+- [x] **Agree the RC-v1 control surface:** four main inputs, independent PTW enable/strength, and two
+  advanced protection switches; v4 retained. Approved UI semantics/defaults are in section 2.
+- [ ] **Freeze the implementation-ready contract:** calibrate the highlight target and startup default,
+  ceiling domain, model normalization, observations/state, bounded native outputs, constraint-limit
+  reporting, cut/reset rules and tolerances. Resolve the documented temporal defects before using
+  that state for supervision; approval of the interface is not numerical qualification.
 - [ ] **Build mathematical supervision:** reproducible candidate generation/teacher search, explicit
   feasibility and target criteria, varied intent inputs, and title-separated evaluation. No preference fitting.
 - [ ] **Train the smallest useful conditional model:** compare with the fixed default and a simple
@@ -209,10 +222,11 @@ first end-to-end delivery, rather than displace it.
 
 ## Next-session work order and stopping boundaries
 
-1. Confirm any unresolved section-2 decisions conversationally; only then write a versioned contract.
-   Agreement on highlight expansion does not select stops vs [0,1] or approve an onset knob.
-2. Map the contract to existing native controls and the actual backend/UI package-loading surface.
-   The backend/UI location and adapter API are not fixed by this document; inspect them instead of guessing.
+1. Translate the approved section-2 interface into a versioned contract; do not reopen the settled
+   names/scales or substitute raw AMP_MAX for calibrated Highlight Expansion. Finish the remaining
+   target-law, supported-domain and temporal-source decisions before generating labels.
+2. Map the contract to native controls, including independent PTW strength and exact Off semantics,
+   and inspect the actual backend/UI package-loading surface instead of guessing its adapter API.
 3. Define non-preference supervision, feasible examples, title split, simple baselines and acceptance
    criteria before a training run. The old LOOK-only preference-derived labels are not RC-v1 targets.
 4. Implement integration in parallel with that data/model work. Use a genuine trained artifact for
@@ -220,8 +234,8 @@ first end-to-end delivery, rather than displace it.
 5. Qualify the integrated RC and report unsupported domains/failed criteria. Further meter research or
    optional human review is scoped separately and does not silently replace this delivery sequence.
 
-No training is running, no intent-conditioned RC has yet qualified, and no new default/ship decision
-has been made. The useful proof so far is scaffolding, diagnostic evidence and a working native chain.
+No training is running and no intent-conditioned RC has qualified. The RC input design is approved;
+production defaults, model weights and ship decisions remain unchanged.
 
 ## Workspace relocation and operating instructions
 
