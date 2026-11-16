@@ -1,9 +1,9 @@
-# Regression gate for v4.x formation changes (protocol draft)
+# Regression gate for v4.x formation changes (research protocol)
 
-Status: **DRAFT for approval** — design only, no renders/changes yet. Roadmap §1b.1 ("Do this first"):
-every v4.x formation change must pass a fixed regression gate before it can replace the default look.
-Builds on the validated strength signal (`loupe-critic-direction.md` §1), the damage meters
-(`loupe-synthetic-damage-protocol.md`), and the chroma-critic guard (`loupe-guard.md`).
+Status: **APPROVED FOR RESEARCH ONLY, 2026-11-16**. User approved the full 30-window research screen
+and a first GPU skin-LOOK ablation (current 0.86 versus off). This is not approval to ship a change.
+Builds on the strength signal (`loupe-critic-direction.md` §1), damage-meter evidence
+(`loupe-synthetic-damage-protocol.md`), and chroma-critic guard (`loupe-guard.md`).
 
 ## 1. Principle
 
@@ -11,16 +11,20 @@ A formation change is accepted only if it (a) wins a blind A/B against the curre
 not regress the fixed problem-clip set on the observer metrics or damage flags. The gate is a safety
 envelope, not a preference model; the current v4 look stays the default until a change passes.
 
-## 2. Fixed problem-clip set (frozen)
+## 2. Fixed problem-clip set
 
-A small, declared set of clips spanning the known failure modes, each with a reason tag:
-- shadows / dark edges (shadow crush, dark-block sharpening),
-- whites / highlights (clipping, overshoot),
-- skies / pastels (hue drift, pale-sky expansion),
-- skin (hue/chroma excess; YuNet-gated),
-- saturated sets (gamut steering, chroma excess).
-Source: the rated shots where these modes appear (reuse `loupe_meters.rated()`), plus any named problem
-clips from the v4 review. The set is frozen here; adding clips requires a dated amendment.
+The exact 30 source windows across 11 titles are pinned in `regression-gate-skin-look-ablation.json`.
+It records source path, start, six-second window, crop, cadence, source file size/mtime, renderer SHA-256,
+source-frame/skin-mask cache hashes, common settings, side difference, and the 12 metric frame indices.
+All previous study windows are included: no selection by candidate outcome. Metadata/coverage and
+historical issue tags are retained as evidence, not invented defect labels.
+
+Baseline: GPU `D>J>V`, budget 1.6, AMP_MAX 1500, output peak 1000, LOOK 1.25, skin-LOOK 0.86 with
+face detection, cadence 12, coverage limit 0.5, EMA 0.5; other options are explicit in the manifest.
+Candidate: skin-LOOK 0.0, everything else identical (the renderer disables face work when it is off).
+Historical research clean renders are NOT this baseline: they used mixed budget/AMP settings and
+skin-LOOK off. Both study sides are newly rendered as continuous six-second 10-bit BT.2020/PQ videos.
+Sampling for metrics is separate from human review. Changing this set or renderer requires a new study.
 
 ## 3. Metrics (per clip, current vs candidate)
 
@@ -35,15 +39,19 @@ clips from the v4 review. The set is frozen here; adding clips requires a dated 
   tolerance, since the critic is uncalibrated (model units, not JNDs).
 - All measured against the same source window/crop/peak; serial G:, BelowNormal, C: outputs.
 
-## 4. Decision rule (frozen)
+## 4. Research decision rule
 
-1. **No regression:** on the problem-clip set, the candidate must not increase any hard damage flag rate
-   nor push strength outside the usable band (too-dim/overshoot) relative to the current default, beyond
-   a declared tolerance.
-2. **Blind A/B:** randomized, labelled current-vs-candidate pairs on the problem clips (and a broader
-   sample); the user picks. The candidate must win clearly (declared margin) to ship.
-3. Both must hold. A tie or regression keeps the current default. Results reported per clip + aggregate;
-   no shipped change without a passing gate + explicit approval.
+1. Offline comparison must cover all 30 expected keys, with matching manifest, media hashes, and
+   baseline identity; missing or stale data is incomplete, never a pass. Existing new hard flags,
+   strength-band excursions (0..1 stops, worsening tolerance 0.1), and relative chroma-peak increases
+   above 10% are reported as research-screen triggers. They are not observer-certified rejection limits.
+2. Blind A/B: 30 randomized A/B-labelled pairs, equal duration/crop/player settings. Record A, B, same,
+   or skip, preference strength, and issue tags. Skips are not ties and must be revisited for completeness.
+   Report wins/losses/ties and title-level mean preference (candidate +1, default -1, tie 0), with a
+   seeded 10,000-draw title bootstrap. Preference support requires the lower 95% bound above zero;
+   the small reused title set remains development evidence. No partial-rating preference conclusions.
+3. Both metric and preference outcomes inform the next decision. No result automatically authorizes
+   a default change; shipping remains subject to explicit user approval and appropriate held-out checks.
 
 ## 5. Out of scope
 

@@ -44,14 +44,14 @@ def resolve_mpv(mpv):
     return found
 
 
-def view_pair(clip, files, start_index, mpv, ipc):
+def view_pair(clip, files, start_index, mpv, ipc, extra_args=()):
     with tempfile.TemporaryDirectory(prefix="pair-") as tmp:
         session = Path(tmp) / "session.json"
         result = Path(tmp) / "result.json"
         session.write_text(json.dumps({"clip": clip, "start_index": start_index,
                                        "result_path": str(result)}))
         args = [mpv, f"--script={SCRIPT}", "--loop-file=inf", "--keep-open=yes",
-                "--osd-level=1", f"--playlist-start={start_index}"]
+                "--osd-level=1", f"--playlist-start={start_index}", *extra_args]
         if ipc:
             args.append(f"--input-ipc-server={ipc}")
         args.append("--")

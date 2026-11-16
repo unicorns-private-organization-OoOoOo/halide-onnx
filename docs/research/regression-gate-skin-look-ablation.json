@@ -1,0 +1,3502 @@
+{
+  "schema": 1,
+  "id": "skin-look-ablation-20261116-r2",
+  "scope": "research-only; no automatic shipping or default change",
+  "approval": {
+    "protocol": "research_only",
+    "candidate": "skin_look_ablation",
+    "date": "2026-11-16"
+  },
+  "work": "cmake-build-director/regression-skin-look-20261116-r2",
+  "renderer": {
+    "path": "cmake-build-director/bin/Release/state_aware_gpu.exe",
+    "sha256": "cf5261b0a64d8d7cafb4c4de0d07ab5a0d25373e6e7901ce68cc2cd03c893a28",
+    "previous_sha256": "946f29f29a9f2016448f69f11761c058f20276ceb6f6a5cbd3da315632426d44",
+    "revision_reason": "bounded-clip demux cancellation fix; formation settings unchanged"
+  },
+  "metric_frames": [
+    0,
+    12,
+    24,
+    36,
+    48,
+    60,
+    72,
+    84,
+    96,
+    108,
+    120,
+    132
+  ],
+  "review_seconds": 6.0,
+  "output_width": 1920,
+  "common_options": {
+    "order": "D>J>V",
+    "width": 1920,
+    "gain": 1.6,
+    "deband-floor": 4,
+    "emult": 1.0,
+    "look": 1.25,
+    "amp-max": 1500,
+    "budget-factor": 1.6,
+    "display-peak": 1000,
+    "v4-fixes": "ptw,taper,sky",
+    "white": "shot",
+    "face-every": 12,
+    "face-max-coverage": 0.5,
+    "face-smooth": 0.5
+  },
+  "sides": {
+    "default": {
+      "skin-look": 0.86
+    },
+    "candidate": {
+      "skin-look": 0.0
+    }
+  },
+  "review": {
+    "set_name": "skin-look-ablation",
+    "seed": 2026111601,
+    "viewer": "tools/state_aware/pair_view.py",
+    "ratings": "ratings/preferences.jsonl",
+    "blind_key": "review/skin-look-ablation/key.json"
+  },
+  "clips": [
+    {
+      "key": "brightness1_b01",
+      "record": {
+        "rid": "brightness1/b01/c01",
+        "experiment": "brightness1",
+        "shot": "b01",
+        "candidate": "c01",
+        "source": {
+          "shot_id": "new06",
+          "title": "Spider-Man.Into.the.Spider-Verse.(2018).2160p.SDR.BluRay.x264.STEREO.WAV-CREATiVE24.mkv",
+          "title_group": "spider_verse_into",
+          "series": null,
+          "path": "G:\\films\\Spider-Man.Into.the.Spider-Verse.(2018).2160p.SDR.BluRay.x264.STEREO.WAV-CREATiVE24.mkv",
+          "start": 6362.523,
+          "seconds": 6.0,
+          "crop": [
+            3840,
+            1634,
+            0,
+            256
+          ],
+          "shot_end": 6374.118
+        },
+        "verdict": "reject",
+        "title": "spider_verse_into",
+        "file": "G:\\state-aware\\brightness1\\media\\b01\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 816,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "816",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-work\\b01\\b0a1.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "6362.523",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:\\films\\Spider-Man.Into.the.Spider-Verse.(2018).2160p.SDR.BluRay.x264.STEREO.WAV-CREATiVE24.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=3840:1634:0:256,scale=1920:816:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-t",
+          "6.000",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        52608914948,
+        1793185169634006300
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.7550687636165577,
+        "highlight_fraction": 0.04843409586056645
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness1_b01.npy",
+        "sha256": "9683974ac96842f9260ac186b6a2ed0813efab2e9772f8e1ea3626873105b50f"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness1_b01.npy",
+        "sha256": "5a0b5e54ad9cec5ff82f901281f4c92a92c14d960b3d0610781d541c16824f15"
+      }
+    },
+    {
+      "key": "brightness1_b02",
+      "record": {
+        "rid": "brightness1/b02/c01",
+        "experiment": "brightness1",
+        "shot": "b02",
+        "candidate": "c01",
+        "source": {
+          "shot_id": "new03",
+          "title": "Inside.Out.2.2024.NORDiC.eng.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst",
+          "title_group": "inside_out_2_2024_nordic_eng_2160p_sdr_web_dl_ddp5_1_atmos_h_265_nortekst",
+          "series": null,
+          "path": "G:\\films\\Inside.Out.2.2024.NORDiC.eng.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst\\Inside.Out.2.2024.NORDiC.ENG.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst.mkv",
+          "start": 2319.708,
+          "seconds": 6.0,
+          "crop": [
+            3840,
+            1606,
+            0,
+            0
+          ],
+          "shot_end": 2326.583
+        },
+        "verdict": "usable",
+        "title": "inside_out_2_2024_nordic_eng_2160p_sdr_web_dl_ddp5_1_atmos_h_265_nortekst",
+        "file": "G:\\state-aware\\brightness1\\media\\b02\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24/1",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-work\\b02\\b0a1.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "2319.708",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:\\films\\Inside.Out.2.2024.NORDiC.eng.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst\\Inside.Out.2.2024.NORDiC.ENG.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:1606:0:0,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-t",
+          "6.000",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        16954034137,
+        1793150767796084400
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.7590885416666666,
+        "highlight_fraction": 9.027777777777777e-05
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness1_b02.npy",
+        "sha256": "faf3103882f254caed994dedd89785029ee0f1ed71f1da4719cbe207602aaaee"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness1_b02.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness1_b04",
+      "record": {
+        "rid": "brightness1/b04/c01",
+        "experiment": "brightness1",
+        "shot": "b04",
+        "candidate": "c01",
+        "source": {
+          "shot_id": "new09",
+          "title": "Top.Gun.Maverick.2022.NORDiC.IMAX.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst",
+          "title_group": "top_gun_maverick_2022_nordic_imax_2160p_sdr_bluray_dts_hd_ma_truehd_7_1_atmos_x265_nortekst",
+          "series": null,
+          "path": "G:\\films\\Top.Gun.Maverick.2022.NORDiC.IMAX.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst\\Top.Gun.Maverick.2022.NORDiC.IMAX.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "start": 2997.995,
+          "seconds": 6.0,
+          "crop": [
+            3840,
+            2024,
+            0,
+            0
+          ],
+          "shot_end": 3006.837
+        },
+        "verdict": "reject",
+        "title": "top_gun_maverick_2022_nordic_imax_2160p_sdr_bluray_dts_hd_ma_truehd_7_1_atmos_x265_nortekst",
+        "file": "G:\\state-aware\\brightness1\\media\\b04\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 1012,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "1012",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "700.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-work\\b04\\b0a0.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "2997.995",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:\\films\\Top.Gun.Maverick.2022.NORDiC.IMAX.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst\\Top.Gun.Maverick.2022.NORDiC.IMAX.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:2024:0:0,scale=1920:1012:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-t",
+          "6.000",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            700.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        46879538684,
+        1793154957096634200
+      ],
+      "coverage": {
+        "skin_fraction": 0.006728808421516755,
+        "skin_pixels": 9767,
+        "zero_skin": false,
+        "shadow_fraction": 0.9191902281746032,
+        "highlight_fraction": 3.7202380952380956e-05
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness1_b04.npy",
+        "sha256": "3514de52719fbb5cd74e962289d7c544d78f60d7f66df40e0a741b56d3e7a964"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness1_b04.npy",
+        "sha256": "207c7b5521b9addb23adc5c6fbbdeb13210670dd81770804481727df826f5adc"
+      }
+    },
+    {
+      "key": "brightness1_b05",
+      "record": {
+        "rid": "brightness1/b05/c01",
+        "experiment": "brightness1",
+        "shot": "b05",
+        "candidate": "c01",
+        "source": {
+          "shot_id": "new11",
+          "title": "Wonka.2023.2160p.WEB-DL.DDP5.1.Atmos.SDR.H265-AOC",
+          "title_group": "wonka_2023_2160p_web_dl_ddp5_1_atmos_sdr_h265_aoc",
+          "series": null,
+          "path": "G:\\films\\Wonka.2023.2160p.WEB-DL.DDP5.1.Atmos.SDR.H265-AOC\\Wonka.2023.2160p.WEB-DL.DDP5.1.Atmos.SDR.H265-AOC.mkv",
+          "start": 1933.723,
+          "seconds": 6.0,
+          "crop": [
+            3840,
+            1604,
+            0,
+            0
+          ],
+          "shot_end": 1959.833
+        },
+        "verdict": "usable",
+        "title": "wonka_2023_2160p_web_dl_ddp5_1_atmos_sdr_h265_aoc",
+        "file": "G:\\state-aware\\brightness1\\media\\b05\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 802,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "802",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-work\\b05\\b1a1.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "1933.723",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:\\films\\Wonka.2023.2160p.WEB-DL.DDP5.1.Atmos.SDR.H265-AOC\\Wonka.2023.2160p.WEB-DL.DDP5.1.Atmos.SDR.H265-AOC.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:1604:0:0,scale=1920:802:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-t",
+          "6.000",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        11053458433,
+        1793148967590685200
+      ],
+      "coverage": {
+        "skin_fraction": 0.07852170138888889,
+        "skin_pixels": 90457,
+        "zero_skin": false,
+        "shadow_fraction": 0.9788671875,
+        "highlight_fraction": 5.208333333333333e-06
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness1_b05.npy",
+        "sha256": "d241d8741593c2adc5fe5b9b2c0907fb31640c6a506c8c5535fa50003702ef02"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness1_b05.npy",
+        "sha256": "f7b7d07c06224017cad3ddf1cc92777ff9bb3e8515ded2b38c0dc934825b797a"
+      }
+    },
+    {
+      "key": "brightness1_b06",
+      "record": {
+        "rid": "brightness1/b06/c01",
+        "experiment": "brightness1",
+        "shot": "b06",
+        "candidate": "c01",
+        "source": {
+          "shot_id": "new08",
+          "title": "The.Batman.2022.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst",
+          "title_group": "the_batman_2022_nordic_2160p_sdr_bluray_dts_hd_ma_truehd_7_1_atmos_x265_nortekst",
+          "series": null,
+          "path": "G:\\films\\The.Batman.2022.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst\\The.Batman.2022.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "start": 6112.147,
+          "seconds": 6.0,
+          "crop": [
+            3840,
+            1608,
+            0,
+            0
+          ],
+          "shot_end": 6126.495
+        },
+        "verdict": "usable",
+        "title": "the_batman_2022_nordic_2160p_sdr_bluray_dts_hd_ma_truehd_7_1_atmos_x265_nortekst",
+        "file": "G:\\state-aware\\brightness1\\media\\b06\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-work\\b06\\b0a1.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "6112.147",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:\\films\\The.Batman.2022.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst\\The.Batman.2022.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:1608:0:0,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-t",
+          "6.000",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        56638413106,
+        1793151780653419400
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.8766987847222222,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness1_b06.npy",
+        "sha256": "04761bcb3f5e6ee5cc4ed87a578667799195abd6a3625bbd79e77cf1ce12b965"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness1_b06.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness1_b07",
+      "record": {
+        "rid": "brightness1/b07/c01",
+        "experiment": "brightness1",
+        "shot": "b07",
+        "candidate": "c01",
+        "source": {
+          "shot_id": "new05",
+          "title": "Spider-Man.Into.the.Spider-Verse.(2018).2160p.SDR.BluRay.x264.STEREO.WAV-CREATiVE24.mkv",
+          "title_group": "spider_verse_into",
+          "series": null,
+          "path": "G:\\films\\Spider-Man.Into.the.Spider-Verse.(2018).2160p.SDR.BluRay.x264.STEREO.WAV-CREATiVE24.mkv",
+          "start": 3721.342,
+          "seconds": 6.0,
+          "crop": [
+            3840,
+            1634,
+            0,
+            256
+          ],
+          "shot_end": 3731.895
+        },
+        "verdict": "reject",
+        "title": "spider_verse_into",
+        "file": "G:\\state-aware\\brightness1\\media\\b07\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 816,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "816",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "700.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-work\\b07\\b0a0.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "3721.342",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:\\films\\Spider-Man.Into.the.Spider-Verse.(2018).2160p.SDR.BluRay.x264.STEREO.WAV-CREATiVE24.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=3840:1634:0:256,scale=1920:816:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-t",
+          "6.000",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            700.0
+          ],
+          [
+            1.1,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}",
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        52608914948,
+        1793185169634006300
+      ],
+      "coverage": {
+        "skin_fraction": 0.0033309504357298477,
+        "skin_pixels": 3914,
+        "zero_skin": false,
+        "shadow_fraction": 0.95278713916122,
+        "highlight_fraction": 0.0017267497276688454
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness1_b07.npy",
+        "sha256": "c15955f1173c91ca789437dae486a1dc8d96297cf327c77a37265b50b0239bff"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness1_b07.npy",
+        "sha256": "40ec2e457d29e381a916cd6bf381970b341df5be3d1fb24ab0b4bba1249891c3"
+      }
+    },
+    {
+      "key": "brightness1_b08",
+      "record": {
+        "rid": "brightness1/b08/c01",
+        "experiment": "brightness1",
+        "shot": "b08",
+        "candidate": "c01",
+        "source": {
+          "shot_id": "new12",
+          "title": "Wonka.2023.2160p.WEB-DL.DDP5.1.Atmos.SDR.H265-AOC",
+          "title_group": "wonka_2023_2160p_web_dl_ddp5_1_atmos_sdr_h265_aoc",
+          "series": null,
+          "path": "G:\\films\\Wonka.2023.2160p.WEB-DL.DDP5.1.Atmos.SDR.H265-AOC\\Wonka.2023.2160p.WEB-DL.DDP5.1.Atmos.SDR.H265-AOC.mkv",
+          "start": 5608.853,
+          "seconds": 6.0,
+          "crop": [
+            3840,
+            1604,
+            0,
+            0
+          ],
+          "shot_end": 5624.536
+        },
+        "verdict": "usable",
+        "title": "wonka_2023_2160p_web_dl_ddp5_1_atmos_sdr_h265_aoc",
+        "file": "G:\\state-aware\\brightness1\\media\\b08\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 802,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "802",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-work\\b08\\b1a1.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "5608.853",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:\\films\\Wonka.2023.2160p.WEB-DL.DDP5.1.Atmos.SDR.H265-AOC\\Wonka.2023.2160p.WEB-DL.DDP5.1.Atmos.SDR.H265-AOC.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:1604:0:0,scale=1920:802:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-t",
+          "6.000",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        11053458433,
+        1793148967590685200
+      ],
+      "coverage": {
+        "skin_fraction": 0.009462673611111111,
+        "skin_pixels": 10901,
+        "zero_skin": false,
+        "shadow_fraction": 0.9901501736111111,
+        "highlight_fraction": 2.34375e-05
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness1_b08.npy",
+        "sha256": "bb83ccfb4d391e91b1458ea9f212e0fbf70db48a07a9f04812ab84aef07f9a35"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness1_b08.npy",
+        "sha256": "1419982982e8e50061932a7bed2a32bd5da01ea995b1145f35af838812183a2f"
+      }
+    },
+    {
+      "key": "brightness1_b10",
+      "record": {
+        "rid": "brightness1/b10/c01",
+        "experiment": "brightness1",
+        "shot": "b10",
+        "candidate": "c01",
+        "source": {
+          "shot_id": "new04",
+          "title": "Inside.Out.2.2024.NORDiC.eng.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst",
+          "title_group": "inside_out_2_2024_nordic_eng_2160p_sdr_web_dl_ddp5_1_atmos_h_265_nortekst",
+          "series": null,
+          "path": "G:\\films\\Inside.Out.2.2024.NORDiC.eng.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst\\Inside.Out.2.2024.NORDiC.ENG.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst.mkv",
+          "start": 3925.958,
+          "seconds": 6.0,
+          "crop": [
+            3840,
+            1606,
+            0,
+            0
+          ],
+          "shot_end": 3936.917
+        },
+        "verdict": "reject",
+        "title": "inside_out_2_2024_nordic_eng_2160p_sdr_web_dl_ddp5_1_atmos_h_265_nortekst",
+        "file": "G:\\state-aware\\brightness1\\media\\b10\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24/1",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-work\\b10\\b0a1.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "3925.958",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:\\films\\Inside.Out.2.2024.NORDiC.eng.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst\\Inside.Out.2.2024.NORDiC.ENG.2160p.SDR.WEB-DL.DDP5.1.Atmos.H.265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:1606:0:0,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-t",
+          "6.000",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        16954034137,
+        1793150767796084400
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.8964010416666667,
+        "highlight_fraction": 0.004414930555555556
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness1_b10.npy",
+        "sha256": "d72d9466db758fad4fc36c4d13a0446ebbf5d6adaa1eb9ba6b5bdc45353e0efd"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness1_b10.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness1_b11",
+      "record": {
+        "rid": "brightness1/b11/c01",
+        "experiment": "brightness1",
+        "shot": "b11",
+        "candidate": "c01",
+        "source": {
+          "shot_id": "new10",
+          "title": "Top.Gun.Maverick.2022.NORDiC.IMAX.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst",
+          "title_group": "top_gun_maverick_2022_nordic_imax_2160p_sdr_bluray_dts_hd_ma_truehd_7_1_atmos_x265_nortekst",
+          "series": null,
+          "path": "G:\\films\\Top.Gun.Maverick.2022.NORDiC.IMAX.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst\\Top.Gun.Maverick.2022.NORDiC.IMAX.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "start": 4074.195,
+          "seconds": 6.0,
+          "crop": [
+            3840,
+            2024,
+            0,
+            0
+          ],
+          "shot_end": 4081.911
+        },
+        "verdict": "reject",
+        "title": "top_gun_maverick_2022_nordic_imax_2160p_sdr_bluray_dts_hd_ma_truehd_7_1_atmos_x265_nortekst",
+        "file": "G:\\state-aware\\brightness1\\media\\b11\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 1012,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "1012",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "700.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness1-work\\b11\\b1a0.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "4074.195",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:\\films\\Top.Gun.Maverick.2022.NORDiC.IMAX.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst\\Top.Gun.Maverick.2022.NORDiC.IMAX.2160p.SDR.BluRay.DTS-HD.MA.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:2024:0:0,scale=1920:1012:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-t",
+          "6.000",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            700.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        46879538684,
+        1793154957096634200
+      ],
+      "coverage": {
+        "skin_fraction": 0.01652336860670194,
+        "skin_pixels": 23984,
+        "zero_skin": false,
+        "shadow_fraction": 0.9806575176366843,
+        "highlight_fraction": 1.3778659611992946e-06
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness1_b11.npy",
+        "sha256": "91cca02d30b450c01540a6959c0d88b0ee14e61479c63b57449633cb1fff9743"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness1_b11.npy",
+        "sha256": "b4a4af5dfba9b85b8e60a503bed5c0dfe559aea753b28b00afe43cb40ef2fbe6"
+      }
+    },
+    {
+      "key": "brightness2_v01",
+      "record": {
+        "rid": "brightness2/v01/c01",
+        "experiment": "brightness2",
+        "shot": "v01",
+        "candidate": "c01",
+        "source": {
+          "title": "The Secret Life of Walter Mitty",
+          "title_group": "the_secret_life_of_walter_mitty",
+          "family": "the_secret_life_of_walter_mitty",
+          "path": "G:/films/The Secret Life of Walter Mitty 2013 REMUX 1080p Blu-ray AVC DTS-HD MA 7 1-LEGi0N/The.Secret.Life.of.Walter.Mitty.2013.REMUX.1080p.Blu-ray.AVC.DTS-HD.MA.7.1-LEGi0N.mkv",
+          "source_sha256": "43f6b458677aacf97363b9298aabd67178935ec1478344f6394098c2c39fff58",
+          "source_size": 25768605713,
+          "source_mtime_ns": 1794237137738428200,
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 5212.04,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1920,
+            804,
+            0,
+            136
+          ],
+          "shot_end": 5218.63,
+          "colour_interpretation": "explicit_user_authorized_SDR_BT709_limited",
+          "shot_id": "v01"
+        },
+        "verdict": "reject",
+        "title": "the_secret_life_of_walter_mitty",
+        "file": "G:\\state-aware\\brightness2\\media\\v01\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "700.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness2-validation\\renders\\v01\\b0a0.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "5212.040",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/The Secret Life of Walter Mitty 2013 REMUX 1080p Blu-ray AVC DTS-HD MA 7 1-LEGi0N/The.Secret.Life.of.Walter.Mitty.2013.REMUX.1080p.Blu-ray.AVC.DTS-HD.MA.7.1-LEGi0N.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=1920:804:0:136,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            700.0
+          ],
+          [
+            1.1,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}",
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        25768605713,
+        1794237137738428200
+      ],
+      "coverage": {
+        "skin_fraction": 0.07028211805555555,
+        "skin_pixels": 80965,
+        "zero_skin": false,
+        "shadow_fraction": 0.7804010416666667,
+        "highlight_fraction": 0.14921614583333334
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness2_v01.npy",
+        "sha256": "a981e1aefb74d85a7373b979b93704e2827ab5fef18eb0e95cf83421d4d65379"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness2_v01.npy",
+        "sha256": "a4d77869e2d58beef75ef81ea10c417d921c18b6a6dd9fa74333675d29559288"
+      }
+    },
+    {
+      "key": "brightness2_v02",
+      "record": {
+        "rid": "brightness2/v02/c01",
+        "experiment": "brightness2",
+        "shot": "v02",
+        "candidate": "c01",
+        "source": {
+          "title": "Arrival",
+          "title_group": "arrival",
+          "family": "arrival",
+          "path": "G:/films/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst.mkv",
+          "source_sha256": "f718e3cea70c18e8c53208aaa26b078b284fa56abdb82f0a97f1bb559aebf1c2",
+          "source_size": 16755007381,
+          "source_mtime_ns": 1794237376143643700,
+          "width": 3840,
+          "height": 1608,
+          "pix_fmt": "yuv420p10le",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 6113.566,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            3336,
+            1608,
+            464,
+            0
+          ],
+          "shot_end": 6120.573,
+          "colour_interpretation": "explicit_user_authorized_SDR_BT709_limited",
+          "shot_id": "v02"
+        },
+        "verdict": "usable",
+        "title": "arrival",
+        "file": "G:\\state-aware\\brightness2\\media\\v02\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 926,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "926",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness2-validation\\renders\\v02\\b1a1.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "6113.566",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3336:1608:464:0,scale=1920:926:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        16755007381,
+        1794237376143643700
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.8965562140804598,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness2_v02.npy",
+        "sha256": "682681e9f44471011220a076f7c9ca7e4769c61bb4c181f5200d9246c04ef7a2"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness2_v02.npy",
+        "sha256": "f64200208793cba3e4e39ae92773683c68ac35d21076fda8204ef55b2941fb6f"
+      }
+    },
+    {
+      "key": "brightness2_v03",
+      "record": {
+        "rid": "brightness2/v03/c01",
+        "experiment": "brightness2",
+        "shot": "v03",
+        "candidate": "c01",
+        "source": {
+          "title": "The Revenant",
+          "title_group": "the_revenant",
+          "family": "the_revenant",
+          "path": "G:/films/The.Revenant.2015.Open.Matte.1080p.BluRay.DTS.x264-VietHD/The.Revenant.2015.Open.Matte.1080p.BluRay.DTS.x264-VietHD.mkv",
+          "source_sha256": "86254b57ae048f9f1c09bb7402ee315b378ba01350b4036509f222a8273613c4",
+          "source_size": 19045617825,
+          "source_mtime_ns": 1794236518490274000,
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 3723.136,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1920,
+            1080,
+            0,
+            0
+          ],
+          "shot_end": 3763.259,
+          "colour_interpretation": "explicit_user_authorized_SDR_BT709_limited",
+          "shot_id": "v03"
+        },
+        "verdict": "usable",
+        "title": "the_revenant",
+        "file": "G:\\state-aware\\brightness2\\media\\v03\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 1080,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "1080",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness2-validation\\renders\\v03\\b1a1.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "3723.136",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/The.Revenant.2015.Open.Matte.1080p.BluRay.DTS.x264-VietHD/The.Revenant.2015.Open.Matte.1080p.BluRay.DTS.x264-VietHD.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=1920:1080:0:0,scale=1920:1080:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        19045617825,
+        1794236518490274000
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.8360294495884774,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness2_v03.npy",
+        "sha256": "f4acd5f41945276b221930431f382a83df4bdad21f248dff06dbed41e420b7f2"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness2_v03.npy",
+        "sha256": "8132ca4bffbc39e6ad79794d9a2d76a2d0d194b15710e171c91296290664e249"
+      }
+    },
+    {
+      "key": "brightness2_v05",
+      "record": {
+        "rid": "brightness2/v05/c01",
+        "experiment": "brightness2",
+        "shot": "v05",
+        "candidate": "c01",
+        "source": {
+          "title": "Arrival",
+          "title_group": "arrival",
+          "family": "arrival",
+          "path": "G:/films/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst.mkv",
+          "source_sha256": "f718e3cea70c18e8c53208aaa26b078b284fa56abdb82f0a97f1bb559aebf1c2",
+          "source_size": 16755007381,
+          "source_mtime_ns": 1794237376143643700,
+          "width": 3840,
+          "height": 1608,
+          "pix_fmt": "yuv420p10le",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 5367.111,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            3840,
+            1608,
+            0,
+            0
+          ],
+          "shot_end": 5382.21,
+          "colour_interpretation": "explicit_user_authorized_SDR_BT709_limited",
+          "shot_id": "v05"
+        },
+        "verdict": "reject",
+        "title": "arrival",
+        "file": "G:\\state-aware\\brightness2\\media\\v05\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "700.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness2-validation\\renders\\v05\\b0a0.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "5367.111",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:1608:0:0,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            700.0
+          ],
+          [
+            1.1,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}",
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        16755007381,
+        1794237376143643700
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.009287326388888888,
+        "highlight_fraction": 5.555555555555556e-05
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness2_v05.npy",
+        "sha256": "28c4f528be9272f02df4a7a1de0942618ff372b5b29acc5bddc9202686e8bf72"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness2_v05.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness2_v06",
+      "record": {
+        "rid": "brightness2/v06/c01",
+        "experiment": "brightness2",
+        "shot": "v06",
+        "candidate": "c01",
+        "source": {
+          "title": "The Revenant",
+          "title_group": "the_revenant",
+          "family": "the_revenant",
+          "path": "G:/films/The.Revenant.2015.Open.Matte.1080p.BluRay.DTS.x264-VietHD/The.Revenant.2015.Open.Matte.1080p.BluRay.DTS.x264-VietHD.mkv",
+          "source_sha256": "86254b57ae048f9f1c09bb7402ee315b378ba01350b4036509f222a8273613c4",
+          "source_size": 19045617825,
+          "source_mtime_ns": 1794236518490274000,
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 4742.654,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1920,
+            1080,
+            0,
+            0
+          ],
+          "shot_end": 4762.007,
+          "colour_interpretation": "explicit_user_authorized_SDR_BT709_limited",
+          "shot_id": "v06"
+        },
+        "verdict": "usable",
+        "title": "the_revenant",
+        "file": "G:\\state-aware\\brightness2\\media\\v06\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 1080,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "1080",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness2-validation\\renders\\v06\\b0a1.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "4742.654",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/The.Revenant.2015.Open.Matte.1080p.BluRay.DTS.x264-VietHD/The.Revenant.2015.Open.Matte.1080p.BluRay.DTS.x264-VietHD.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=1920:1080:0:0,scale=1920:1080:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            1500.0
+          ],
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}",
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        19045617825,
+        1794236518490274000
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.998900462962963,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness2_v06.npy",
+        "sha256": "96c1a9870af2cda71c5b6f67fe57f39a37c0f114cd4c62f277327eb7df170c40"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness2_v06.npy",
+        "sha256": "8132ca4bffbc39e6ad79794d9a2d76a2d0d194b15710e171c91296290664e249"
+      }
+    },
+    {
+      "key": "brightness2_v07",
+      "record": {
+        "rid": "brightness2/v07/c01",
+        "experiment": "brightness2",
+        "shot": "v07",
+        "candidate": "c01",
+        "source": {
+          "title": "Lord of War",
+          "title_group": "lord_of_war",
+          "family": "lord_of_war",
+          "path": "G:/films/Lord.of.War.2005.1080p.BluRay.Remux.HYBRID.TrueHD.Atmos.7.1.PTP.mkv",
+          "source_sha256": "782f4ea0fd540272eb1e7bba8074bdc6f19ddbfffd9c461fd19d48eb75793970",
+          "source_size": 39931050695,
+          "source_mtime_ns": 1794237229601900700,
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 2243.533,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1920,
+            804,
+            0,
+            136
+          ],
+          "shot_end": 2299.589,
+          "colour_interpretation": "stream_signals_SDR_BT709_limited",
+          "shot_id": "v07"
+        },
+        "verdict": "reject",
+        "title": "lord_of_war",
+        "file": "G:\\state-aware\\brightness2\\media\\v07\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "700.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness2-validation\\renders\\v07\\b1a0.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "2243.533",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Lord.of.War.2005.1080p.BluRay.Remux.HYBRID.TrueHD.Atmos.7.1.PTP.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=1920:804:0:136,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            700.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        39931050695,
+        1794237229601900700
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.8932022569444444,
+        "highlight_fraction": 5.208333333333333e-06
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness2_v07.npy",
+        "sha256": "beb8b4eef9a274464b84fc87c2c516a97d699faa0402ecfdd5bfc642ed9238d3"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness2_v07.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness2_v08",
+      "record": {
+        "rid": "brightness2/v08/c01",
+        "experiment": "brightness2",
+        "shot": "v08",
+        "candidate": "c01",
+        "source": {
+          "title": "The Secret Life of Walter Mitty",
+          "title_group": "the_secret_life_of_walter_mitty",
+          "family": "the_secret_life_of_walter_mitty",
+          "path": "G:/films/The Secret Life of Walter Mitty 2013 REMUX 1080p Blu-ray AVC DTS-HD MA 7 1-LEGi0N/The.Secret.Life.of.Walter.Mitty.2013.REMUX.1080p.Blu-ray.AVC.DTS-HD.MA.7.1-LEGi0N.mkv",
+          "source_sha256": "43f6b458677aacf97363b9298aabd67178935ec1478344f6394098c2c39fff58",
+          "source_size": 25768605713,
+          "source_mtime_ns": 1794237137738428200,
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 1875.749,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1920,
+            800,
+            0,
+            140
+          ],
+          "shot_end": 1882.255,
+          "colour_interpretation": "explicit_user_authorized_SDR_BT709_limited",
+          "shot_id": "v08"
+        },
+        "verdict": "usable",
+        "title": "the_secret_life_of_walter_mitty",
+        "file": "G:\\state-aware\\brightness2\\media\\v08\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 800,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "800",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness2-validation\\renders\\v08\\b1a1.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "1875.749",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/The Secret Life of Walter Mitty 2013 REMUX 1080p Blu-ray AVC DTS-HD MA 7 1-LEGi0N/The.Secret.Life.of.Walter.Mitty.2013.REMUX.1080p.Blu-ray.AVC.DTS-HD.MA.7.1-LEGi0N.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=1920:800:0:140,scale=1920:800:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        25768605713,
+        1794237137738428200
+      ],
+      "coverage": {
+        "skin_fraction": 0.05473350694444445,
+        "skin_pixels": 63053,
+        "zero_skin": false,
+        "shadow_fraction": 0.9042725694444445,
+        "highlight_fraction": 0.00022135416666666666
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness2_v08.npy",
+        "sha256": "da75080724024b2b1305382a584dbf7012e17be3e52ed541571d1512b187ca04"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness2_v08.npy",
+        "sha256": "1c09de278d871a0a1d524a814fdf874e0b45405150b28b71752d2707b4a95edc"
+      }
+    },
+    {
+      "key": "brightness2_v09",
+      "record": {
+        "rid": "brightness2/v09/c02",
+        "experiment": "brightness2",
+        "shot": "v09",
+        "candidate": "c02",
+        "source": {
+          "title": "Sicario",
+          "title_group": "sicario",
+          "family": "sicario",
+          "path": "G:/films/Sicario (2015) (1080p BluRay x265 SDR DDP Atmos 7.1 English - DarQ HONE).mkv",
+          "source_sha256": "ec04887ddeb91f845a2333e30c69e03a7edbeb56b350f8649813a77e9824fdeb",
+          "source_size": 7287162411,
+          "source_mtime_ns": 1794233984553307000,
+          "width": 1920,
+          "height": 800,
+          "pix_fmt": "yuv420p10le",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 4103.891,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1920,
+            800,
+            0,
+            0
+          ],
+          "shot_end": 4162.742,
+          "colour_interpretation": "stream_signals_SDR_BT709_limited",
+          "shot_id": "v09"
+        },
+        "verdict": "reject",
+        "title": "sicario",
+        "file": "G:\\state-aware\\brightness2\\media\\v09\\c02.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 800,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "800",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "700.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness2-validation\\renders\\v09\\b0a0.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "4103.891",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Sicario (2015) (1080p BluRay x265 SDR DDP Atmos 7.1 English - DarQ HONE).mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=1920:800:0:0,scale=1920:800:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            700.0
+          ],
+          [
+            1.6,
+            700.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}",
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        7287162411,
+        1794233984553307000
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.9974652777777778,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness2_v09.npy",
+        "sha256": "87438581059b9ffd37cadbdd9e1b8d9ec191830581599d0e3ff42b1e962d0f54"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness2_v09.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness2_v10",
+      "record": {
+        "rid": "brightness2/v10/c01",
+        "experiment": "brightness2",
+        "shot": "v10",
+        "candidate": "c01",
+        "source": {
+          "title": "Lord of War",
+          "title_group": "lord_of_war",
+          "family": "lord_of_war",
+          "path": "G:/films/Lord.of.War.2005.1080p.BluRay.Remux.HYBRID.TrueHD.Atmos.7.1.PTP.mkv",
+          "source_sha256": "782f4ea0fd540272eb1e7bba8074bdc6f19ddbfffd9c461fd19d48eb75793970",
+          "source_size": 39931050695,
+          "source_mtime_ns": 1794237229601900700,
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 1177.051,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1920,
+            804,
+            0,
+            136
+          ],
+          "shot_end": 1187.436,
+          "colour_interpretation": "stream_signals_SDR_BT709_limited",
+          "shot_id": "v10"
+        },
+        "verdict": "reject",
+        "title": "lord_of_war",
+        "file": "G:\\state-aware\\brightness2\\media\\v10\\c01.mp4",
+        "issues": [
+          {
+            "direction": "too_dim",
+            "note": "too dim, skin is fine",
+            "kind": "highlights"
+          }
+        ],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "700.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness2-validation\\renders\\v10\\b0a0.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "1177.051",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Lord.of.War.2005.1080p.BluRay.Remux.HYBRID.TrueHD.Atmos.7.1.PTP.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=1920:804:0:136,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            700.0
+          ],
+          [
+            1.1,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}",
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        39931050695,
+        1794237229601900700
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.5059878472222222,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness2_v10.npy",
+        "sha256": "ac3b83ecadf1bdc95fb20bb4a00fe52e7fcf2b3c1dccee1be1590648fa3bc126"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness2_v10.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness2_v11",
+      "record": {
+        "rid": "brightness2/v11/c01",
+        "experiment": "brightness2",
+        "shot": "v11",
+        "candidate": "c01",
+        "source": {
+          "title": "Ratatouille",
+          "title_group": "ratatouille",
+          "family": "ratatouille",
+          "path": "G:/films/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "source_sha256": "c66a57d77d951ec979c37b8311d3f7bf90a1d745f2bf93a86e841b030edfab66",
+          "source_size": 17876105631,
+          "source_mtime_ns": 1794237365805626500,
+          "width": 3840,
+          "height": 1606,
+          "pix_fmt": "yuv420p10le",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 3279.443,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            3840,
+            1606,
+            0,
+            0
+          ],
+          "shot_end": 3379.543,
+          "colour_interpretation": "explicit_user_authorized_SDR_BT709_limited",
+          "shot_id": "v11"
+        },
+        "verdict": "reject",
+        "title": "ratatouille",
+        "file": "G:\\state-aware\\brightness2\\media\\v11\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "700.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness2-validation\\renders\\v11\\b0a0.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "3279.443",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:1606:0:0,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            700.0
+          ],
+          [
+            1.6,
+            700.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}",
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        17876105631,
+        1794237365805626500
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.9003576388888889,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness2_v11.npy",
+        "sha256": "34009a1901157b69dcdd841b05740639ff4bbc724e223aab611c50682be6c478"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness2_v11.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness2_v12",
+      "record": {
+        "rid": "brightness2/v12/c01",
+        "experiment": "brightness2",
+        "shot": "v12",
+        "candidate": "c01",
+        "source": {
+          "title": "Ratatouille",
+          "title_group": "ratatouille",
+          "family": "ratatouille",
+          "path": "G:/films/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "source_sha256": "c66a57d77d951ec979c37b8311d3f7bf90a1d745f2bf93a86e841b030edfab66",
+          "source_size": 17876105631,
+          "source_mtime_ns": 1794237365805626500,
+          "width": 3840,
+          "height": 1606,
+          "pix_fmt": "yuv420p10le",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 1548.964,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            3840,
+            1606,
+            0,
+            0
+          ],
+          "shot_end": 1559.975,
+          "colour_interpretation": "explicit_user_authorized_SDR_BT709_limited",
+          "shot_id": "v12"
+        },
+        "verdict": "reject",
+        "title": "ratatouille",
+        "file": "G:\\state-aware\\brightness2\\media\\v12\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "700.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness2-validation\\renders\\v12\\b0a0.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "1548.964",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:1606:0:0,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            700.0
+          ],
+          [
+            1.6,
+            700.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}",
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        17876105631,
+        1794237365805626500
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.9600694444444444,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness2_v12.npy",
+        "sha256": "36df9108499522eff4cf8aa017ae8fe656d0a238d932c30fe294fb01c70082a8"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness2_v12.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness3_w01",
+      "record": {
+        "rid": "brightness3/w01/c01",
+        "experiment": "brightness3",
+        "shot": "w01",
+        "candidate": "c01",
+        "source": {
+          "title": "The Secret Life of Walter Mitty",
+          "title_group": "the_secret_life_of_walter_mitty",
+          "path": "G:/films/The Secret Life of Walter Mitty 2013 REMUX 1080p Blu-ray AVC DTS-HD MA 7 1-LEGi0N/The.Secret.Life.of.Walter.Mitty.2013.REMUX.1080p.Blu-ray.AVC.DTS-HD.MA.7.1-LEGi0N.mkv",
+          "source_sha256": "43f6b458677aacf97363b9298aabd67178935ec1478344f6394098c2c39fff58",
+          "source_size": 25768605713,
+          "source_mtime_ns": 1794237137738428200,
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 2999.663,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1920,
+            800,
+            0,
+            140
+          ],
+          "shot_end": 3007.963
+        },
+        "verdict": "usable",
+        "title": "the_secret_life_of_walter_mitty",
+        "file": "G:\\state-aware\\brightness3\\media\\w01\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 800,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "800",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "700.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness3-default\\renders\\w01\\current.white.log",
+          "--budget-factor",
+          "1.1"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "2999.663",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/The Secret Life of Walter Mitty 2013 REMUX 1080p Blu-ray AVC DTS-HD MA 7 1-LEGi0N/The.Secret.Life.of.Walter.Mitty.2013.REMUX.1080p.Blu-ray.AVC.DTS-HD.MA.7.1-LEGi0N.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=1920:800:0:140,scale=1920:800:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.1,
+            700.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 700.0, \"budget_factor\": 1.1, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        25768605713,
+        1794237137738428200
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.6805286458333333,
+        "highlight_fraction": 0.0010442708333333332
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness3_w01.npy",
+        "sha256": "f6706d6108af72556c303b1aa86036c2f4ee614a26302e523620f1dc2d0b5726"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness3_w01.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness3_w02",
+      "record": {
+        "rid": "brightness3/w02/c01",
+        "experiment": "brightness3",
+        "shot": "w02",
+        "candidate": "c01",
+        "source": {
+          "title": "The Revenant",
+          "title_group": "the_revenant",
+          "path": "G:/films/The.Revenant.2015.Open.Matte.1080p.BluRay.DTS.x264-VietHD/The.Revenant.2015.Open.Matte.1080p.BluRay.DTS.x264-VietHD.mkv",
+          "source_sha256": "86254b57ae048f9f1c09bb7402ee315b378ba01350b4036509f222a8273613c4",
+          "source_size": 19045617825,
+          "source_mtime_ns": 1794236518490274000,
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 6359.144,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1920,
+            1080,
+            0,
+            0
+          ],
+          "shot_end": 6496.031
+        },
+        "verdict": "usable",
+        "title": "the_revenant",
+        "file": "G:\\state-aware\\brightness3\\media\\w02\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 1080,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "1080",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness3-default\\renders\\w02\\candidate.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "6359.144",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/The.Revenant.2015.Open.Matte.1080p.BluRay.DTS.x264-VietHD/The.Revenant.2015.Open.Matte.1080p.BluRay.DTS.x264-VietHD.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=1920:1080:0:0,scale=1920:1080:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        19045617825,
+        1794236518490274000
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.9917283950617284,
+        "highlight_fraction": 0.0003838734567901235
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness3_w02.npy",
+        "sha256": "ead5c13c9fa31f48297293e475a746a43a71bda8168c2625fcca631fc3878fc9"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness3_w02.npy",
+        "sha256": "8132ca4bffbc39e6ad79794d9a2d76a2d0d194b15710e171c91296290664e249"
+      }
+    },
+    {
+      "key": "brightness3_w03",
+      "record": {
+        "rid": "brightness3/w03/c01",
+        "experiment": "brightness3",
+        "shot": "w03",
+        "candidate": "c01",
+        "source": {
+          "title": "Arrival",
+          "title_group": "arrival",
+          "path": "G:/films/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst.mkv",
+          "source_sha256": "f718e3cea70c18e8c53208aaa26b078b284fa56abdb82f0a97f1bb559aebf1c2",
+          "source_size": 16755007381,
+          "source_mtime_ns": 1794237376143643700,
+          "width": 3840,
+          "height": 1608,
+          "pix_fmt": "yuv420p10le",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 3699.404,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            3840,
+            1608,
+            0,
+            0
+          ],
+          "shot_end": 3710.916
+        },
+        "verdict": "usable",
+        "title": "arrival",
+        "file": "G:\\state-aware\\brightness3\\media\\w03\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness3-default\\renders\\w03\\candidate.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "3699.404",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:1608:0:0,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        16755007381,
+        1794237376143643700
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.8350329861111111,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness3_w03.npy",
+        "sha256": "1c8b41d0b797abecb4e938537382b0431a73d01ff06f68a2452e1847c8a6e6df"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness3_w03.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness3_w04",
+      "record": {
+        "rid": "brightness3/w04/c01",
+        "experiment": "brightness3",
+        "shot": "w04",
+        "candidate": "c01",
+        "source": {
+          "title": "Sicario",
+          "title_group": "sicario",
+          "path": "G:/films/Sicario (2015) (1080p BluRay x265 SDR DDP Atmos 7.1 English - DarQ HONE).mkv",
+          "source_sha256": "ec04887ddeb91f845a2333e30c69e03a7edbeb56b350f8649813a77e9824fdeb",
+          "source_size": 7287162411,
+          "source_mtime_ns": 1794233984553307000,
+          "width": 1920,
+          "height": 800,
+          "pix_fmt": "yuv420p10le",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 787.662,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1920,
+            800,
+            0,
+            0
+          ],
+          "shot_end": 796.671
+        },
+        "verdict": "usable",
+        "title": "sicario",
+        "file": "G:\\state-aware\\brightness3\\media\\w04\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 800,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "800",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness3-default\\renders\\w04\\candidate.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "787.662",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Sicario (2015) (1080p BluRay x265 SDR DDP Atmos 7.1 English - DarQ HONE).mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=1920:800:0:0,scale=1920:800:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        7287162411,
+        1794233984553307000
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.8886293402777777,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness3_w04.npy",
+        "sha256": "6255c5b0735c056acd09f2f01d5e8bf5549fcac9f452606defa7a95b7127b45e"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness3_w04.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness3_w05",
+      "record": {
+        "rid": "brightness3/w05/c01",
+        "experiment": "brightness3",
+        "shot": "w05",
+        "candidate": "c01",
+        "source": {
+          "title": "The Secret Life of Walter Mitty",
+          "title_group": "the_secret_life_of_walter_mitty",
+          "path": "G:/films/The Secret Life of Walter Mitty 2013 REMUX 1080p Blu-ray AVC DTS-HD MA 7 1-LEGi0N/The.Secret.Life.of.Walter.Mitty.2013.REMUX.1080p.Blu-ray.AVC.DTS-HD.MA.7.1-LEGi0N.mkv",
+          "source_sha256": "43f6b458677aacf97363b9298aabd67178935ec1478344f6394098c2c39fff58",
+          "source_size": 25768605713,
+          "source_mtime_ns": 1794237137738428200,
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 6207.076,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1900,
+            800,
+            20,
+            140
+          ],
+          "shot_end": 6218.587
+        },
+        "verdict": "usable",
+        "title": "the_secret_life_of_walter_mitty",
+        "file": "G:\\state-aware\\brightness3\\media\\w05\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 808,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "808",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness3-default\\renders\\w05\\candidate.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "6207.076",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/The Secret Life of Walter Mitty 2013 REMUX 1080p Blu-ray AVC DTS-HD MA 7 1-LEGi0N/The.Secret.Life.of.Walter.Mitty.2013.REMUX.1080p.Blu-ray.AVC.DTS-HD.MA.7.1-LEGi0N.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=1900:800:20:140,scale=1920:808:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        25768605713,
+        1794237137738428200
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.8101321850935094,
+        "highlight_fraction": 5.156765676567657e-06
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness3_w05.npy",
+        "sha256": "f343017bd2783ec3192ab8fbd4a31520c1c3cd9a8144f804819777ce0205e603"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness3_w05.npy",
+        "sha256": "a97137b510560753fc7609b44327c2c75a00498a38e64b515824d73d83e35e28"
+      }
+    },
+    {
+      "key": "brightness3_w06",
+      "record": {
+        "rid": "brightness3/w06/c01",
+        "experiment": "brightness3",
+        "shot": "w06",
+        "candidate": "c01",
+        "source": {
+          "title": "Lord of War",
+          "title_group": "lord_of_war",
+          "path": "G:/films/Lord.of.War.2005.1080p.BluRay.Remux.HYBRID.TrueHD.Atmos.7.1.PTP.mkv",
+          "source_sha256": "782f4ea0fd540272eb1e7bba8074bdc6f19ddbfffd9c461fd19d48eb75793970",
+          "source_size": 39931050695,
+          "source_mtime_ns": 1794237229601900700,
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 3040.579,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1920,
+            800,
+            0,
+            140
+          ],
+          "shot_end": 3137.092
+        },
+        "verdict": "usable",
+        "title": "lord_of_war",
+        "file": "G:\\state-aware\\brightness3\\media\\w06\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 800,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "800",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness3-default\\renders\\w06\\candidate.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "3040.579",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Lord.of.War.2005.1080p.BluRay.Remux.HYBRID.TrueHD.Atmos.7.1.PTP.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=1920:800:0:140,scale=1920:800:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        39931050695,
+        1794237229601900700
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.9981649305555556,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness3_w06.npy",
+        "sha256": "4360685be3845dc73ef2dd01cdcb8ce9345f292eec9260ba7d45cbe6fd3f0fcc"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness3_w06.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness3_w07",
+      "record": {
+        "rid": "brightness3/w07/c01",
+        "experiment": "brightness3",
+        "shot": "w07",
+        "candidate": "c01",
+        "source": {
+          "title": "Ratatouille",
+          "title_group": "ratatouille",
+          "path": "G:/films/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "source_sha256": "c66a57d77d951ec979c37b8311d3f7bf90a1d745f2bf93a86e841b030edfab66",
+          "source_size": 17876105631,
+          "source_mtime_ns": 1794237365805626500,
+          "width": 3840,
+          "height": 1606,
+          "pix_fmt": "yuv420p10le",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 2191.439,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            3840,
+            1606,
+            0,
+            0
+          ],
+          "shot_end": 2201.533
+        },
+        "verdict": "usable",
+        "title": "ratatouille",
+        "file": "G:\\state-aware\\brightness3\\media\\w07\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness3-default\\renders\\w07\\candidate.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "2191.439",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:1606:0:0,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        17876105631,
+        1794237365805626500
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.9013237847222222,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness3_w07.npy",
+        "sha256": "744c35f118a818db4ea7b9b5d3e08065b8289fc105da06f9d3e2391ab9d8922d"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness3_w07.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness3_w08",
+      "record": {
+        "rid": "brightness3/w08/c01",
+        "experiment": "brightness3",
+        "shot": "w08",
+        "candidate": "c01",
+        "source": {
+          "title": "Ratatouille",
+          "title_group": "ratatouille",
+          "path": "G:/films/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "source_sha256": "c66a57d77d951ec979c37b8311d3f7bf90a1d745f2bf93a86e841b030edfab66",
+          "source_size": 17876105631,
+          "source_mtime_ns": 1794237365805626500,
+          "width": 3840,
+          "height": 1606,
+          "pix_fmt": "yuv420p10le",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 4747.91,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            3840,
+            1606,
+            0,
+            0
+          ],
+          "shot_end": 4757.294
+        },
+        "verdict": "usable",
+        "title": "ratatouille",
+        "file": "G:\\state-aware\\brightness3\\media\\w08\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness3-default\\renders\\w08\\candidate.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "4747.910",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst/Ratatouille.2007.NORDiC.ENG.2160p.SDR.BluRay.TrueHD.7.1.Atmos.x265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:1606:0:0,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        17876105631,
+        1794237365805626500
+      ],
+      "coverage": {
+        "skin_fraction": 0.0006657986111111111,
+        "skin_pixels": 767,
+        "zero_skin": false,
+        "shadow_fraction": 0.9296961805555556,
+        "highlight_fraction": 0.0
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness3_w08.npy",
+        "sha256": "253d4b7e89a170e10224c9160713af09a5837c758a2d8c6ee206e2e07949d3a2"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness3_w08.npy",
+        "sha256": "e7426e1e50445f4524a46c437a94d9b1bfc8a469ed2ec932d33a2eb3ad8abbbf"
+      }
+    },
+    {
+      "key": "brightness3_w11",
+      "record": {
+        "rid": "brightness3/w11/c01",
+        "experiment": "brightness3",
+        "shot": "w11",
+        "candidate": "c01",
+        "source": {
+          "title": "Lord of War",
+          "title_group": "lord_of_war",
+          "path": "G:/films/Lord.of.War.2005.1080p.BluRay.Remux.HYBRID.TrueHD.Atmos.7.1.PTP.mkv",
+          "source_sha256": "782f4ea0fd540272eb1e7bba8074bdc6f19ddbfffd9c461fd19d48eb75793970",
+          "source_size": 39931050695,
+          "source_mtime_ns": 1794237229601900700,
+          "width": 1920,
+          "height": 1080,
+          "pix_fmt": "yuv420p",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 564.439,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            1912,
+            800,
+            0,
+            140
+          ],
+          "shot_end": 572.655
+        },
+        "verdict": "reject",
+        "title": "lord_of_war",
+        "file": "G:\\state-aware\\brightness3\\media\\w11\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness3-default\\renders\\w11\\candidate.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "564.439",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Lord.of.War.2005.1080p.BluRay.Remux.HYBRID.TrueHD.Atmos.7.1.PTP.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=nv12,crop=1912:800:0:140,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        39931050695,
+        1794237229601900700
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.9140920138888889,
+        "highlight_fraction": 3.0381944444444444e-05
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness3_w11.npy",
+        "sha256": "679efbaab38a1d50c76763466f62d839da33f799e07af2dcf41f594479948860"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness3_w11.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    },
+    {
+      "key": "brightness3_w12",
+      "record": {
+        "rid": "brightness3/w12/c01",
+        "experiment": "brightness3",
+        "shot": "w12",
+        "candidate": "c01",
+        "source": {
+          "title": "Arrival",
+          "title_group": "arrival",
+          "path": "G:/films/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst.mkv",
+          "source_sha256": "f718e3cea70c18e8c53208aaa26b078b284fa56abdb82f0a97f1bb559aebf1c2",
+          "source_size": 16755007381,
+          "source_mtime_ns": 1794237376143643700,
+          "width": 3840,
+          "height": 1608,
+          "pix_fmt": "yuv420p10le",
+          "fps": 23.976023976023978,
+          "rate": "24000/1001",
+          "start": 1640.222,
+          "seconds": 6.0,
+          "frames": 144,
+          "crop": [
+            3840,
+            1608,
+            0,
+            0
+          ],
+          "shot_end": 1692.441
+        },
+        "verdict": "usable",
+        "title": "arrival",
+        "file": "G:\\state-aware\\brightness3\\media\\w12\\c01.mp4",
+        "issues": [],
+        "bf": 1.6,
+        "amp": 1500.0,
+        "height": 804,
+        "rate": "24000/1001",
+        "frames": 144,
+        "stream_cmd": [
+          "C:/converter-project/halide-onnx-scene-director/cmake-build-director/bin/Release/state_aware_stream.exe",
+          "1920",
+          "804",
+          "D>J>V",
+          "1.6",
+          "4",
+          "1.0",
+          "1.25",
+          "1500.0",
+          "ptw,taper,sky",
+          "shot",
+          "C:\\converter-project\\halide-onnx-scene-director\\cmake-build-director\\brightness3-default\\renders\\w12\\candidate.white.log",
+          "--budget-factor",
+          "1.6"
+        ],
+        "decode_cmd": [
+          "C:/Users/samha/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-8.0-full_build/bin/ffmpeg.exe",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          "-nostdin",
+          "-ss",
+          "1640.222",
+          "-hwaccel",
+          "cuda",
+          "-hwaccel_output_format",
+          "cuda",
+          "-i",
+          "G:/films/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst/Arrival.2016.NORDiC.2160p.SDR.BluRay.DTS-HD.MA.7.1.x265-NorTekst.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-sn",
+          "-vf",
+          "hwdownload,format=p010le,crop=3840:1608:0:0,scale=1920:804:flags=lanczos+accurate_rnd+full_chroma_int+bitexact:in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le",
+          "-frames:v",
+          "144",
+          "-fps_mode",
+          "passthrough",
+          "-f",
+          "rawvideo",
+          "pipe:1"
+        ],
+        "seconds": 6.0,
+        "settings": [
+          [
+            1.6,
+            1500.0
+          ]
+        ],
+        "arms": [
+          "{\"amp_max\": 1500.0, \"budget_factor\": 1.6, \"emult\": 1.0, \"look\": 1.25, \"order\": \"D>J>V\"}"
+        ]
+      },
+      "source_stat": [
+        16755007381,
+        1794237376143643700
+      ],
+      "coverage": {
+        "skin_fraction": 0.0,
+        "skin_pixels": 0,
+        "zero_skin": true,
+        "shadow_fraction": 0.9997725694444445,
+        "highlight_fraction": 0.0001171875
+      },
+      "source_cache": {
+        "path": "cmake-build-director/loupe-damage/sources/brightness3_w12.npy",
+        "sha256": "f957853535c519d93257d878a9fc52c3fafffbee6ed8436cbffaf520220b0ca7"
+      },
+      "skin_mask": {
+        "path": "cmake-build-director/loupe-damage/masks/brightness3_w12.npy",
+        "sha256": "9c89f326555bc22e796c8446fd495ce2b0d7842740a3fd96bed2f605a24f2ec2"
+      }
+    }
+  ]
+}

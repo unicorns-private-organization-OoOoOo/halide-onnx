@@ -4,7 +4,7 @@ Render-set convention: one mp4 per shot named {experiment}_{shot}.mp4 at full 19
 same window/crop/peak as the clean renders. Accepted forms: the 12-frame IDX sample
 (loupe_joint.FRAMES), or a full render (more than max(IDX) frames), which is IDX-sampled and
 re-encoded with the clean-render encoder into WORK/{side}/sampled. Shorter files are rejected.
-Without --default-dir the default set is the rated shots' clean D>J>V renders (cached).
+Inputs and complete comparison coverage are bound to the approved frozen study manifest.
 Halo/banding are measured against the default render (loupe-damage convention), so the default
 side is 0 by construction; strength/lint/chroma are measured against the source. The blind A/B
 is separate; this tool only reports metric regressions.
@@ -28,11 +28,11 @@ import loupe_damage as JD
 import loupe_guard as G
 import loupe_joint as J
 import loupe_structure as S
+import regression_set as RS
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "cmake-build-director/regression-gate"
 DAMAGE_WORK = ROOT / "cmake-build-director/loupe-damage"
-GUARD_WORK = ROOT / "cmake-build-director/loupe-guard"
 METERS_WORK = ROOT / "cmake-build-director/loupe-meters"
 IDX = JD.IDX
 NFRAMES = len(IDX)
@@ -66,11 +66,11 @@ def diff(a, b):
 
 def frame_count(ffprobe, path):
     p = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-count_frames",
-                        "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(path)],
+                        "-show_entries", "stream=nb_read_frames", "-of", "json", str(path)],
                        capture_output=True, text=True, timeout=600)
     if p.returncode:
         raise RuntimeError(f"ffprobe exit {p.returncode}: {p.stderr[-500:]}")
-    return int(p.stdout.strip())
+    return int(json.loads(p.stdout)["streams"][0]["nb_read_frames"])
 
 
 def fingerprint(path):
@@ -104,22 +104,12 @@ def sampled_render(render, key, rec, side, args):
     return out, n
 
 
-def source_frames(key, rec, ffmpeg):
-    cache = WORK / "sources" / f"{key}.npy"
-    if cache.exists():
-        return np.load(cache)
-    cached = DAMAGE_WORK / "sources" / f"{key}.npy"
-    if cached.exists():
-        return np.load(cached)
-    h, n = LM.lint_height(rec), rec["frames"] or 144
-    src = L.decode(ffmpeg, rec["source"]["path"], float(rec["source"]["start"]),
-                   rec["source"]["crop"], "bt709", h, n)
-    if len(src) <= max(IDX):
-        raise RuntimeError(f"source decoded {len(src)} frames, need {max(IDX) + 1}")
-    src_s = src[list(IDX)]
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    np.save(cache, src_s)
-    return src_s
+def source_frames(key, rec, args):
+    cache = args.clips[key]["source_cache"]
+    path = ROOT / cache["path"]
+    if RS.digest(path) != cache["sha256"]:
+        raise RuntimeError(f"source frame cache changed: {key}")
+    return np.load(path)
 
 
 def shot_cuts(key, rec):
@@ -132,15 +122,6 @@ def shot_cuts(key, rec):
     return None
 
 
-def default_render(rec, args):
-    rk = LM.key_of(rec["rid"])
-    for base in (GUARD_WORK, DAMAGE_WORK):
-        p = base / "clean" / f"{rk}.mp4"
-        if p.exists():
-            return p
-    with jd_work(WORK / "default" / "probe"):
-        clean, _, _, _ = JD.clean_render(rec, args.ffmpeg, args.ffprobe)
-    return clean
 
 
 def probe_guard(rec, render, side, args):
@@ -159,25 +140,24 @@ def probe_guard(rec, render, side, args):
 
 
 def guard(key, rec, render, side, directory, args):
-    if side == "default" and directory is None:
-        p = GUARD_WORK / "score" / f"{key}.json"
-        if p.exists():
-            r = json.loads(p.read_text())
-            if r.get("evidence") and not r.get("error"):
-                return r["evidence"], r.get("skin_fraction"), "loupe-guard/score"
     evidence, fraction = probe_guard(rec, render, side, args)
     return evidence, fraction, "probe"
 
 
 def measure_clip(key, rec, side, directory, args):
     h = LM.lint_height(rec)
-    src_s = source_frames(key, rec, args.ffmpeg)
-    masks = DAMAGE_WORK / "masks" / f"{key}.npy"
-    skin = np.load(masks) if masks.exists() else L.skin_mask(src_s)
+    src_s = source_frames(key, rec, args)
+    frozen_mask = args.clips[key]["skin_mask"]
+    masks = ROOT / frozen_mask["path"]
+    if RS.digest(masks) != frozen_mask["sha256"]:
+        raise RuntimeError(f"source skin mask changed: {key}")
+    skin = np.load(masks)
     cuts = shot_cuts(key, rec)
-    render = directory / f"{key}.mp4" if directory else default_render(rec, args)
+    render = directory / f"{key}.mp4"
     if not render.exists():
         raise RuntimeError(f"render missing: {render}")
+    receipt = RS.provenance(render, key, side, args.manifest_sha256)
+    default_receipt = RS.provenance(Path(args.default_dir) / f"{key}.mp4", key, "default", args.manifest_sha256)
     input_render = render
     render, render_frames = sampled_render(render, key, rec, side, args)
     if side == "default":
@@ -208,6 +188,8 @@ def measure_clip(key, rec, side, directory, args):
     result["chroma"] = {"global_peak": peak(evidence, "global"), "skin_peak": peak(evidence, "skin"),
                         "skin_fraction": fraction, "source": gsrc, "evidence": evidence}
     result.update(shot=key, rid=rec["rid"], experiment=rec["experiment"], title=rec["title"],
+                  manifest_sha256=args.manifest_sha256, video_sha256=receipt["video_sha256"],
+                  baseline_sha256=default_receipt["video_sha256"],
                   render=str(render), input_render=str(input_render), render_stat=fingerprint(input_render),
                   directory=str(directory) if directory else None,
                   base=str(base_path), frames=len(out), render_frames=render_frames,
@@ -221,31 +203,30 @@ def measure_set(side, directory, items, args):
     done = 0
     for i, (key, recs) in enumerate(items):
         outp = outdir / f"{key}.json"
-        if outp.exists():
-            old = json.loads(outp.read_text())
-            rp = old.get("input_render")
-            expected = directory / f"{key}.mp4" if directory else None
-            if (not old.get("error") and rp and Path(rp).exists()
-                    and old.get("directory") == (str(directory) if directory else None)
-                    and fingerprint(Path(rp)) == old.get("render_stat")
-                    and (expected is None or Path(rp) == expected)):
-                continue
-        if args.limit and done >= args.limit:
-            break
-        done += 1
         rec = recs[0]
         result = {"shot": key, "rid": rec["rid"], "experiment": rec["experiment"],
-                  "title": rec["title"], "render": None, "directory": str(directory) if directory else None,
-                  "error": None}
+                  "title": rec["title"], "render": None, "directory": str(directory),
+                  "manifest_sha256": args.manifest_sha256, "error": None}
         try:
+            receipt = RS.provenance(directory / f"{key}.mp4", key, side, args.manifest_sha256)
+            baseline = RS.provenance(Path(args.default_dir) / f"{key}.mp4", key, "default", args.manifest_sha256)
+            if outp.exists():
+                old = json.loads(outp.read_text())
+                if (not old.get("error") and old.get("manifest_sha256") == args.manifest_sha256
+                        and old.get("video_sha256") == receipt["video_sha256"]
+                        and old.get("baseline_sha256") == baseline["video_sha256"]
+                        and old.get("input_render") == str(directory / f"{key}.mp4")):
+                    continue
+            if args.limit and done >= args.limit:
+                break
+            done += 1
             result = measure_clip(key, rec, side, directory, args)
         except Exception as e:
             result["error"] = f"{type(e).__name__}: {e}"
         tmp = outp.with_suffix(".tmp")
         tmp.write_text(json.dumps(LM.clean(result), indent=1))
         os.replace(tmp, outp)
-        print(f"measure {side} {i + 1}/{len(items)} {key} fired={result.get('fired')} "
-              f"error={result['error']}", flush=True)
+        print(f"measure {side} {i + 1}/{len(items)} {key} error={result['error']}", flush=True)
 
 
 def measure(args):
@@ -254,10 +235,12 @@ def measure(args):
     LM.setup_paths(args.ffmpeg)
     LM.WORK = WORK
     G.WORK = WORK
-    items = JD.shots()
-    measure_set("default", Path(args.default_dir) if args.default_dir else None, items, args)
-    if args.candidate_dir:
-        measure_set("candidate", Path(args.candidate_dir), items, args)
+    items = [(c["key"], [c["record"]]) for c in args.study["clips"]
+             if not args.clip or c["key"] == args.clip]
+    if not items:
+        raise ValueError(f"clip not in frozen manifest: {args.clip}")
+    measure_set("default", Path(args.default_dir), items, args)
+    measure_set("candidate", Path(args.candidate_dir), items, args)
 
 
 def meter_value(r, meter):
@@ -311,12 +294,24 @@ def compare(args):
     unknown = sorted(set(hard) - set(HARD_CHOICES))
     if unknown:
         raise RuntimeError(f"unknown hard meters {unknown}; choose from {HARD_CHOICES}")
-    keys = sorted({p.stem for side in ("default", "candidate") for p in (WORK / side).glob("*.json")})
+    keys = [c["key"] for c in args.study["clips"]]
     clips, missing = [], []
     for key in keys:
         d, c = load_side("default", key), load_side("candidate", key)
         absent = [s for s, r in (("default", d), ("candidate", c)) if r is None]
         errors = {s: r["error"] for s, r in (("default", d), ("candidate", c)) if r and r.get("error")}
+        for side, row, directory in (("default", d, args.default_dir), ("candidate", c, args.candidate_dir)):
+            if row is None or side in errors:
+                continue
+            try:
+                receipt = RS.provenance(Path(directory) / f"{key}.mp4", key, side, args.manifest_sha256)
+                baseline = RS.provenance(Path(args.default_dir) / f"{key}.mp4", key, "default", args.manifest_sha256)
+                if (row.get("manifest_sha256") != args.manifest_sha256 or
+                        row.get("video_sha256") != receipt["video_sha256"] or
+                        row.get("baseline_sha256") != baseline["video_sha256"]):
+                    raise ValueError("metrics do not match current frozen render pair")
+            except (OSError, ValueError, KeyError) as e:
+                errors[side] = str(e)
         if absent or errors:
             missing.append({"shot": key, "missing": absent, "errors": errors})
             continue
@@ -325,6 +320,7 @@ def compare(args):
     a = {"thresholds": {"band_low": BAND_LOW, "band_high": BAND_HIGH, "strength_tol": args.strength_tol,
                         "chroma_peak_tol": args.chroma_tol},
          "hard_meters": hard,
+         "manifest_sha256": args.manifest_sha256, "study": args.study["id"], "research_only": True,
          "aggregate": {"shots": len(keys), "compared": len(clips), "regressed_clips": len(regressed),
                        "regressions": sum(len(c["regressions"]) for c in clips), "missing": len(missing),
                        "by_rule": {"hard_damage": sum(1 for c in clips if c["newly_fired"]),
@@ -349,7 +345,7 @@ def write_report(a):
              f"Usable strength band: p999_stops in [{t['band_low']}, {t['band_high']}] "
              f"(worsening tolerance {t['strength_tol']} stops when both sides are outside).",
              f"Chroma peak increase tolerance: {t['chroma_peak_tol']} (global/skin visibility peak).",
-             f"Hard damage meters (pending synthetic validation): {', '.join(a['hard_meters'])}.",
+             f"Research-screen hard damage meters: {', '.join(a['hard_meters'])}.",
              "Halo/banding are relative to the default render (default side 0 by construction);",
              "strength/lint/chroma are relative to the source. Chroma guard is a nominal ranking signal.", "",
              f"- clips: {g['compared']}/{g['shots']} compared, {g['missing']} missing/unmeasured",
@@ -378,11 +374,13 @@ def write_report(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--manifest", type=Path, default=RS.MANIFEST)
+    p.add_argument("--clip", help="measure one frozen clip; compare always requires the complete set")
     p.add_argument("stage", choices=("measure", "compare"))
     p.add_argument("--ffmpeg", default=shutil.which("ffmpeg") or "ffmpeg")
     p.add_argument("--ffprobe", default=shutil.which("ffprobe") or "ffprobe")
-    p.add_argument("--candidate-dir", help="directory of per-shot candidate renders ({experiment}_{shot}.mp4)")
-    p.add_argument("--default-dir", help="directory of per-shot default renders; omit to use cached clean renders")
+    p.add_argument("--candidate-dir", help="receipt-bound candidate directory; defaults to frozen study media/candidate")
+    p.add_argument("--default-dir", help="receipt-bound baseline directory; defaults to frozen study media/default")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--hard-meters", default=",".join(VALIDATED),
                    help="comma-separated hard damage flags (default: synthetic-validated meters)")
@@ -390,6 +388,14 @@ def main():
                    help="relative chroma-peak increase tolerance, fraction (0.1 = 10%%)")
     p.add_argument("--strength-tol", type=float, default=STRENGTH_TOL)
     args = p.parse_args()
+    global WORK
+    args.study, args.manifest_sha256 = RS.load(args.manifest)
+    args.clips = {c["key"]: c for c in args.study["clips"]}
+    if tuple(args.study["metric_frames"]) != tuple(IDX):
+        raise ValueError("metric sampling differs from frozen manifest")
+    WORK = RS.work(args.study) / "metrics"
+    args.default_dir = args.default_dir or str(RS.media(args.study, "default"))
+    args.candidate_dir = args.candidate_dir or str(RS.media(args.study, "candidate"))
     if args.stage == "measure":
         measure(args)
     else:
