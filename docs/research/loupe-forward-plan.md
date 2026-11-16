@@ -1,4 +1,4 @@
-# Loupe forward plan — synthetic data → meters → gate → formations
+# First SD-net RC — supporting Loupe work and forward plan
 
 Tracking doc. Ties together the research `.md`s and the live TODO list. Updated 2026-11-16.
 
@@ -15,6 +15,23 @@ setting prior plus measured HDR strength ("bright enough") with defect/visibilit
 later training, that critic. They do not supply aesthetic preferences, prove that the clean look is
 ideal, or make visible change synonymous with bad change. Candidate settings and human preference
 remain separate. This phase tests the measuring tools before relying on them to guide the director.
+
+## Primary delivery priority (user clarified 2026-11-16)
+
+Deliver the first usable SD-net release candidate connected to the converter backend and UI, then
+iterate by replacing compatible model packages. Loupe, synthetic validation, and the current A/B are
+supporting evidence, not a requirement to perfect every meter before integration. No additional
+halo/banding search or higher-capacity preference-model work is the next default action.
+
+The model must receive explicit user intent and relevant display context beyond frame/shot content;
+it should not have to infer what the user wants from pixels. Freeze semantics, units, normalization,
+supported intent ranges, and hard limits before collecting training examples. Merely appending an
+unused intent vector is not conditioning: training and evaluation must exercise those inputs.
+Hard display/output limits and temporal safeguards remain enforced by the backend, not discretionary
+model suggestions. Existing Halide AOT graph/operator constraints still apply to packaged models.
+
+The prepared skin-LOOK ablation tests one conversion choice; it is not a trained SD-net and cannot
+teach every user-intent control. No RC performance or preference claim is implied by its completion.
 
 Boundaries (`loupe-synthetic-damage-protocol.md` §1):
 - Synthetic alone cannot validate a gate (synthetic-to-authentic gap). The 92 real ratings can check
@@ -71,6 +88,27 @@ Boundaries (`loupe-synthetic-damage-protocol.md` §1):
 Automated preparation is complete. These two human-dependent follow-ups remain here, unchecked,
 rather than in the agent's active automation queue. Resume analysis when the user reports the review
 finished or provides new judgments; do not repeatedly poll or generate substitute ratings.
+
+### D. First integrated SD-net RC — primary next delivery
+- [ ] Freeze the versioned model contract: frame/shot observations, user-intent inputs, display
+  context, supported output controls, normalization, causal state/cut handling, and safety limits.
+  For the initial RC, prefer driving existing native conversion controls over adding a second engine;
+  the precise control set remains a design decision, not a conclusion of the synthetic tests.
+- [ ] Define training examples from our generated HDR candidates and available human/critic evidence;
+  separate preference supervision from defect diagnostics, vary supported intent controls, and pin
+  a title-separated evaluation. The current A/B is one contribution, not the entire dataset.
+- [ ] Train/evaluate the smallest supported SD-net against the fixed default and simple policy baseline;
+  retain only claims the comparison supports, including whether intent changes affect outputs as intended.
+- [ ] Export the real model through the Halide AOT/.hxm path with matching graph, weights, and schema.
+  A weights-only replacement is valid only for a compatible graph; architecture changes need matching AOT code.
+- [ ] Connect that package to the backend and UI; expose the approved intent controls and model identity,
+  and verify that actual model outputs drive rendering under the existing limits and temporal safeguards.
+- [ ] Exercise full clips in the UI: correctness, HDR signalling, latency, cuts/temporal stability, and
+  model replacement compatibility. Integration preparation can proceed while user review is pending;
+  preference conclusions and shipping/default changes still require the relevant evidence and approval.
+
+Later models and Loupe improvements build on this interface rather than reopening the integration
+for every experiment. Contract-breaking changes require explicit versioning, not silent model swaps.
 
 ## Source docs
 - `loupe-decoupling-protocol.md`, `loupe-decoupling-results.md`
