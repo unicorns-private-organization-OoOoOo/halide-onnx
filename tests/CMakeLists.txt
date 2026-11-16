@@ -2,6 +2,15 @@ halide_onnx_add_model(NAME branching MODEL "${CMAKE_CURRENT_SOURCE_DIR}/fixtures
 halide_onnx_add_model(NAME zero_weights MODEL "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/zero_weights.onnx")
 halide_onnx_add_model(NAME scalar_add MODEL "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/scalar_add.onnx")
 
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND AND TARGET v4_temporal_probe)
+    add_test(NAME v4_shotwhite_parity
+        COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/state_aware/v4_temporal_parity.py"
+            "$<TARGET_FILE:v4_temporal_probe>")
+    set_tests_properties(v4_shotwhite_parity PROPERTIES LABELS "cuda;formation" TIMEOUT 120
+        RESOURCE_LOCK halide_onnx_cuda DISABLED TRUE)
+endif()
+
 add_library(halide_onnx_test_support STATIC test_support.cpp)
 target_link_libraries(halide_onnx_test_support PUBLIC halide_onnx_options)
 

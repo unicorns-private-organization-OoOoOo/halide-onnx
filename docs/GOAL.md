@@ -15,6 +15,10 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   versioned replaceable model packages. Model-quality qualification remains distinct from integration.
 - Immediate next design step: resolve the open input questions in section 2 with the user. Do not
   start a new fit, render campaign, review redesign, or invent accepted controls while doing that.
+- Current v4 evidence: [maths/native parity audit](research/v4-math-parity-audit.md). Static
+  formation parity passes on the stated synthetic fixtures; default GPU device ShotWhite and the
+  cut histogram fail their reference contracts. Do not generate temporal supervision or treat the
+  shot-white/cut contract as frozen until those are fixed and tested.
 - Accepted latest direction: **highlight expansion**, separate from chroma controlled by the existing
   maths. The user wants to rename "Colour Intent". No onset knob, input scale, or new name is agreed.
 - No preference fitting. Do not resurrect archived taste-model/A-B-label training objectives.
@@ -91,8 +95,11 @@ implemented**, not global luminance and not learned taste. "Colour Intent" is a 
 the user wants to rename. Do not introduce a new colour model merely to rename this input.
 
 Existing hue/neutral/skin/sky protections, gamut limits and the hard peak remain relevant constraints.
-Measure luminance interaction rather than assume LOOK is perfectly chroma-only: it combines several
-operations. Near-neutral/black pixels cannot supply a reliable hue target.
+The implemented `look` request also sets PTW strength `clip(0.25+2(look-1.25),0,1)`, enables the
+shadow taper above 1.25, and drives hue-hold/allocation. PTW strength saturates at look 1.125/1.625;
+hue-hold theta saturates at request 1.30 and kappa at 1.25. The interior allocation preserves Y,
+but channel clamping and frame projection can move luminance. Measure that interaction rather than
+assume LOOK is perfectly chroma-only. Near-neutral/black pixels cannot supply a reliable hue target.
 
 **Open questions:**
 
@@ -102,6 +109,8 @@ operations. Near-neutral/black pixels cannot supply a reliable hue target.
    setting required, or expansion only? No [0,1] scale or endpoint law is approved yet.
 4. How do the existing protections and highlight expansion limit the chroma request, and how is that
    reported to the user? Freeze interaction tests with representative neutral, skin, sky and saturated content.
+5. Should PTW strength remain coupled to the chroma request, or become a separate internal/public
+   parameter? The public FPL field exists, but native v4 derives strength from `look`.
 
 ### Highlight/luminance ceiling — a hard per-shot output limit
 
@@ -123,6 +132,10 @@ request that every shot attain 1000 nits, and not an inferred property of the vi
 **Open contract questions:** final public name, supported numeric range and normalization, behaviour
 when the user changes H within a shot, and the exact post-encoding tolerance/headroom policy. The
 example 1000-nit ceiling is agreed semantics, not approval of arbitrary parameter ranges or a new CLI.
+The native output-ceiling primitive is `--display-peak`; formation and projection enforce it in
+linear light. Native does not enforce FPL's `neutralWhiteNits <= targetPeak` rule, and the current
+defaults are endpoint 1500 / ceiling 1000. Decide whether the RC contract requires endpoint <= H.
+The float cap is not proof of an encoded 4:2:0 bound; the peak-guard reference is not ported.
 
 **Display Peak is rejected as a model intent input.** Display hardware capability, Windows HDR state,
 and playback tone mapping are separate from this conversion limit. Existing `--display-peak` is a
@@ -291,6 +304,9 @@ not turn archived TODOs or historical preference-model work into the current pla
   [bounded decoupling result](research/loupe-decoupling-results.md): scope and limits of the diagnostics.
 - [Paused ablation record](research/regression-skin-look-ablation.md): commands, provenance and no-op findings.
 - [Encrypted model format](encrypted-model-format.md): packaging reference.
+- [v4 maths/native parity audit](research/v4-math-parity-audit.md): 160 static cases, temporal/cut
+  probes, control mappings, validation gaps and coverage limits. The focused ShotWhite regression
+  is registered but disabled until the known device-state/cut defects are repaired.
 - Historical plans: `archive/ROADMAP.md`, `archive/research/loupe-forward-plan.md`,
   `archive/research/director-definitions.md`, `archive/state-aware-execution/goal.md`,
   `archive/state-aware-execution/model-goals.md`. These are superseded, not active commitments.

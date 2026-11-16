@@ -1,4 +1,9 @@
 set(sa_target "x86-64-windows-avx-avx2-fma-sse41-cuda-cuda_capability_${HALIDE_ONNX_CUDA_CAPABILITY}")
+add_executable(v4_temporal_probe v4_temporal_probe.cpp shot_white.cpp)
+target_link_libraries(v4_temporal_probe PRIVATE halide_onnx_options
+    sa_scene_white sa_scene_white_frame sa_cutdetect sa_project sa_runtime Halide::Runtime)
+halide_onnx_stage_halide(v4_temporal_probe)
+
 
 add_halide_generator(state_aware_generators
     SOURCES
