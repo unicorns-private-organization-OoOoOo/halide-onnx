@@ -62,9 +62,15 @@ Boundaries (`loupe-synthetic-damage-protocol.md` §1):
 - [x] Run the complete offline metric screen and seal the blinded mpv HDR review set. Outcome:
   30/30 compared, zero missing, four nominal chroma-peak triggers; no new hard flags or strength triggers.
   Viewer controls verified with a no-save preview and an isolated player without the local ReShade hook.
-- [ ] **Awaiting user:** all 30 A/B/tie judgments (currently 0/30); preserve skips as incomplete.
-  Instructions and exact command: `regression-skin-look-ablation.md`. No assistant-supplied judgments.
-- [ ] Decide ship/keep-default only after the metric and human criteria are both satisfied.
+- [ ] **BLOCKED ON USER — not complete:** supply all 30 A/B/tie judgments (last checked: 0/30).
+  Skips remain incomplete. Run the review command in `regression-skin-look-ablation.md`; resume with
+  the same command. The assistant must not supply preference judgments.
+- [ ] **BLOCKED ON COMPLETE RATINGS — not complete:** analyze the full review and present the
+  ship/keep-default decision for explicit user approval. Keep the current default until that decision.
+
+Automated preparation is complete. These two human-dependent follow-ups remain here, unchecked,
+rather than in the agent's active automation queue. Resume analysis when the user reports the review
+finished or provides new judgments; do not repeatedly poll or generate substitute ratings.
 
 ## Source docs
 - `loupe-decoupling-protocol.md`, `loupe-decoupling-results.md`
