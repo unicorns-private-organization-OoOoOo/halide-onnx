@@ -33,6 +33,19 @@ model suggestions. Existing Halide AOT graph/operator constraints still apply to
 The prepared skin-LOOK ablation tests one conversion choice; it is not a trained SD-net and cannot
 teach every user-intent control. No RC performance or preference claim is implied by its completion.
 
+Existing scaffolding is not an RC: `sd_net.py` already implements a small feature-grid-to-LOOK
+network and ONNX export. The earlier trained model was CPU/CUDA AOT-checked, but its documented
+held-out label MAE was 0.089 versus 0.087 for a constant baseline (`results-sd-net-3.md` under
+`../state-aware-execution/`). It lacked explicit user-intent conditioning. This corrects the earlier
+shorthand that no SD-net had ever been trained: no qualifying intent-conditioned RC has been shown.
+The native chain's `controller_fixed` hook is useful integration scaffolding, not evidence of a
+learned policy; its generator initializes random weights.
+
+Next concrete work is the RC input/output contract and useful supervision. Model-package/backend/UI
+integration should proceed alongside that work, not wait for perfect meters or completion of an
+uninformative skin-only review. An experimental integration build and a quality-qualified RC are
+distinct milestones; do not claim improved HDR quality from successful loading/inference alone.
+
 Boundaries (`loupe-synthetic-damage-protocol.md` §1):
 - Synthetic alone cannot validate a gate (synthetic-to-authentic gap). The 92 real ratings can check
   false alarms and a few corroborated defects, not statistically validate each damage family
@@ -79,15 +92,16 @@ Boundaries (`loupe-synthetic-damage-protocol.md` §1):
 - [x] Run the complete offline metric screen and seal the blinded mpv HDR review set. Outcome:
   30/30 compared, zero missing, four nominal chroma-peak triggers; no new hard flags or strength triggers.
   Viewer controls verified with a no-save preview and an isolated player without the local ReShade hook.
-- [ ] **BLOCKED ON USER — not complete:** supply all 30 A/B/tie judgments (last checked: 0/30).
-  Skips remain incomplete. Run the review command in `regression-skin-look-ablation.md`; resume with
-  the same command. The assistant must not supply preference judgments.
-- [ ] **BLOCKED ON COMPLETE RATINGS — not complete:** analyze the full review and present the
-  ship/keep-default decision for explicit user approval. Keep the current default until that decision.
+- [ ] **Review effectiveness decision — not complete:** 3/30 judgments are saved. Decoded-frame
+  comparison found 12 identical pairs and 18 with some difference (not necessarily visible).
+  Recommend pausing the low-information ablation; retain all ratings, media, and the frozen key.
+  A smaller eligible review requires an explicit amendment, not silent pair removal.
+- [ ] **Conditional on a completed, declared review:** analyze human judgments and present any
+  keep/change decision for explicit user approval. No partial preference conclusion or default change.
 
-Automated preparation is complete. These two human-dependent follow-ups remain here, unchecked,
-rather than in the agent's active automation queue. Resume analysis when the user reports the review
-finished or provides new judgments; do not repeatedly poll or generate substitute ratings.
+Automated preparation is complete, but this ablation does not block first-RC contract/data/integration
+work. Human-dependent follow-ups stay unchecked here, outside the active automation queue. Do not
+repeatedly poll or invent judgments. See `regression-skin-look-ablation.md` for the effectiveness evidence.
 
 ### D. First integrated SD-net RC — primary next delivery
 - [ ] Freeze the versioned model contract: frame/shot observations, user-intent inputs, display

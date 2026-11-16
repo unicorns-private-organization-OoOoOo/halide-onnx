@@ -113,9 +113,8 @@ The old incomplete diagnostic remains separate; no results are pooled across ren
 
 The serial render/measure/prepare/check run completed in 2201.40 seconds. The sealed set contains
 30 six-second pairs (60 HDR files) and all 30 expected metric comparisons, with no missing clips.
-Human ratings remain **0/30**. Preview checks saved no judgments; `results` correctly refuses to
-produce a preference conclusion from an incomplete review. Neither candidate nor default is shipped
-or changed by this research result.
+Human ratings were 0/30 at initial readiness; the later effectiveness check found **3/30 saved**.
+Preview checks saved no judgments. No partial preference conclusion or default change is authorized.
 
 | Research-screen outcome | Count |
 |---|---:|
@@ -131,8 +130,21 @@ Per-clip identities remain in the metric report, separate from the blinded revie
 One clip has no valid halo-region measurement (null diagnostic; an All-NaN aggregation warning),
 not a proven zero-halo result. Halo is reported-only and was not used to waive or fire a hard flag.
 
-**Next action belongs to the user:** enable Windows HDR, run the single `review` command above,
-and record A/B/same judgments with reason tags. No damage-generation or measurement commands need
-to be rerun for viewing. Resume with the same command as needed; skips stay incomplete. After all
-30 judgments, run `results` and decide whether any further change is justified. Keep the current
-default until an explicit later decision.
+## Review effectiveness check (after user reported no visible differences)
+
+Exact decoded-frame hashes found **12/30 identical pairs** and 18 pairs with at least one differing
+frame. All 30 pairs have matching frame timestamps; each contains 144 frames. Among the first five,
+pair01/pair03/pair05 are identical, while pair02 differs in 36 frames and pair04 in 48. One other
+pair differs in only two frames. These counts do not establish perceptual visibility or which side
+is better. Saved evidence: `pair-difference-screen.json` in the study output directory.
+
+The original sampled skin coverage is not interchangeable with the GPU's dynamic face/skin path,
+so it was not used to infer which current renders differ. Equal MaxCLL/MaxFALL cannot distinguish
+identical pixels from a localized chromatic change. The viewer saves time and pause state, switches
+the playlist entry, and seeks `absolute+exact` before restoring playback.
+
+**Recommendation: pause this low-information review rather than hunt for differences.** The three
+saved judgments, original key, sealed media, and 30-pair protocol are unchanged. Any reduced review
+needs an explicit eligibility amendment; do not silently drop pairs or present a subset as the
+original 30-pair test. This skin-only ablation is not a prerequisite for the first SD-net RC contract,
+training-target work, or backend/UI integration. Keep the current converter default unchanged.
