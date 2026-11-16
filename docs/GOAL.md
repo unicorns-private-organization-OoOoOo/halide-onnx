@@ -154,6 +154,52 @@ Expansion default, normalized model fields, observations/state, bounded native o
 rules, constraint-limit reporting and tolerances. The agreed names, main UI scales, independent
 PTW control and protection switches are not open questions to ask again.
 
+### Required boundary contracts before implementation and fitting
+
+The approved control surface is sufficient for RC-v1; the completeness review adds no sliders.
+The remaining boundaries must be made explicit rather than assumed from the old prototype:
+
+1. **Model authority and output contract:** enumerate the actual model-driven native parameters,
+   units, bounds, update cadence and spatial scope (shot scalar versus map). Separate these from
+   controls passed directly to v4. Preserve user PTW/protection settings and H; do not train output
+   heads merely to echo those settings. Include the internal budget policy and the detail-stage
+   interaction: current JD4 also consumes `budget_factor`, `amp_max` and the ceiling.
+2. **Source and feature contract:** pin accepted source colour/range/transfer, linear-light scale,
+   crop/resize policy, feature extraction stage, channel order, units and normalization. Training,
+   preview and export must use the same definitions. Do not feed teacher-only candidate-output
+   measurements into inference inputs. Pin the existing skin/face policy consistently across
+   teacher and runtime paths; GPU/tools currently have different skin-LOOK defaults. Keeping the
+   policy unchanged does not mean those defaults are interchangeable.
+3. **Switch scope and legitimate no-ops:** Shadow Colour Protection has no additional taper effect
+   at LOOK <= 1.25; its conditional-response test must include higher requests. Sky/Pastel
+   Protection controls the standalone request damping, not PTW's internal SkyFix/SkyBand/source-sky
+   exclusions. PTW Off removes PTW pull/handoff but not independent v4 protection. Preserve these
+   existing scopes; distinguish an inapplicable control from an unwired one.
+4. **Temporal lifecycle:** define initial state, cadence/time units, cut and flash precedence,
+   seek/preroll, clip restart, job boundaries and setting/model changes. No state leaks between
+   jobs. Previewing a frame out of sequence must use a declared reconstruction/reset policy, not
+   arbitrary history. Keep request transitions separate from the hard ceiling enforcement.
+5. **Validation and failure policy:** reject invalid/non-finite requests, incompatible packages and
+   invalid model outputs before use. Define unsupported-source and unavailable-state behaviour.
+   Never silently substitute a fixed preset and present it as learned inference. Surface requested
+   versus effective settings, limiting constraints and legitimate no-op conditions.
+6. **Backend/UI and reproducibility:** identify the actual adapter and UI entry points, persist all
+   agreed settings in the job, and bind preview/export to the same model, renderer and feature
+   contract versions. Invalidate cached results when their inputs/settings/model/state change.
+   Record effective parameters and model identity so a UI result can be reproduced offline.
+7. **Qualification budgets:** freeze numerical/interaction tolerances, latency, memory and temporal
+   acceptance criteria before evaluation. Cover black/neutral/flat content, sparse highlights,
+   saturated colours, skin/sky, white-estimate fallback, cuts/flashes and joint input extremes.
+   Test held-out titles and held-out intent combinations, not only control-prediction MAE. Compare
+   with fixed-v4 and a simple analytic policy at matched constraints, including the actual encoded
+   output and CPU/CUDA paths intended for delivery.
+
+Code evidence: `tools/state_aware/sd_net.py` accepts only a `[1,16,68,120]` feature tensor and
+produces `[1,1,17,30]` logits reduced to LOOK in 1.0–1.6; it has none of the approved conditioning
+fields. `state_aware/generators/sa_features.cpp` fills channels 0–10 and leaves 11–15 zero, not
+temporal/intent data. The `chain_main.cpp` fixed controller hook drives the E-stage detail map,
+not the approved v4 RC controls. These are reusable components, not an existing RC contract.
+
 ## 3. Useful training targets — mathematical supervision, not preference fitting
 
 1. Freeze title-separated train/validation/test sets and source windows before teacher search.
@@ -171,6 +217,12 @@ PTW control and protection switches are not open questions to ask again.
 5. Use controlled synthetic degradations where their ground truth is actually known. Defect injection
    tests the diagnostics; an injection-family label is not an aesthetic preference or proof of every
    artifact present. Do not label the current converter's output as ideal HDR simply because we made it.
+
+Define an explicit teacher result for infeasible or ambiguous requests: do not manufacture an
+"ideal" label when no candidate meets the constraints. Pin the renderer, feature code, effective
+skin/face policy, settings and source windows for each target. Keep candidate/output diagnostics
+separate from source-only inference observations. Freeze deterministic selection/tie-break rules
+and qualification gates before reading held-out results.
 
 Keep Loupe as supporting measurement/diagnostics. Use only justified properties as training constraints;
 uncalibrated chroma visibility is not undesirability, and halo/banding remain report-only after the
@@ -215,10 +267,16 @@ An **experimental integrated model** enables backend/UI testing early. A **quali
 additionally needs evidence that its decisions are useful under the stated intents and constraints.
 Do not blur these milestones. No automatic shipping or default change follows from a research score.
 
-Compatible models should be swappable without redesigning the application. Weight-only swaps require
-compatible compiled graphs; architecture/operator changes need matching AOT code and a versioned
-package. Reject incompatible packages explicitly. Later SD-net variants and Loupe work follow this
-first end-to-end delivery, rather than displace it.
+Compatible models should be swappable without redesigning the application, but the current runtime
+does not support arbitrary same-architecture weight-file swaps. `Session` checks the decrypted
+weight SHA-256 against `CompiledModel::weights_sha256`; encrypted loading also checks the source
+model fingerprint (`src/session.cpp:136-164`, `docs/encrypted-model-format.md`). New weights need
+a matching descriptor/package even when the topology is unchanged; architecture/operator changes
+also need matching AOT code. `.hxm` is an authenticated weight container, not the complete RC
+semantic contract. Package renderer/feature versions, input/output shapes, units, normalization,
+state policy and backend requirements with matching compiled metadata and weights. Preserve the
+integrity checks; package discovery/loading and safe model replacement still need integration.
+Later SD-net variants and Loupe work follow this first end-to-end delivery, rather than displace it.
 
 ## Next-session work order and stopping boundaries
 
