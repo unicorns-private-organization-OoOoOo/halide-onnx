@@ -154,3 +154,28 @@ families (add later if the core six validate). Numerical/native conformance of t
   skin_chroma_excess 3/120) and halo (overshoot p99 up to ~421). These enter the other-family specificity
   denominators: skin_hue_drift cross-talk rose 0.005→0.034 and skin_chroma_excess 0.000→0.010, both still
   ≤0.10, so both skin meters remain validated (no verdict change); halo/banding cross-talk also rose.
+
+## Amendment 4 (bounded halo/banding decoupling; 2026-11-16)
+
+The existing scores and verdicts have already been seen. This is development on the same 30 shots,
+not a fresh held-out validation. The recorded scores and original injection families are retained.
+
+- `loupe_damage.flagged` interprets any halo p99 or CAMBI full-reference score greater than zero as
+  a flag. The original `loupe-meters-protocol.md` explicitly declares both meters unthresholded.
+  Therefore the published cross-family rates describe this zero-threshold research convention,
+  not calibrated false-alarm rates at a perceptual boundary.
+- `metrics.halo` compares the output against local extrema of the unchanged baseline. A brightness
+  shift can leave that envelope without creating ringing. This is a reference mismatch, not proof
+  that shadow darkening necessarily creates halos.
+- [CAMBI full-reference](https://github.com/Netflix/vmaf/blob/master/resource/doc/cambi.md) is
+  `max(0, distorted_score - reference_score)`. The default contrast search spans four 10-bit luma
+  levels. A nonzero score is not a classifier for the injected family; severe posterization can
+  also leave its supported contrast range. Neither effect proves a codec bug or perceptual defect.
+- The injection family identifies the intervention, not every artifact present after processing.
+  Clipping may genuinely add edges or contours. Family-specific suppression is not decoupling.
+- Do not restore the dropped contour-count gate (`loupe-lint-v2.md` §2), tune on individual titles,
+  or infer human validation from unchanged cached lint-anchor rates. No converter/default changes.
+
+The bounded follow-on is tracked in `loupe-forward-plan.md`: one frozen candidate per meter, one
+control stage, and at most one full aggregate comparison. A decisive control failure stops that
+candidate; no second design wave or weakened acceptance criterion follows the observed result.
