@@ -27,6 +27,11 @@ target_link_libraries(halide_onnx_test_media PRIVATE
     halide_onnx_test_support halide_onnx_media halide_onnx_yunet halide_onnx_sha256 FFmpeg::avutil)
 halide_onnx_stage_ffmpeg(halide_onnx_test_media)
 
+add_executable(halide_onnx_test_demux_queue test_demux_queue.cpp)
+target_link_libraries(halide_onnx_test_demux_queue PRIVATE
+    halide_onnx_test_support FFmpeg::avcodec FFmpeg::avutil)
+halide_onnx_stage_ffmpeg(halide_onnx_test_demux_queue)
+
 add_executable(halide_onnx_test_yunet test_yunet.cpp)
 target_link_libraries(halide_onnx_test_yunet PRIVATE halide_onnx_test_support halide_onnx_yunet)
 halide_onnx_stage_ffmpeg(halide_onnx_test_yunet)
@@ -77,6 +82,8 @@ halide_onnx_guarded_test(media halide_onnx_test_media --fixtures "${fixtures}"
     --sample "${PROJECT_SOURCE_DIR}/ext/samples/mpv-shot0006.jpg"
     --output-dir "${CMAKE_CURRENT_BINARY_DIR}/media-output")
 halide_onnx_guarded_test(yunet_post halide_onnx_test_yunet)
+halide_onnx_guarded_test(demux_queue halide_onnx_test_demux_queue)
+set_tests_properties(demux_queue PROPERTIES LABELS "cpu;media" TIMEOUT 10)
 halide_onnx_guarded_test(chroma_critic halide_onnx_test_chroma_critic)
 halide_onnx_guarded_test(bounded_run halide_onnx_test_bounded_run
     --supervisor "$<TARGET_FILE:halide_onnx_bounded_run>" --compiler "$<TARGET_FILE:halide_onnx_aot>")

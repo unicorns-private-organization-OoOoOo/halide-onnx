@@ -51,6 +51,7 @@ extern "C" {
 #include "shot_white.h"
 #include "halide_onnx/yunet.h"
 #include "yunet_cpu.model.h"
+#include "demux_queue.h"
 
 namespace {
 
@@ -336,70 +337,6 @@ private:
     halide_buffer_t buffer_ = {};
 };
 
-class DemuxQueue {
-public:
-    explicit DemuxQueue(size_t capacity) : capacity_(capacity) {}
-
-    void push(AVPacket* packet)
-    {
-        std::unique_lock<std::mutex> lock(mutex_);
-        not_full_.wait(lock, [&] { return queue_.size() < capacity_ || closed_; });
-        if (closed_) {
-            av_packet_unref(packet);
-            return;
-        }
-        AVPacket* owned = av_packet_clone(packet);
-        if (!owned)
-            fail("packet clone failed", AVERROR(ENOMEM));
-        queue_.push(owned);
-        lock.unlock();
-        not_empty_.notify_one();
-    }
-
-    AVPacket* pop()
-    {
-        std::unique_lock<std::mutex> lock(mutex_);
-        not_empty_.wait(lock, [&] { return !queue_.empty() || closed_; });
-        if (queue_.empty())
-            return nullptr;
-        AVPacket* packet = queue_.front();
-        queue_.pop();
-        lock.unlock();
-        not_full_.notify_one();
-        return packet;
-    }
-
-    void close()
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        closed_ = true;
-        not_empty_.notify_all();
-        not_full_.notify_all();
-    }
-
-    void store_error(std::exception_ptr error)
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (!error_)
-            error_ = error;
-    }
-
-    void rethrow_if_failed()
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (error_)
-            std::rethrow_exception(error_);
-    }
-
-private:
-    std::mutex mutex_;
-    std::condition_variable not_empty_;
-    std::condition_variable not_full_;
-    std::queue<AVPacket*> queue_;
-    size_t capacity_;
-    bool closed_ = false;
-    std::exception_ptr error_;
-};
 
 struct EncodeSlot {
     Frame frame;
@@ -1088,7 +1025,7 @@ int run(const Options& o, Clock::time_point started)
         ++frames_out;
     };
 
-    DemuxQueue demux(3);
+    state_aware::DemuxQueue demux(3);
     std::thread feeder([&] {
         try {
             for (;;) {
@@ -1096,8 +1033,10 @@ int run(const Options& o, Clock::time_point started)
                 if (r == AVERROR_EOF)
                     break;
                 check("cannot read packet", r);
-                if (packet->stream_index == stream_index)
-                    demux.push(packet.get());
+                if (packet->stream_index == stream_index && !demux.push(packet.get())) {
+                    av_packet_unref(packet.get());
+                    break;
+                }
                 av_packet_unref(packet.get());
             }
         } catch (...) {
