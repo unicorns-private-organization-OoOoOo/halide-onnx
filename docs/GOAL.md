@@ -586,6 +586,11 @@ Review those criteria before more calibration or supervision; do not invent nume
 to force a model to be useful. The lossless-reference direction stands; CQ16/player compatibility
 remains unqualified.
 
+**Gate2 after the 2026-11-25 decisions:** the 1-code preservation limit and the timestamp-based
+policy (immediate reductions, 0.5 s exponential recovery, cut reset) are approved. Learned temporal
+deviation and learned quality/cost gain do not apply to the exact controller. Still open: the
+supported ceiling domain beyond H1000 and resource budgets; RC-v1 qualification covers H1000 only.
+
 **Current review decision: do not advance to supervision.** The reference guard passed the named
 delivery checks; that is not absolute preservation approval. Candidate A failed local non-regression,
 and the analytic comparisons did not establish a scene-dependent quality gain worth learning. Keep
@@ -650,11 +655,13 @@ full standalone qualification; do not label a trained/exported artifact qualifie
 
 ### 5. Standalone native qualification — qualify the actual package and clips
 
-- [ ] Export matching ONNX/Halide AOT code, descriptors and trained weights, including HXM where
+- [x] Export matching ONNX/Halide AOT code, descriptors and trained weights, including HXM where
   applicable. Bind semantic schema/preprocessing/state versions; repeat package rejection checks
   with the actual candidate. Same topology never permits an unverified bare weight replacement.
-- [ ] Prove trained-reference, ONNX and native CPU/CUDA inference parity across intended settings,
+  Done for Candidate 01, retained but rejected at Gate 4; the adopted exact controller has no weights.
+- [x] Prove trained-reference, ONNX and native CPU/CUDA inference parity across intended settings,
   boundary inputs and state fixtures; evaluate rendered error as well as tensor differences.
+  Done for Candidate 01; not applicable to the exact controller.
 - [ ] Run the frozen full-clip qualification set through the standalone native harness: finite/
   nonnegative output, all-frame caps/budget, decoded headroom, HDR signalling, highlight structure,
   conditional response, cuts/flashes/fallbacks and continuous-versus-reconstructed state.
@@ -673,7 +680,9 @@ Any failure keeps the artifact a candidate; no automatic production or integrati
 - [ ] Review meaningful HDR results with the user for defects and readiness, not preference-fit
   supervision; show constraint-limited/no-op cases honestly without asking for nonexistent changes.
 - [ ] Record a qualified/rejected RC-v1 decision against the frozen gates and supported domain.
-  A qualified decision requires the real trained package and standalone full-clip evidence.
+  A qualified decision requires the real trained package and standalone full-clip evidence. Under
+  the 2026-11-25 decision the RC-v1 amplitude package is the exact controller: script and renderer
+  hashes, protocol and full-clip evidence.
 - [ ] Obtain a separate decision before shipping, changing production defaults or reopening
   backend/UI integration. Preserve the paused skin review and its three saved judgments.
 
