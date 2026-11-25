@@ -39,29 +39,32 @@ def register(work):
         analytic_sufficient='every resolved choice equals the largest level without channel ceiling contact'))
 
 
-def measure(out, source, expected):
+def capture_render(out, source, expected, every=EVERY):
     prefix = out/'output'
-    w = source['width']
-    cw, ch, _, _ = source['crop']
-    h = 2*round(ch*w/cw/2)
+    w, h = R.dims(source)
     C.run([C.BIN/'state_aware_gpu.exe', '--input', source['path'], '--output', prefix.with_suffix('.mkv'), '--width', w,
            '--crop', ':'.join(map(str, source['crop'])), '--rc-plan', prefix.with_suffix('.plan'), '--rc-observe', prefix,
-           '--rc-reference-delivery', '--rc-dump-every', EVERY], out/'render.log', timeout=600)
+           '--rc-reference-delivery', '--rc-dump-every', every], out/'render.log', timeout=840)
     rows = C.rows(prefix)
     if [r['pts'] for r in rows] != expected or any(not r['delivery_emitted'] or r['delivery_profile'] != 'rc-lossless-left/1' for r in rows):
         raise ValueError('measured replay mismatch')
+    return rows
+
+
+def score(prefix, source, rows, every=EVERY):
+    w, h = R.dims(source)
     stages = Path(f'{prefix}.stages')
     captured = C.captures(stages, w, h)
-    if [int(c['pts']) for c in captured] != [r['pts'] for r in rows[::EVERY]]:
+    if [int(c['pts']) for c in captured] != [r['pts'] for r in rows[::every]]:
         raise ValueError('capture alignment mismatch')
     tiles = {f'{x}_{y}': (x, y, min(x+64, w), min(y+64, h)) for y in range(0, h, 64) for x in range(0, w, 64)}
     samples, peak, count = [], [0., 0.], 0
     for i, frame in enumerate(decoded_frames(prefix.with_suffix('.mkv'), w, h, R.SDK/'ffmpeg.exe')):
         y = P.luminance(frame)
         peak, count = [max(peak[0], float(frame.max())), max(peak[1], float(y.max()))], i+1
-        if i % EVERY:
+        if i % every:
             continue
-        images = captured[i//EVERY]['images']
+        images = captured[i//every]['images']
         formed_y = P.luminance(images[2])
         highlight = P.luminance(images[0].astype(np.float64)*203) > 203*.85**2.4
         eligible = {k: r for k, r in tiles.items() if highlight[r[1]:r[3], r[0]:r[2]].any()}
@@ -72,9 +75,14 @@ def measure(out, source, expected):
                             highlight_Y_error_nits=P.stats(y-formed_y, highlight)))
     if count != len(rows) or len(samples) != len(captured):
         raise ValueError('decoded frame count mismatch')
-    return dict(plan=C.sha(prefix.with_suffix('.plan')), observations=C.sha(prefix.with_suffix('.jsonl')),
-                encoded=C.sha(prefix.with_suffix('.mkv')), stages=C.sha(stages), decoded_max_channel=peak[0], decoded_max_y=peak[1],
-                cap_pass=max(peak) <= 1000, frames=[{k: r[k] for k in ROW_KEYS} for r in rows], samples=samples)
+    return dict(stages=C.sha(stages), decoded_max_channel=peak[0], decoded_max_y=peak[1], cap_pass=max(peak) <= 1000, samples=samples)
+
+
+def measure(out, source, expected):
+    prefix = out/'output'
+    rows = capture_render(out, source, expected)
+    return dict(plan=C.sha(prefix.with_suffix('.plan')), observations=C.sha(prefix.with_suffix('.jsonl')), encoded=C.sha(prefix.with_suffix('.mkv')),
+                frames=[{k: r[k] for k in ROW_KEYS} for r in rows], **score(prefix, source, rows))
 
 
 def run(work, name, level):

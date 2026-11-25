@@ -76,7 +76,7 @@ def plan(path, source, observed, flags, controls, amount=1, chroma=1.25, ptw=Tru
     path.write_text("\n".join(" ".join(map(str,row)) for row in values)+"\n")
 
 
-def render(source,prefix,plan_path=None,dump_every=0,reference_delivery=False):
+def render(source,prefix,plan_path=None,dump_every=0,reference_delivery=False,timeout=180):
     command = [BIN/"state_aware_gpu.exe","--input",source["path"],"--output",prefix.with_suffix(".mkv"),
                "--width",source["width"],"--crop",":".join(map(str,source["crop"])),"--rc-observe",prefix,
                "--start",source["start"],"--seconds",source["seconds"]]
@@ -86,7 +86,7 @@ def render(source,prefix,plan_path=None,dump_every=0,reference_delivery=False):
         command += ["--rc-dump-every",dump_every]
     if reference_delivery:
         command += ["--rc-reference-delivery"]
-    result = run(command,prefix.with_suffix(".log"))
+    result = run(command,prefix.with_suffix(".log"),timeout)
     native = next(json.loads(line) for line in reversed(result.stdout.splitlines()) if line.startswith("{"))
     return rows(prefix),native
 
