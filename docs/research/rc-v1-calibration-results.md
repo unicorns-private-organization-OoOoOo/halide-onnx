@@ -751,3 +751,54 @@ Evidence: `rc-v1/candidate-01/{dataset,scores,rendered-comparison,decoded-compar
 controller needs a target with content-dependent optima. One example is the largest amplitude
 that meets the preservation limits, and those limits are still unapproved (Gate 2). Full-clip
 qualification is reserved for a candidate that passes Gate 4.
+
+### Option B teacher pilot (calibration only)
+
+On 2026-11-25 the user selected option B and this bounded pilot. Registered before rendering
+(`rc-v1/teacher-pilot/protocol.json`, SHA-256 `2b12fff902034dc0bec294f766fe36354769fb7ff3ca298e26ee6266f4693082`):
+the three bright 240-frame calibration windows (Hexed, F1 trailer 2, Project Hail Mary trailer 3) at
+normalized endpoint levels 0, 0.25, 0.5, 0.75 and 1 (N203–N1500), J1.6, H1000 and lossless reference
+delivery, capturing every 24th frame. Loss is the worst signed 64×64-tile PQ-code contrast loss from
+the formed (pre-guard) frame to the decoded delivery, over tiles containing source highlights. The
+choice is the largest level whose loss is within the limit. All 15 renders stayed under the decoded
+H1000 cap. At level 1, Hexed decodes to the same frame hash as the retained reference, so capture
+does not perturb rendering.
+
+| Window | Level | Mean amplitude (nits) | Guarded frames | Ceiling-contact frames | Worst sampled loss (codes) |
+|---|---:|---:|---:|---:|---:|
+| Hexed | 0.5 | 609 | 32 | 0 | 0.12 |
+| Hexed | 0.75 | 891 | 166 | 118 | 4.96 |
+| Hexed | 1 | 1139 | 186 | 168 | 5.97 |
+| F1 | 0.5 | 437 | 16 | 0 | 0.12 |
+| F1 | 0.75 | 507 | 42 | 26 | 3.38 |
+| F1 | 1 | 546 | 42 | 26 | 3.38 |
+| Project Hail Mary | 1 | 673 | 14 | 7 | 0.10 |
+
+Levels 0 and 0.25 stay at a 0.08–0.17-code floor in every window, as do all Project Hail Mary levels.
+Choices over the 30 sampled frames:
+
+| Limit (codes) | Constrained (Hexed/F1/PHM) | Mean / max amplitude cut vs level 1 (nits) | Equals largest contact-free level |
+|---:|---|---:|---:|
+| 0.5 | 8 (7/1/0) | 156.5 / 648.5 | 29/30 |
+| 1 | 8 (7/1/0) | 145.7 / 648.5 | 30/30 |
+| 2 | 7 (6/1/0) | 113.3 / 648.5 | 28/30 |
+| 4 | 4 (4/0/0) | 54.0 / 648.5 | 24/30 |
+| 8 | 0 | 0 / 0 | 22/30 |
+
+The constrained optimum varies by content up to a 4-code limit. Material loss follows ceiling contact.
+Every sampled loss above 0.5 codes but one occurs at a level where the formed frame touches the
+1000-nit channel ceiling; the exception is 0.84 codes at Hexed PTS 121413, level 0.75. Looser limits
+accept some contact frames with 1.5–1.7 codes of loss. The source-moment formula cannot predict
+contact: Hexed PTS 116408 (formula 4.48) never touches the ceiling, while PTS 118410 (formula 1.46)
+touches it at level 0.75.
+
+Decision: B's premise holds, but near the measurement floor its teacher is a computable rule, the
+largest endpoint whose formed frame does not touch the ceiling. A model trained on it can beat the
+current analytic policies, but against an exact contact check it can only tie on quality and must
+win on cost. Thirty sampled frames from three windows are pilot evidence, not a frozen target.
+Evidence: `rc-v1/teacher-pilot/` (`report.json` SHA-256 `d4cc3a291262f96103e258bec3420e339fc1eb6e125885d41e6326ca2f495df8`).
+
+**Next TODO:** user review of the preservation limit (1 code proposed: the smallest tested limit
+clearly above the floor, consistent with zero additional loss) and of the matched baselines,
+including the exact contact rule. Then freeze new splits with an unseen test title, generate B
+targets with the same five-level search, and fit Candidate 02.

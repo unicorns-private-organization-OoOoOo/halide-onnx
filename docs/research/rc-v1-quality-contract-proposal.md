@@ -233,6 +233,11 @@ controls. A window where no tested N meets the limits is "tested-envelope unreso
 not a fabricated label. Whether the constrained optimum itself varies with content is unmeasured;
 the first B evidence should test that on calibration titles before any target generation.
 
+Selected: B with the calibration pilot (user, 2026-11-25). The optimum varies by content, but at a
+1-code limit it equals the largest level without ceiling contact on all 30 sampled frames; see
+[the pilot](rc-v1-calibration-results.md#option-b-teacher-pilot-calibration-only). The limit,
+tie-breaks and matched baselines remain for review.
+
 ## Evidence references
 
 - [Active goal and phase1 contract](../GOAL.md).

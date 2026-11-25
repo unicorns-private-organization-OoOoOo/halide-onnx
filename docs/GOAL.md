@@ -34,6 +34,11 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   1.558 nits amplitude MAE. Gate 4 fails; no full-clip qualification of this candidate. Under this
   teacher a learned controller can at most tie a formula; next is the phase 3 teacher review. See
   [the results](research/rc-v1-calibration-results.md#candidate-01-provisional-fitted-model-not-qualified).
+  **Teacher direction (2026-11-25):** the user selected option B, the largest amplitude meeting the
+  preservation limits, plus a calibration-only pilot. The constrained optimum varies by content; at a
+  1-PQ-code limit it equals the largest level without ceiling contact on all 30 sampled frames. Next:
+  review that limit and the matched baselines, including the exact contact rule. See
+  [the pilot](research/rc-v1-calibration-results.md#option-b-teacher-pilot-calibration-only).
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
   remain linked below. Current work is Gate2: lossless-reference domain/clip/temporal qualification.
@@ -590,7 +595,8 @@ Do not rerun the completed ceiling or synthetic panels to resolve that decision.
 - [ ] Propose and review the non-preference teacher: fixed analytic law versus bounded native
   search remains unresolved. Freeze candidate bounds, hard rejection, intent/structure/temporal
   criteria and deterministic tie-breaks. Define feasible, limited, ambiguous and invalid outcomes;
-  never manufacture an ideal label when no candidate satisfies the contract.
+  never manufacture an ideal label when no candidate satisfies the contract. Option B (largest
+  amplitude meeting the preservation limits) was selected on 2026-11-25; its limit is pending review.
 - [ ] Freeze qualification gates and baselines before held-out results: fixed v4 plus a simple
   analytic amount policy at matched constraints; control accuracy, conditional rendered response,
   caps, joint-control behaviour, temporal stability, title-level/worst-scene results and resource
