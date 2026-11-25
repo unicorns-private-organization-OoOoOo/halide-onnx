@@ -17,6 +17,8 @@ public:
 
     int linearize(halide_buffer_t *y, halide_buffer_t *uv, bool p010, bool full_range,
                   Halide::Runtime::Buffer<float, 3> &output);
+    int reconstruct(halide_buffer_t *y, halide_buffer_t *uv,
+                    Halide::Runtime::Buffer<float, 3> &output);
 
 private:
     struct Axis {

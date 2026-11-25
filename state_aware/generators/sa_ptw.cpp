@@ -290,6 +290,7 @@ public:
     Input<Buffer<float, 3>> input{"input"};
     Input<Buffer<float, 1>> cut{"cut"};
     Input<Buffer<float, 1>> held{"held"};
+    Input<bool> flash{"flash", false};
     GeneratorParam<bool> device_ema{"device_ema", true};
     Output<Buffer<float, 1>> white{"white"};
     Output<Buffer<float, 1>> state{"state"};
@@ -446,8 +447,10 @@ public:
         const Expr fallback = count0 < 50.0f;
         const Expr total = max(Halide::cast<float>(pixelCount), 1.0f);
 
-        const Expr rawR = lms[0] / lmsY, rawG = lms[1] / lmsY, rawB = lms[2] / lmsY;
-        const Expr rawC = confidence, rawY = yBar;
+        const Expr rawR = select(fallback, static_cast<float>(k.lms65[0]), lms[0] / lmsY);
+        const Expr rawG = select(fallback, static_cast<float>(k.lms65[1]), lms[1] / lmsY);
+        const Expr rawB = select(fallback, static_cast<float>(k.lms65[2]), lms[2] / lmsY);
+        const Expr rawC = select(fallback, 0.0f, confidence), rawY = select(fallback, 0.0f, yBar);
         const Expr wasValid = held(6) > 0.5f;
         const Expr hLogR = held(0), hLogG = held(1), hLogB = held(2);
         const Expr hConf = held(3), hLogY = held(4);
@@ -456,7 +459,7 @@ public:
         const Expr cutHere = select(cutFlag > 0.45f, 1.0f, select(hCount < 0.5f, 1.0f, 0.0f));
         const Expr frameIdx = hCount + 1.0f;
         const Expr notReady = select(wasValid < 0.5f, 1.0f, select(cutHere > 0.5f, 1.0f, 0.0f));
-        const Expr doHold = select(notReady > 0.5f, 0.0f, select(rawY > 0.0f, 1.0f, 0.0f));
+        const Expr doHold = select(notReady > 0.5f, 0.0f, select(fallback || Expr(flash), 1.0f, 0.0f));
         const Expr reset = notReady;
         const Expr ySafe = select(rawY > 0.0f, max(rawY, 1e-3f), 1.0f);
         const Expr logRawR = log(max(rawR, 1e-30f)), logRawG = log(max(rawG, 1e-30f)), logRawB = log(max(rawB, 1e-30f));
@@ -491,19 +494,13 @@ public:
         const Expr heldR = eR / yHeld, heldG = eG / yHeld, heldBd = eB / yHeld;
         const Expr heldY = exp(nLogY);
 
-        const Expr useHeld = device_ema ? select(wasValid > 0.5f, select(cutHere < 0.5f, 1.0f, 0.0f), 0.0f)
-                                             : 0.0f;
-        const Expr oR = select(useHeld > 0.5f, heldR, lms[0] / lmsY);
-        const Expr oG = select(useHeld > 0.5f, heldG, lms[1] / lmsY);
-        const Expr oB = select(useHeld > 0.5f, heldBd, lms[2] / lmsY);
-        const Expr oC = select(useHeld > 0.5f, nConf, confidence);
-        const Expr oY = select(useHeld > 0.5f, heldY, yBar);
+        const Expr oR = device_ema ? heldR : rawR;
+        const Expr oG = device_ema ? heldG : rawG;
+        const Expr oB = device_ema ? heldBd : rawB;
+        const Expr oC = device_ema ? nConf : rawC;
+        const Expr oY = device_ema ? heldY : rawY;
 
-        white(i_) = select(i_ == 0, select(fallback, static_cast<float>(k.lms65[0]), oR),
-                           i_ == 1, select(fallback, static_cast<float>(k.lms65[1]), oG),
-                           i_ == 2, select(fallback, static_cast<float>(k.lms65[2]), oB),
-                           i_ == 3, select(fallback, 0.0f, oC),
-                           i_ == 4, select(fallback, 0.0f, oY),
+        white(i_) = select(i_ == 0, oR, i_ == 1, oG, i_ == 2, oB, i_ == 3, oC, i_ == 4, oY,
                            i_ == 5, count0,
                            i_ == 6, select(fallback, 0.0f, keepCount),
                            i_ == 7, threshold,
@@ -516,7 +513,7 @@ public:
                            0.0f);
         white.bound(i_, 0, kWhiteSlots);
         state(i_) = select(i_ == 0, nLogR, i_ == 1, nLogG, i_ == 2, nLogB, i_ == 3, nConf, i_ == 4, nLogY,
-                           i_ == 5, frameIdx, i_ == 6, select(wasValid, 1.0f, 1.0f), 0.0f);
+                           i_ == 5, frameIdx, i_ == 6, 1.0f, 0.0f);
         state.bound(i_, 0, 7);
     }
 
@@ -672,14 +669,13 @@ public:
     Input<Buffer<float, 3>> input{"input"};
     Input<Buffer<float, 1>> budget{"budget"};
     Input<Buffer<float, 1>> white{"white"};
-    Input<float> look{"look", 1.25f};
+    Input<float> strength{"strength", 0.25f};
     Input<float> amp_max{"amp_max", 700.0f};
     Input<float> peak_nits{"peak_nits", 1000.0f};
     Output<Buffer<float, 3>> output{"output"};
 
     void generate() {
         const PtwConstants k = ptwConstants();
-        const Expr strength = clamp(0.25f + 2.0f * (look - 1.25f), 0.0f, 1.0f);
         const Exprs3 lmsW{white(0), white(1), white(2)};
         const Expr confidence = white(3);
         const Expr whiteY = select(white(4) > 0.0f, white(4), 1.0f);

@@ -26,9 +26,9 @@ double SlewStep(const double logLms[3], const double delta[3], double t, double 
 
 }
 
-void ShotWhite::update(const double lms[3], double c, double yWhite, bool cut) {
+void ShotWhite::update(const double lms[3], double c, double yWhite, bool cut, bool flash) {
     const bool fallback = !(yWhite > 0.0);
-    const bool hold = fallback && valid && !cut;
+    const bool hold = (fallback || flash) && valid && !cut;
     const double y = fallback ? 1.0 : std::max(yWhite, 1e-3);
     if (!valid || cut) {
         for (int i = 0; i < 3; ++i) logLms[i] = std::log(lms[i]);

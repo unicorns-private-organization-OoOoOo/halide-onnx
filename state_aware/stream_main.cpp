@@ -45,6 +45,7 @@ int main(int argc, char **argv) {
                              "DUMP DUMP_EVERY: optional float32 file; every DUMP_EVERY-th frame appends planar x0 then the V input\n"
                              "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.6; may follow any existing positional prefix\n"
                              "--display-peak: finite > 203 and <= 10000; default 1000\n"
+                             "--ptw-strength: finite in [0,1]; omitted preserves legacy LOOK law\n"
                              "--skin-look: skin chroma attenuation in [0,1]; default 0 (off); scales the formation skin gate\n"
                              "--face-mask: raw file (int32 w, int32 h, then w*h float32) restricting skin-look to face regions; default all-ones\n"
                              "AMP_MAX: finite >= 203 with float32 5*(amp_max-203) finite\n");
@@ -79,6 +80,7 @@ int main(int argc, char **argv) {
     float budget_factor = 1.6f;
     float display_peak = 1000.0f;
     float skin_look = 0.0f;
+    std::optional<float> ptw_strength_override;
     std::string faceMaskPath;
     const char *fixesArg = posAt(6), *policyArg = posAt(7);
     const char *whiteLogArg = posAt(8), *dumpArg = posAt(9), *dumpEveryArg = posAt(10);
@@ -97,6 +99,11 @@ int main(int argc, char **argv) {
             if (k == "--budget-factor") budget_factor = parsed;
             else if (k == "--display-peak") display_peak = parsed;
             else skin_look = parsed;
+        } else if (k == "--ptw-strength") {
+            if (++i >= argc || !state_aware::ParsePtwStrength(argv[i], ptw_strength_override)) {
+                std::fprintf(stderr, "--ptw-strength must be finite and in [0,1]\n");
+                return 2;
+            }
         } else if (k == "--face-mask") {
             if (++i >= argc) {
                 std::fprintf(stderr, "missing value for %s\n", k.c_str());
@@ -125,6 +132,7 @@ int main(int argc, char **argv) {
     const bool taper = fixes.find("taper") != std::string::npos;
     const bool sky = fixes.find("sky") != std::string::npos;
     const bool shotWhite = policy == "shot";
+    const float ptw_strength = state_aware::PtwStrength(look, ptw_strength_override);
     FILE *whiteLog = whiteLogArg ? std::fopen(whiteLogArg, "w") : nullptr;
     if (whiteLogArg && !whiteLog) {
         std::fprintf(stderr, "cannot open %s\n", whiteLogArg);
@@ -176,6 +184,7 @@ int main(int argc, char **argv) {
     faceMask.set_host_dirty();
     faceMask.device_malloc(cuda);
     Vec white(16), cut(66), previousHist(64), histNext(64), heldState(7), heldNext(7);
+    Vec formation_diagnostics(6);
     for (auto *b : {&x0, &ping, &pong, &result}) b->device_malloc(cuda);
     budget.device_malloc(cuda);
     out.device_malloc(cuda);
@@ -183,8 +192,15 @@ int main(int argc, char **argv) {
         premap.device_malloc(cuda);
         prevGridA.device_malloc(cuda);
         prevGridB.device_malloc(cuda);
+        for (auto* grid : {&prevGridA, &prevGridB}) {
+            grid->fill(0.0f);
+            grid->set_host_dirty();
+            grid->copy_to_device(cuda);
+        }
         white.device_malloc(cuda);
         cut.device_malloc(cuda);
+        cut.fill(0.0f);
+        cut.set_host_dirty();
         histNext.device_malloc(cuda);
         previousHist.fill(0.0f);
         heldState.fill(0.0f);
@@ -234,9 +250,9 @@ int main(int argc, char **argv) {
                     if (shotWhite) {
                         Halide::Runtime::Buffer<float, 1> &heldIn = (frames & 1) ? heldNext : heldState;
                         Halide::Runtime::Buffer<float, 1> &heldOut = (frames & 1) ? heldState : heldNext;
-                        status = status ? status : sa_scene_white_frame(*current, cut, heldIn, white, heldOut);
+                        status = status ? status : sa_scene_white_frame(*current, cut, heldIn, false, white, heldOut);
                     } else {
-                        status = status ? status : sa_scene_white_frame(*current, cut, heldState, white, heldNext);
+                        status = status ? status : sa_scene_white_frame(*current, cut, heldState, false, white, heldNext);
                         std::swap(heldState, heldNext);
                     }
                     if (!status && (shotWhite || whiteLog)) {
@@ -253,10 +269,10 @@ int main(int argc, char **argv) {
                                          cutHere ? 1 : 0, raw[0], raw[1], raw[2], rawC, rawY, white(0), white(1),
                                          white(2), white(3), white(4));
                     }
-                    status = status ? status : sa_ptw_premap(*current, budget, white, look, amp_max, display_peak, premap);
-                    status = status ? status : sa_formation_v4(premap, budget, look, amp_max, display_peak, taper, sky, skin_look, faceMask, *next);
+                    status = status ? status : sa_ptw_premap(*current, budget, white, ptw_strength, amp_max, display_peak, premap);
+                    status = status ? status : sa_formation_v4(premap, budget, look, amp_max, display_peak, taper, sky, skin_look, faceMask, *next, formation_diagnostics);
                 } else {
-                    status = status ? status : sa_formation_v4_noptw(*current, budget, look, amp_max, display_peak, taper, sky, skin_look, faceMask, *next);
+                    status = status ? status : sa_formation_v4_noptw(*current, budget, look, amp_max, display_peak, taper, sky, skin_look, faceMask, *next, formation_diagnostics);
                 }
                 formed = true;
             } else {

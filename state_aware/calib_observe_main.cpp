@@ -85,6 +85,7 @@ int main(int argc, char **argv) {
                              "--white: frame (current-frame white; default) or shot (ShotWhite EMA reset on cuts, D>J>V only)\n"
                              "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.6\n"
                              "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 1500\n"
+                             "--ptw-strength: finite in [0,1]; omitted preserves legacy LOOK law\n"
                              "--display-peak: finite > 203 and <= 10000; default 1000\n");
         return 2;
     }
@@ -103,6 +104,7 @@ int main(int argc, char **argv) {
     const char *dumpPath = nullptr;
     std::string policy = "frame";
     float budget_factor = 1.6f, amp_max = 1500.0f, display_peak = 1000.0f;
+    std::optional<float> ptw_strength;
     for (; arg < argc; arg += 2) {
         const std::string flag = argv[arg];
         if (arg + 1 >= argc) {
@@ -134,6 +136,11 @@ int main(int argc, char **argv) {
                 return 2;
             }
             policy = value;
+        } else if (flag == "--ptw-strength") {
+            if (!state_aware::ParsePtwStrength(value, ptw_strength)) {
+                std::fprintf(stderr, "--ptw-strength must be finite and in [0,1]\n");
+                return 2;
+            }
         } else if (flag == "--budget-factor") {
             if (!state_aware::ParseBudgetScalar(value, budget_factor)) {
                 std::fprintf(stderr, "--budget-factor must be a finite number\n");
@@ -206,6 +213,7 @@ int main(int argc, char **argv) {
     Image debanded(nullptr, W, H, 3), detailed(nullptr, W, H, 3);
     Image shaped(nullptr, W, H, 3), gamma(nullptr, W, H, 3);
     Summary budget(nullptr, 1), observed(8), chroma(6), white(16), cut(66), heldState(7), heldNext(7);
+    Summary formation_diagnostics(6);
     Summary previousHist(64), histNext(64);
     Image premap(nullptr, W, H, 5);
     Halide::Runtime::Buffer<float, 2> faceMask(1, 1);
@@ -261,7 +269,7 @@ int main(int argc, char **argv) {
         if (v4) {
             Summary &heldIn = (frame & 1) ? heldNext : heldState;
             Summary &heldOut = (frame & 1) ? heldState : heldNext;
-            status = status ? status : sa_scene_white_frame(detailed, cut, heldIn, white, heldOut);
+            status = status ? status : sa_scene_white_frame(detailed, cut, heldIn, false, white, heldOut);
             if (shotWhite && !status) {
                 status = white.copy_to_host();
                 if (!status) {
@@ -286,8 +294,8 @@ int main(int argc, char **argv) {
         }
         for (float look : looks) {
             if (v4) {
-                status = status ? status : sa_ptw_premap(detailed, budget, white, look, amp_max, display_peak, premap);
-                status = status ? status : sa_formation_v4(premap, budget, look, amp_max, display_peak, true, true, 0.0f, faceMask, shaped);
+                status = status ? status : sa_ptw_premap(detailed, budget, white, state_aware::PtwStrength(look, ptw_strength), amp_max, display_peak, premap);
+                status = status ? status : sa_formation_v4(premap, budget, look, amp_max, display_peak, true, true, 0.0f, faceMask, shaped, formation_diagnostics);
             } else {
                 status = status ? status : sa_formation(detailed, budget, look, amp_max, display_peak, shaped);
             }

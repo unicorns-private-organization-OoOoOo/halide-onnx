@@ -19,6 +19,7 @@ public:
     Input<float> skin_look{"skin_look", 0.0f};
     Input<Buffer<float, 2>> face_mask{"face_mask"};
     Output<Buffer<float, 3>> output{"output"};
+    Output<Buffer<float, 1>> diagnostics{"diagnostics"};
 
     void generate() {
         using namespace fpl::internal::monoceros::formation;
@@ -60,6 +61,9 @@ public:
         const Expr limit = budget(0);
         const Expr candidateA = (limit - kW * meanY) / select(meanY5 > 0.0f, meanY5, 1.0f);
         const Expr amplitude = select(meanY5 > 0.0f, min(amp_max - kW, max(0.0f, candidateA)), amp_max - kW);
+        diagnostics(i_) = select(i_ == 0, amplitude, i_ == 1, meanY, i_ == 2, meanY5,
+            i_ == 3, cast<float>(meanY5 > 0.0f && candidateA < amp_max-kW),
+            i_ == 4, cast<float>(meanY5 > 0.0f && candidateA >= amp_max-kW), cast<float>(meanY5 <= 0.0f));
 
         const float u1 = 0.9199004885904384f;
         const float u2 = 0.3921518724819161f;
@@ -268,6 +272,7 @@ public:
         groupPartials_.gpu_tile(i_, block, lane, kLaneCount, TailStrategy::GuardWithIf);
         superPartials_.gpu_tile(i_, block, lane, kLaneCount, TailStrategy::GuardWithIf);
         frameMoments_.gpu_single_thread();
+        diagnostics.bound(i_,0,6).compute_root().gpu_single_thread();
         output.compute_root().bound(c_, 0, 3).reorder(c_, x_, y_).unroll(c_).gpu_tile(x_, y_, xo, yo, xi, yi, 32, 8,
                                                                       TailStrategy::GuardWithIf);
         output.specialize(peak_nits == 1000.0f);

@@ -1,9 +1,19 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <string>
+#include <optional>
+#include <stdexcept>
 
 namespace state_aware {
+
+inline float PtwStrength(float look, std::optional<float> strength = std::nullopt) {
+    if (!std::isfinite(look)) throw std::invalid_argument("look must be finite");
+    if (strength && (!std::isfinite(*strength) || *strength < 0.0f || *strength > 1.0f))
+        throw std::invalid_argument("PTW strength must be finite and in [0,1]");
+    return strength.value_or(std::clamp(0.25f + 2.0f * (look - 1.25f), 0.0f, 1.0f));
+}
 
 inline bool ParseBudgetScalar(const std::string &text, float &out) {
     if (text.empty()) return false;
@@ -17,6 +27,13 @@ inline bool ParseBudgetScalar(const std::string &text, float &out) {
     } catch (...) {
         return false;
     }
+}
+
+inline bool ParsePtwStrength(const std::string &text, std::optional<float> &out) {
+    float value = 0.0f;
+    if (!ParseBudgetScalar(text, value) || value < 0.0f || value > 1.0f) return false;
+    out = value;
+    return true;
 }
 
 inline bool ValidateBudgetFactor(float budget_factor, std::string &err) {

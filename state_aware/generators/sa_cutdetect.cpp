@@ -17,20 +17,19 @@ public:
         Expr W = frame.dim(0).extent(), H = frame.dim(1).extent();
         Func f = BoundaryConditions::repeat_edge(frame);
         const auto luma = [](const Func &im, const Expr &sx, const Expr &sy) {
-            return 0.21264f * im(sx, sy, 0) + 0.715145f * im(sx, sy, 1) + 0.072215f * im(sx, sy, 2);
+            return 0.2627002120112671f * im(sx, sy, 0) + 0.6779980715188708f * im(sx, sy, 1) +
+                   0.0593017164698620f * im(sx, sy, 2);
         };
         lumf_(tx_, ty_) = luma(f, 16 * tx_, 16 * ty_);
         lump_(tx_, ty_) = luma(frame, 16 * tx_, 16 * ty_);
         RDom r(0, (W + 15) / 16, 0, (H + 15) / 16, "cut_r");
         hist_(i) = 0.0f;
-        hist_(clamp(cast<int>(lumf_(r.x, r.y)) * 64, 0, 63)) += 1.0f;
+        hist_(clamp(cast<int>(lumf_(r.x, r.y) * 64.0f), 0, 63)) += 1.0f;
         Expr n = max(cast<float>(((W + 15) / 16) * ((H + 15) / 16)), 1.0f);
         RDom b(0, 64, "cut_b");
         diff_() = sum(abs(hist_(b.x) / n - prev_hist(b.x)));
-        RDom q(0, (W + 3) / 16, 0, (H + 3) / 16, "cut_q");
-        sdf_() = sum(abs(lumf_(clamp(q.x, 0, (W + 15) / 16 - 1), clamp(q.y, 0, (H + 15) / 16 - 1)) -
-                         prev_grid(clamp(q.x, 0, (W + 15) / 16 - 1), clamp(q.y, 0, (H + 15) / 16 - 1)))) /
-                 max(cast<float>(((W + 3) / 16) * ((H + 3) / 16)), 1.0f);
+        RDom q(0, (W + 15) / 16, 0, (H + 15) / 16, "cut_q");
+        sdf_() = sum(abs(lumf_(q.x, q.y) - prev_grid(q.x, q.y))) / n;
         out(i) = select(i == 0, diff_(), i == 1, sdf_() * 3.0f, hist_(clamp(i - 2, 0, 63)) / n);
         new_hist(i) = hist_(clamp(i, 0, 63)) / n;
         new_grid(tx_, ty_) = lump_(tx_, ty_);

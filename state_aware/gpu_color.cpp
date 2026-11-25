@@ -9,6 +9,7 @@
 #include "HalideRuntimeCuda.h"
 #include "sa_nv12_linearize.h"
 #include "sa_p010_linearize.h"
+#include "rc_p010_decode.h"
 
 namespace state_aware {
 
@@ -97,6 +98,14 @@ int GpuScalePlan::linearize(halide_buffer_t *y, halide_buffer_t *uv, bool p010, 
                luma_y_.weight.raw_buffer(), chroma_x_.index.raw_buffer(), chroma_x_.weight.raw_buffer(),
                chroma_y_.index.raw_buffer(), chroma_y_.weight.raw_buffer(), luma_y_.first, luma_y_.last,
                chroma_y_.first, chroma_y_.last, output.raw_buffer());
+}
+
+int GpuScalePlan::reconstruct(halide_buffer_t *y, halide_buffer_t *uv,
+                              Halide::Runtime::Buffer<float, 3> &output) {
+    return rc_p010_decode(y,uv,false,luma_x_.index.raw_buffer(),luma_x_.weight.raw_buffer(),
+        luma_y_.index.raw_buffer(),luma_y_.weight.raw_buffer(),chroma_x_.index.raw_buffer(),
+        chroma_x_.weight.raw_buffer(),chroma_y_.index.raw_buffer(),chroma_y_.weight.raw_buffer(),
+        luma_y_.first,luma_y_.last,chroma_y_.first,chroma_y_.last,output.raw_buffer());
 }
 
 }

@@ -21,9 +21,11 @@ constexpr float kBt2020Kr = 0.2627f;
 constexpr float kBt2020Kg = 0.6780f;
 constexpr float kBt2020Kb = 0.0593f;
 
-std::array<float, 8> bicubicWeights(int scale) {
-    constexpr std::array<double, 8> weights = {-9.0 / 640, -27.0 / 640, 77.0 / 640, 279.0 / 640,
-                                               279.0 / 640, 77.0 / 640, -27.0 / 640, -9.0 / 640};
+std::array<float, 8> bicubicWeights(int scale, bool left = false) {
+    const std::array<double, 8> weights = left
+        ? std::array<double, 8>{-3.0 / 80, 0.0, 23.0 / 80, 0.5, 23.0 / 80, 0.0, -3.0 / 80, 0.0}
+        : std::array<double, 8>{-9.0 / 640, -27.0 / 640, 77.0 / 640, 279.0 / 640,
+                               279.0 / 640, 77.0 / 640, -27.0 / 640, -9.0 / 640};
     std::array<float, 8> result{};
     double error = 0.0;
     for (size_t i = 0; i < weights.size(); ++i) {
@@ -38,6 +40,7 @@ std::array<float, 8> bicubicWeights(int scale) {
 template <typename T, int Shift>
 class SaYuvLinearize : public Generator<SaYuvLinearize<T, Shift>> {
 public:
+    GeneratorParam<bool> pq_decode{"pq_decode", false};
     GeneratorInput<Buffer<T, 2>> y{"y"};
     GeneratorInput<Buffer<T, 2>> uv{"uv"};
     GeneratorInput<bool> full_range{"full_range"};
@@ -87,16 +90,24 @@ public:
         const Expr luma = (luma_(x_, v_) - lumaOffset) * lumaScale;
         const Expr cb = (chroma_(x_, v_, 0) - 128.0f * depthScale) * chromaScale;
         const Expr cr = (chroma_(x_, v_, 1) - 128.0f * depthScale) * chromaScale;
-        const Expr prime = select(c_ == 0, luma + 1.5748f * cr,
-                                  c_ == 1, luma - 0.1873242729f * cb - 0.4681242729f * cr,
-                                  luma + 1.8556f * cb);
-        linear_(x_, v_, c_) = pow(clamp(round(prime * 65280.0f), 0.0f, 65280.0f) / 65280.0f, 2.4f);
-
-        const Expr red = linear_(x_, v_, 0), green = linear_(x_, v_, 1), blue = linear_(x_, v_, 2);
-        output(x_, v_, c_) = clamp(select(c_ == 0, kM[0][0] * red + kM[0][1] * green + kM[0][2] * blue,
-                                          c_ == 1, kM[1][0] * red + kM[1][1] * green + kM[1][2] * blue,
-                                          kM[2][0] * red + kM[2][1] * green + kM[2][2] * blue),
-                                   0.0f, 1.0f);
+        if (pq_decode) {
+            const Expr prime = select(c_ == 0, luma + 1.4746f * cr,
+                                      c_ == 1, luma - 0.1645531268f * cb - 0.5713531268f * cr,
+                                      luma + 1.8814f * cb);
+            const Expr code = clamp(round(prime * 65280.0f), 0.0f, 65280.0f) / 65280.0f;
+            const Expr p = pow(code, 1.0f / kPqM2);
+            output(x_, v_, c_) = 10000.0f * pow(max(p-kPqC1,0.0f)/(kPqC2-kPqC3*p),1.0f/kPqM1);
+        } else {
+            const Expr prime = select(c_ == 0, luma + 1.5748f * cr,
+                                      c_ == 1, luma - 0.1873242729f * cb - 0.4681242729f * cr,
+                                      luma + 1.8556f * cb);
+            linear_(x_, v_, c_) = pow(clamp(round(prime * 65280.0f), 0.0f, 65280.0f) / 65280.0f, 2.4f);
+            const Expr red = linear_(x_, v_, 0), green = linear_(x_, v_, 1), blue = linear_(x_, v_, 2);
+            output(x_, v_, c_) = clamp(select(c_ == 0, kM[0][0] * red + kM[0][1] * green + kM[0][2] * blue,
+                                              c_ == 1, kM[1][0] * red + kM[1][1] * green + kM[1][2] * blue,
+                                              kM[2][0] * red + kM[2][1] * green + kM[2][2] * blue),
+                                       0.0f, 1.0f);
+        }
     }
 
     void schedule() {
@@ -113,7 +124,7 @@ public:
             .gpu_tile(x_, v_, xo, ro, xi, ri, 32, 8, TailStrategy::GuardWithIf);
         luma_.compute_at(output, xi);
         chroma_.compute_at(output, xi).bound(c_, 0, 2).unroll(c_);
-        linear_.compute_at(output, xi).bound(c_, 0, 3).unroll(c_);
+        if (!pq_decode) linear_.compute_at(output, xi).bound(c_, 0, 3).unroll(c_);
     }
 
 private:
@@ -126,6 +137,8 @@ using SaP010Linearize = SaYuvLinearize<uint16_t, 6>;
 
 class SaPqP010 : public Generator<SaPqP010> {
 public:
+    GeneratorParam<bool> left_chroma{"left_chroma", false};
+    GeneratorParam<bool> collect_stats{"collect_stats", true};
     Input<Buffer<float, 3>> nits{"nits"};
     Input<Buffer<float, 1>> previous_stats{"previous_stats"};
     Output<Buffer<uint16_t, 2>> y_out{"y_out"};
@@ -156,7 +169,7 @@ public:
         const Expr chromaLuma = luminance(red, green, blue);
         chromaFull_(x_, v_, c_) = select(c_ == 0, (blue - chromaLuma) / (2.0f * (1.0f - kBt2020Kb)),
                                          (red - chromaLuma) / (2.0f * (1.0f - kBt2020Kr)));
-        const auto horizontal = bicubicWeights(1 << 14);
+        const auto horizontal = bicubicWeights(1 << 14, left_chroma);
         const auto vertical = bicubicWeights(1 << 12);
         Expr hsum = 0.0f;
         for (int tap = 0; tap < 8; ++tap)
@@ -166,6 +179,11 @@ public:
         for (int tap = 0; tap < 8; ++tap)
             difference += vertical[tap] * chromaH_(x_ / 2, clamp(y0 + 2 * v_ - 3 + tap, y0, yLast), x_ % 2);
         uv_out(x_, v_) = cast<uint16_t>(clamp(round(512.0f + 896.0f * difference), 0.0f, 1023.0f)) * cast<uint16_t>(64);
+
+        if (!collect_stats) {
+            stats_out(i_) = previous_stats(i_);
+            return;
+        }
 
         const Expr e = pow(cast<float>(i_) / 1023.0f, 1.0f / kPqM2);
         lut_(i_) = 10000.0f * pow(max(e - kPqC1, 0.0f) / (kPqC2 - kPqC3 * e), 1.0f / kPqM1);
@@ -208,12 +226,14 @@ public:
             .gpu_tile(x_, v_, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
         y_out.gpu_tile(x_, v_, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
         uv_out.gpu_tile(x_, v_, xo, yo, xi, yi, 32, 8, TailStrategy::GuardWithIf);
-        lut_.compute_root().bound(i_, 0, 1024).gpu_tile(i_, block, lane, kLaneCount, TailStrategy::GuardWithIf);
-        scheduleReduction(pixelPartials_, pixelPartialCount_, block, lane);
-        scheduleReduction(groupPartials_, groupPartialCount_, block, lane);
-        scheduleReduction(superPartials_, superPartialCount_, block, lane);
-        total_.compute_root().gpu_single_thread();
-        total_.update().gpu_single_thread();
+        if (collect_stats) {
+            lut_.compute_root().bound(i_, 0, 1024).gpu_tile(i_, block, lane, kLaneCount, TailStrategy::GuardWithIf);
+            scheduleReduction(pixelPartials_, pixelPartialCount_, block, lane);
+            scheduleReduction(groupPartials_, groupPartialCount_, block, lane);
+            scheduleReduction(superPartials_, superPartialCount_, block, lane);
+            total_.compute_root().gpu_single_thread();
+            total_.update().gpu_single_thread();
+        }
         stats_out.bound(i_, 0, 2).gpu_tile(i_, block, lane, 2, TailStrategy::GuardWithIf);
     }
 

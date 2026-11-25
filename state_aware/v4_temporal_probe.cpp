@@ -33,25 +33,29 @@ int main() {
         Vec flags(66), raw(16), actual(16), unused(7), a(7), b(7), cpu(5);
         a.fill(0.0f); b.fill(0.0f); flags.fill(0.0f);
         state_aware::ShotWhite held;
-        const std::array<std::array<float, 3>, 7> colours{{
+        const std::array<std::array<float, 3>, 12> colours{{
             {0.8f,0.8f,0.8f},{0.86f,0.8f,0.74f},{0.86f,0.8f,0.74f},
-            {0.0f,0.0f,0.0f},{0.86f,0.8f,0.74f},{0.74f,0.8f,0.86f},{0.0f,0.0f,0.0f}}};
+            {0.0f,0.0f,0.0f},{0.86f,0.8f,0.74f},{0.74f,0.8f,0.86f},{0.0f,0.0f,0.0f},
+            {0.8f,0.8f,0.8f},{0.86f,0.8f,0.74f},{0.74f,0.8f,0.86f},
+            {0.86f,0.8f,0.74f},{0.86f,0.8f,0.74f}}};
         for (int t = 0; t < int(colours.size()); ++t) {
             input.device_sync(); input.set_device_dirty(false);
             for (int c = 0; c < 3; ++c) for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x)
                 input(x,y,c) = colours[t][c];
             input.set_host_dirty(); checked(input.copy_to_device(cuda));
             flags.set_device_dirty(false); flags.fill(0.0f);
-            const bool cut = t == 0 || t == 5 || t == 6;
+            const bool cut = t == 0 || t == 5 || t == 6 || t == 9;
+            const bool flash = t == 8 || t == 9;
             flags(0) = cut ? 1.0f : 0.0f; flags.set_host_dirty();
             Vec& previous = t % 2 ? b : a;
             Vec& next = t % 2 ? a : b;
-            checked(sa_scene_white_frame(input, flags, previous, raw, unused));
+            checked(sa_scene_white_frame(input, flags, previous, false, raw, unused));
             checked(raw.copy_to_host());
             const double lms[3] = {raw(0),raw(1),raw(2)};
-            held.update(lms,raw(3),raw(4),cut); held.write(cpu);
-            checked(sa_scene_white(input, flags, previous, actual, next));
+            held.update(lms,raw(3),raw(4),cut,flash); held.write(cpu);
+            checked(sa_scene_white(input, flags, previous, flash, actual, next));
             std::cout << "{\"test\":\"white\",\"index\":" << t << ",\"cut\":" << (cut ? "true" : "false")
+                      << ",\"flash\":" << (flash ? "true" : "false")
                       << ",\"rgb\":[" << colours[t][0] << ',' << colours[t][1] << ',' << colours[t][2] << "]"
                       << ",\"raw\":"; values(raw,5);
             std::cout << ",\"cpu\":"; values(cpu,5);

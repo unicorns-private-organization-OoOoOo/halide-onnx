@@ -32,12 +32,19 @@ target_link_libraries(halide_onnx_test_demux_queue PRIVATE
     halide_onnx_test_support FFmpeg::avcodec FFmpeg::avutil)
 halide_onnx_stage_ffmpeg(halide_onnx_test_demux_queue)
 
+add_executable(halide_onnx_test_encode_queue test_encode_queue.cpp)
+target_link_libraries(halide_onnx_test_encode_queue PRIVATE halide_onnx_test_support FFmpeg::avutil)
+halide_onnx_stage_ffmpeg(halide_onnx_test_encode_queue)
+
 add_executable(halide_onnx_test_yunet test_yunet.cpp)
 target_link_libraries(halide_onnx_test_yunet PRIVATE halide_onnx_test_support halide_onnx_yunet)
 halide_onnx_stage_ffmpeg(halide_onnx_test_yunet)
 
 add_executable(halide_onnx_test_chroma_critic test_chroma_critic.cpp)
 target_link_libraries(halide_onnx_test_chroma_critic PRIVATE halide_onnx_test_support halide_onnx_chroma_critic)
+
+add_executable(halide_onnx_test_rc_contract test_rc_contract.cpp)
+target_link_libraries(halide_onnx_test_rc_contract PRIVATE halide_onnx_options)
 
 if(WIN32)
 add_executable(halide_onnx_test_bounded_run test_bounded_run.cpp)
@@ -84,7 +91,11 @@ halide_onnx_guarded_test(media halide_onnx_test_media --fixtures "${fixtures}"
 halide_onnx_guarded_test(yunet_post halide_onnx_test_yunet)
 halide_onnx_guarded_test(demux_queue halide_onnx_test_demux_queue)
 set_tests_properties(demux_queue PROPERTIES LABELS "cpu;media" TIMEOUT 10)
+halide_onnx_guarded_test(encode_queue halide_onnx_test_encode_queue)
+set_tests_properties(encode_queue PROPERTIES LABELS "cpu;media" TIMEOUT 10)
 halide_onnx_guarded_test(chroma_critic halide_onnx_test_chroma_critic)
+halide_onnx_guarded_test(rc_contract halide_onnx_test_rc_contract)
+set_tests_properties(rc_contract PROPERTIES LABELS cpu TIMEOUT 30)
 halide_onnx_guarded_test(bounded_run halide_onnx_test_bounded_run
     --supervisor "$<TARGET_FILE:halide_onnx_bounded_run>" --compiler "$<TARGET_FILE:halide_onnx_aot>")
 halide_onnx_guarded_test(cuda_target halide_onnx_test_cuda_target --fixtures "${fixtures}"
@@ -109,10 +120,33 @@ set_tests_properties(emitters_cuda session_yunet_cuda session_branching_cuda cud
     PROPERTIES RESOURCE_LOCK halide_onnx_cuda)
 
 find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME rc_guard_quality
+        COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/test_rc_guard_quality.py")
+    set_tests_properties(rc_guard_quality PROPERTIES LABELS "cpu;formation" TIMEOUT 30)
+    if(TARGET rc_guard_probe)
+        add_test(NAME rc_encode_guard
+            COMMAND "$<TARGET_FILE:halide_onnx_bounded_run>" --memory-bytes 2147483648 --timeout-seconds 360 --
+                "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/state_aware/rc_encode_guard_check.py"
+                --bin "$<TARGET_FILE_DIR:rc_guard_probe>")
+        set_tests_properties(rc_encode_guard PROPERTIES LABELS "cuda;formation" TIMEOUT 370
+            RESOURCE_LOCK halide_onnx_cuda SKIP_RETURN_CODE 77)
+    endif()
+endif()
 if(Python3_Interpreter_FOUND AND TARGET v4_temporal_probe)
     add_test(NAME v4_shotwhite_parity
         COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/state_aware/v4_temporal_parity.py"
             "$<TARGET_FILE:v4_temporal_probe>")
     set_tests_properties(v4_shotwhite_parity PROPERTIES LABELS "cuda;formation" TIMEOUT 120
-        RESOURCE_LOCK halide_onnx_cuda DISABLED TRUE)
+        RESOURCE_LOCK halide_onnx_cuda)
+    add_test(NAME v4_ptw_controls
+        COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/state_aware/v4_control_parity.py"
+            "$<TARGET_FILE:v4_probe>" --work "${CMAKE_BINARY_DIR}/rc-v1/phase1")
+    set_tests_properties(v4_ptw_controls PROPERTIES LABELS "cuda;formation" TIMEOUT 120
+        RESOURCE_LOCK halide_onnx_cuda)
+    add_test(NAME rc_source_features
+        COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/state_aware/rc_feature_parity.py"
+            "$<TARGET_FILE:rc_features_probe>" --work "${CMAKE_BINARY_DIR}/rc-v1/phase1")
+    set_tests_properties(rc_source_features PROPERTIES LABELS "cuda;formation" TIMEOUT 180
+        RESOURCE_LOCK halide_onnx_cuda)
 endif()

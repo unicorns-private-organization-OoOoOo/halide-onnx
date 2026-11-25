@@ -136,6 +136,7 @@ struct Args {
     std::string order = "F";
     float gain = 1.6f;
     float look = 1.25f;
+    std::optional<float> ptw_strength;
     float deband_floor = 2.0f;
     float budget_factor = 1.6f;
     float amp_max = 1500.0f;
@@ -175,6 +176,8 @@ bool Parse(int argc, char **argv, Args &a) {
         } else if (k == "--look") {
             if (!Need(i, argc, argv, v)) return false;
             a.look = std::stof(v);
+        } else if (k == "--ptw-strength") {
+            if (!Need(i, argc, argv, v) || !state_aware::ParsePtwStrength(v, a.ptw_strength)) return false;
         } else if (k == "--deband-floor") {
             if (!Need(i, argc, argv, v)) return false;
             a.deband_floor = std::stof(v);
@@ -231,6 +234,7 @@ int main(int argc, char **argv) {
         std::cerr << "usage: state_aware_chain --input PATH --width W --height H "
                      "--order F|E>F|F>E|V|J>V [--gain G] [--look L] [--v4 ptw,taper,sky|none] [--output PATH] "
                      "[--iterations N] [--budget-factor VALUE] [--amp-max VALUE] [--display-peak VALUE]\n"
+                     "[--ptw-strength 0..1 (default legacy LOOK law)]\n"
                      "--budget-factor: finite >= 1 with float32 factor*203 finite; default 1.6\n"
                      "--amp-max: finite >= 203 with float32 5*(amp_max-203) finite; default 1500\n"
                      "--display-peak: finite > 203 and <= 10000; default 1000\n";
@@ -299,13 +303,17 @@ int main(int argc, char **argv) {
     const bool ptw = a.v4_fixes.find("ptw") != std::string::npos;
     const bool taper = a.v4_fixes.find("taper") != std::string::npos;
     const bool sky = a.v4_fixes.find("sky") != std::string::npos;
+    const float ptw_strength = state_aware::PtwStrength(a.look, a.ptw_strength);
     Halide::Runtime::Buffer<float, 3> premap(W, H, 5);
     Halide::Runtime::Buffer<float, 2> faceMask(1, 1);
     faceMask(0, 0) = 1.0f;
     Halide::Runtime::Buffer<float, 1> white(16), cut(66), heldState(7), heldNext(7);
+    Halide::Runtime::Buffer<float, 1> formation_diagnostics(6);
     premap.device_malloc(const_cast<halide_device_interface_t *>(cuda));
     white.device_malloc(const_cast<halide_device_interface_t *>(cuda));
     cut.device_malloc(const_cast<halide_device_interface_t *>(cuda));
+    cut.fill(0.0f);
+    cut.set_host_dirty();
     heldState.fill(0.0f);
     heldState.set_host_dirty();
     heldState.copy_to_device(const_cast<halide_device_interface_t *>(cuda));
@@ -365,13 +373,13 @@ int main(int argc, char **argv) {
                 if (ptw) {
                     Halide::Runtime::Buffer<float, 1> &heldIn = (it & 1) ? heldNext : heldState;
                     Halide::Runtime::Buffer<float, 1> &heldOut = (it & 1) ? heldState : heldNext;
-                    w = Timed([&] { return sa_scene_white_frame(*current, cut, heldIn, white, heldOut); }, white);
+                    w = Timed([&] { return sa_scene_white_frame(*current, cut, heldIn, false, white, heldOut); }, white);
                     std::swap(heldState, heldNext);
-                    pm = Timed([&] { return sa_ptw_premap(*current, budget, white, a.look, a.amp_max, a.display_peak, premap); }, premap);
-                    f += Timed([&] { return sa_formation_v4(premap, budget, a.look, a.amp_max, a.display_peak, taper, sky, 0.0f, faceMask, *next); },
+                    pm = Timed([&] { return sa_ptw_premap(*current, budget, white, ptw_strength, a.amp_max, a.display_peak, premap); }, premap);
+                    f += Timed([&] { return sa_formation_v4(premap, budget, a.look, a.amp_max, a.display_peak, taper, sky, 0.0f, faceMask, *next, formation_diagnostics); },
                                *next);
                 } else {
-                    f += Timed([&] { return sa_formation_v4_noptw(*current, budget, a.look, a.amp_max, a.display_peak, taper, sky, 0.0f, faceMask, *next); },
+                    f += Timed([&] { return sa_formation_v4_noptw(*current, budget, a.look, a.amp_max, a.display_peak, taper, sky, 0.0f, faceMask, *next, formation_diagnostics); },
                                *next);
                 }
                 formed = true;
