@@ -39,18 +39,8 @@ def register(work):
         analytic_sufficient='every resolved choice equals the largest level without channel ceiling contact'))
 
 
-def run(work, name, level):
-    protocol = json.loads((work/'protocol.json').read_text())
-    if level not in LEVELS or name not in WINDOWS or protocol['script'] != C.sha(__file__) or protocol['renderer'] != C.sha(C.BIN/'state_aware_gpu.exe'):
-        raise ValueError('pilot protocol changed')
-    ref = reference(name)
-    source = next(s for s in json.loads((BRIGHT/'manifest.json').read_text())['sources'] if s['name'] == name)
-    out = folder(work, name, level)
-    out.mkdir(parents=True)
+def measure(out, source, expected):
     prefix = out/'output'
-    lines = ref.with_suffix('.plan').read_text().splitlines()
-    lines[2:] = [' '.join([*line.split()[:3], str(level), line.split()[4]]) for line in lines[2:]]
-    prefix.with_suffix('.plan').write_text('\n'.join(lines)+'\n')
     w = source['width']
     cw, ch, _, _ = source['crop']
     h = 2*round(ch*w/cw/2)
@@ -58,8 +48,8 @@ def run(work, name, level):
            '--crop', ':'.join(map(str, source['crop'])), '--rc-plan', prefix.with_suffix('.plan'), '--rc-observe', prefix,
            '--rc-reference-delivery', '--rc-dump-every', EVERY], out/'render.log', timeout=600)
     rows = C.rows(prefix)
-    if [r['pts'] for r in rows] != [r['pts'] for r in C.rows(ref)] or any(not r['delivery_emitted'] or r['delivery_profile'] != 'rc-lossless-left/1' for r in rows):
-        raise ValueError('pilot replay mismatch')
+    if [r['pts'] for r in rows] != expected or any(not r['delivery_emitted'] or r['delivery_profile'] != 'rc-lossless-left/1' for r in rows):
+        raise ValueError('measured replay mismatch')
     stages = Path(f'{prefix}.stages')
     captured = C.captures(stages, w, h)
     if [int(c['pts']) for c in captured] != [r['pts'] for r in rows[::EVERY]]:
@@ -82,10 +72,25 @@ def run(work, name, level):
                             highlight_Y_error_nits=P.stats(y-formed_y, highlight)))
     if count != len(rows) or len(samples) != len(captured):
         raise ValueError('decoded frame count mismatch')
-    R.save(out/'result.json', dict(window=name, level=level, plan=C.sha(prefix.with_suffix('.plan')), observations=C.sha(prefix.with_suffix('.jsonl')),
-                                   encoded=C.sha(prefix.with_suffix('.mkv')), stages=C.sha(stages), decoded_max_channel=peak[0], decoded_max_y=peak[1],
-                                   cap_pass=max(peak) <= 1000, frames=[{k: r[k] for k in ROW_KEYS} for r in rows], samples=samples))
-    print(name, level, round(max(s['worst_loss_pq'] for s in samples), 3), round(peak[0], 3), flush=True)
+    return dict(plan=C.sha(prefix.with_suffix('.plan')), observations=C.sha(prefix.with_suffix('.jsonl')),
+                encoded=C.sha(prefix.with_suffix('.mkv')), stages=C.sha(stages), decoded_max_channel=peak[0], decoded_max_y=peak[1],
+                cap_pass=max(peak) <= 1000, frames=[{k: r[k] for k in ROW_KEYS} for r in rows], samples=samples)
+
+
+def run(work, name, level):
+    protocol = json.loads((work/'protocol.json').read_text())
+    if level not in LEVELS or name not in WINDOWS or protocol['script'] != C.sha(__file__) or protocol['renderer'] != C.sha(C.BIN/'state_aware_gpu.exe'):
+        raise ValueError('pilot protocol changed')
+    ref = reference(name)
+    source = next(s for s in json.loads((BRIGHT/'manifest.json').read_text())['sources'] if s['name'] == name)
+    out = folder(work, name, level)
+    out.mkdir(parents=True)
+    lines = ref.with_suffix('.plan').read_text().splitlines()
+    lines[2:] = [' '.join([*line.split()[:3], str(level), line.split()[4]]) for line in lines[2:]]
+    (out/'output.plan').write_text('\n'.join(lines)+'\n')
+    result = dict(window=name, level=level, **measure(out, source, [r['pts'] for r in C.rows(ref)]))
+    R.save(out/'result.json', result)
+    print(name, level, round(max(s['worst_loss_pq'] for s in result['samples']), 3), round(result['decoded_max_channel'], 3), flush=True)
 
 
 def report(work):

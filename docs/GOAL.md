@@ -36,9 +36,12 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   [the results](research/rc-v1-calibration-results.md#candidate-01-provisional-fitted-model-not-qualified).
   **Teacher direction (2026-11-25):** the user selected option B, the largest amplitude meeting the
   preservation limits, plus a calibration-only pilot. The constrained optimum varies by content; at a
-  1-PQ-code limit it equals the largest level without ceiling contact on all 30 sampled frames. Next:
-  review that limit and the matched baselines, including the exact contact rule. See
-  [the pilot](research/rc-v1-calibration-results.md#option-b-teacher-pilot-calibration-only).
+  1-PQ-code limit it equals the largest level without ceiling contact on all 30 sampled frames. The
+  user approved that 1-code limit the same day. On unseen windows the contact rule failed it; the
+  guard rule (largest endpoint without delivery-guard action) met it on all 64 samples, at 2–43%
+  less amplitude than the analytic policy. That leaves no useful learned authority for this target.
+  Next: the temporal recovery constant and adoption decision, then phase 5. See
+  [the evaluation](research/rc-v1-calibration-results.md#exact-endpoint-rules-on-unseen-windows).
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
   remain linked below. Current work is Gate2: lossless-reference domain/clip/temporal qualification.
@@ -592,11 +595,13 @@ Do not rerun the completed ceiling or synthetic panels to resolve that decision.
 - [ ] Freeze title-separated train/validation/test sets, exact windows/preroll and held-out intent
   combinations before search. Audit source hashes, overlapping windows and shared trailer/film
   footage; keep calibration material out of the unseen qualification set.
-- [ ] Propose and review the non-preference teacher: fixed analytic law versus bounded native
+- [x] Propose and review the non-preference teacher: fixed analytic law versus bounded native
   search remains unresolved. Freeze candidate bounds, hard rejection, intent/structure/temporal
   criteria and deterministic tie-breaks. Define feasible, limited, ambiguous and invalid outcomes;
   never manufacture an ideal label when no candidate satisfies the contract. Option B (largest
-  amplitude meeting the preservation limits) was selected on 2026-11-25; its limit is pending review.
+  amplitude meeting the preservation limits) was selected on 2026-11-25 with a 1-PQ-code limit on
+  worst highlight-tile contrast loss, formed to delivered. The exact guard rule meets it on unseen
+  windows; its outcome rules are in the quality-contract proposal.
 - [ ] Freeze qualification gates and baselines before held-out results: fixed v4 plus a simple
   analytic amount policy at matched constraints; control accuracy, conditional rendered response,
   caps, joint-control behaviour, temporal stability, title-level/worst-scene results and resource

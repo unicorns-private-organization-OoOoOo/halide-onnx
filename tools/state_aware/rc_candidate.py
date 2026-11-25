@@ -90,6 +90,46 @@ def render(work, source, rows, flags, values, amount, chroma=1.25, ptw=True, str
     return verify(work, rows, w, h, cmd, packed)
 
 
+RULES = {'contact': ([], lambda r: r['channel_ceiling_contact']),
+         'guard': (['--rc-reference-delivery'], lambda r: r['encoding_mean_loss_nits'] > 0)}
+
+
+def probe(work, source, rows, flags, values, amount, rule, chroma, ptw, strength, shadow, sky):
+    result = work/'probe.npz'
+    if not result.exists():
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True)
+        prefix = work/'output'
+        C.plan(prefix.with_suffix('.plan'),source,rows,flags,[[float(v),1] for v in values],amount=amount,chroma=chroma,ptw=ptw,strength=strength,shadow=shadow,sky=sky)
+        C.run([C.BIN/'state_aware_gpu.exe','--input',source['path'],'--output',prefix.with_suffix('.mkv'),'--width',source['width'],'--crop',':'.join(map(str,source['crop'])),'--rc-plan',prefix.with_suffix('.plan'),'--rc-observe',prefix,*RULES[rule][0]], work/'render.log', timeout=840)
+        observed = C.rows(prefix)
+        if [r['pts'] for r in observed] != [r['pts'] for r in rows]:
+            raise ValueError('probe timeline mismatch')
+        prefix.with_suffix('.mkv').unlink()
+        np.savez(result, values=values, hit=np.array([RULES[rule][1](r) for r in observed], bool))
+    with np.load(result) as saved:
+        if not np.array_equal(saved['values'], values):
+            raise ValueError('probe values changed; use a new work directory')
+        return saved['hit']
+
+
+def safe_values(work, source, rows, flags, values, amount, rule, *intent, rounds=7, repairs=6):
+    values = np.asarray(values, float)
+    lo, hi, current = np.zeros_like(values), values.copy(), values.copy()
+    for k in range(rounds+repairs):
+        hit = probe(work/f'probe-{k}', source, rows, flags, current, amount, rule, *intent)
+        if k < rounds-1:
+            hi, lo = np.where(hit, current, hi), np.where(hit, lo, current)
+            if not hit.any() and np.array_equal(lo, hi):
+                return current, k+1
+            current = (lo+hi)/2 if k < rounds-2 else lo
+        elif not hit.any():
+            return current, k+1
+        else:
+            current = np.where(hit, np.maximum(current-values/64, 0), current)
+    raise RuntimeError(f'{rule} search did not converge')
+
+
 def verify(work, rows, w, h, cmd, packed):
     prefix=work/'output'; video=prefix.with_suffix('.mkv'); plan=prefix.with_suffix('.plan'); decoder=SDK/'ffmpeg.exe'
     pts=[r['pts'] for r in rows]; got=C.rows(prefix)
@@ -110,21 +150,35 @@ def verify(work, rows, w, h, cmd, packed):
 
 
 def main():
-    ap=argparse.ArgumentParser(description='Render an SDR video window with a fitted RC amplitude candidate (H1000 lossless).')
-    ap.add_argument('--model',type=Path,required=True); ap.add_argument('--input',type=Path,required=True); ap.add_argument('--work',type=Path,required=True)
+    ap=argparse.ArgumentParser(description='Render an SDR video window with an RC amplitude policy (H1000 lossless). Rerun the same command to resume.')
+    ap.add_argument('--model',type=Path,help='fitted package; source-analytic policy when omitted');ap.add_argument('--avoid',choices=sorted(RULES),help='lower each frame to the largest endpoint without channel ceiling contact or delivery guard action')
+    ap.add_argument('--input',type=Path,required=True); ap.add_argument('--work',type=Path,required=True)
     ap.add_argument('--amount',type=float,required=True,help='Highlight Expansion fraction 0..1'); ap.add_argument('--start',type=float,default=0);ap.add_argument('--seconds',type=float,default=4);ap.add_argument('--width',type=int,default=1920)
     ap.add_argument('--chroma',type=float,default=1.25);ap.add_argument('--ptw',action=argparse.BooleanOptionalAction,default=True);ap.add_argument('--ptw-strength',type=float,default=.25);ap.add_argument('--shadow',action=argparse.BooleanOptionalAction,default=True);ap.add_argument('--sky',action=argparse.BooleanOptionalAction,default=True)
     a=ap.parse_args()
     if not (0<=a.amount<=1 and 1<=a.chroma<=1.5 and 0<=a.ptw_strength<=1 and math.isfinite(a.seconds) and a.seconds>0 and math.isfinite(a.start) and a.start>=0 and 240<=a.width<=8192 and a.width%2==0):ap.error('invalid intent, dimensions or time window')
-    a.work.mkdir(parents=True,exist_ok=False)
+    intent=vars(a)|{'model':a.model and str(a.model),'input':str(a.input),'work':str(a.work)}
+    a.work.mkdir(parents=True,exist_ok=True)
+    if (a.work/'run.json').exists():
+        if json.loads((a.work/'run.json').read_text())['intent']!=intent:raise ValueError('work directory holds a different run')
+        print(a.work/('model' if a.model else 'analytic')/'output.mkv');return
     info=json.loads(C.run([SDK/'ffprobe.exe','-v','error','-select_streams','v:0','-show_streams','-of','json',a.input],a.work/'source.log').stdout)['streams'][0]
     if any(info.get(k)!='bt709' for k in ('color_primaries','color_transfer','color_space')) or info.get('color_range')!='tv':raise ValueError('expected declared limited BT.709 SDR input')
-    model=json.loads((a.model/'model.json').read_text());
-    if model['renderer_sha256']!=C.sha(C.BIN/'state_aware_gpu.exe'):raise ValueError('renderer differs from model contract')
+    identity={}
+    if a.model:
+        model=json.loads((a.model/'model.json').read_text());identity=dict(model_sha256=C.sha(a.model/'model.json'),weights_sha256=model['weights_sha256'])
+        if model['renderer_sha256']!=C.sha(C.BIN/'state_aware_gpu.exe'):raise ValueError('renderer differs from model contract')
     source=dict(path=str(a.input.resolve()),source_sha256=C.sha(a.input),width=a.width,crop=[info['width'],info['height'],0,0],start=a.start,seconds=a.seconds)
-    prefix=analyze(source,a.work); rows,values=predict(a.model,prefix,a.amount); flags=np.loadtxt(a.work/'flags.txt',dtype=int,ndmin=2)
-    render(a.work/'model',source,rows,flags,values,a.amount,a.chroma,a.ptw,a.ptw_strength,a.shadow,a.sky)
-    save(a.work/'run.json',dict(source=source,model_sha256=C.sha(a.model/'model.json'),weights_sha256=model['weights_sha256'],intent=vars(a)|{'model':str(a.model),'input':str(a.input),'work':str(a.work)}));print(a.work/'model/output.mkv')
+    prefix=a.work/'analysis' if (a.work/'flags.txt').exists() else analyze(source,a.work); flags=np.loadtxt(a.work/'flags.txt',dtype=int,ndmin=2)
+    if a.model:rows,values=predict(a.model,prefix,a.amount)
+    else:rows,_,raw=source_input(prefix);values=a.amount*raw.clip(0,1)
+    style=(a.chroma,a.ptw,a.ptw_strength,a.shadow,a.sky);requested=values;probes=0
+    if a.avoid:values,probes=safe_values(a.work/a.avoid,source,rows,flags,values,a.amount,a.avoid,*style)
+    out=a.work/('model' if a.model else 'analytic');receipt=out/'delivery.json'
+    if receipt.exists() and json.loads(receipt.read_text())['passes']:got=C.rows(out/'output')
+    else:shutil.rmtree(out,ignore_errors=True);got=render(out,source,rows,flags,values,a.amount,*style)
+    if a.avoid and any(RULES[a.avoid][1](r) for r in got):raise ValueError(f'delivered frame fails the {a.avoid} rule')
+    save(a.work/'run.json',dict(source=source,**identity,intent=intent,probes=probes,requested=[float(v) for v in requested],planned=[float(v) for v in values]));print(out/'output.mkv')
 
 
 if __name__=='__main__': main()

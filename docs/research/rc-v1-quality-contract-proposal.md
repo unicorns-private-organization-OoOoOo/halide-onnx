@@ -235,8 +235,17 @@ the first B evidence should test that on calibration titles before any target ge
 
 Selected: B with the calibration pilot (user, 2026-11-25). The optimum varies by content, but at a
 1-code limit it equals the largest level without ceiling contact on all 30 sampled frames; see
-[the pilot](rc-v1-calibration-results.md#option-b-teacher-pilot-calibration-only). The limit,
-tie-breaks and matched baselines remain for review.
+[the pilot](rc-v1-calibration-results.md#option-b-teacher-pilot-calibration-only). The user approved
+the 1-code limit. On unseen windows the contact rule failed it, and the guard rule (largest endpoint
+without delivery-guard action) met it on all 64 samples; see
+[the evaluation](rc-v1-calibration-results.md#exact-endpoint-rules-on-unseen-windows).
+
+Outcome rules for the guard rule: bisect each frame's endpoint from the policy request, with seven
+reference-delivery probes to 1/32 of the request and up to six 1/64 repair steps if state coupling
+brings guard action back. Feasible: the request needs no reduction. Limited: lowered to the largest
+tested guard-free endpoint. Unresolved: no convergence within 13 probes, a hard failure with no
+label. Invalid: delivery verification fails. The search is deterministic for a fixed renderer,
+plan and timeline.
 
 ## Evidence references
 

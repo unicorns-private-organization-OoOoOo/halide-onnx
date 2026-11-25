@@ -731,7 +731,10 @@ window at 37.5%, both native controllers write a plan byte-identical to the veri
 so its rendered error is zero by replay identity (`package/parity/rendered-identity.json`).
 Configure with `-DHALIDE_ONNX_RC_CONTROLLER=<controller.onnx>` to build `rc_controller_probe`.
 
-Invocation (H1000 lossless; writes `<work>/model/output.mkv` and its delivery receipt):
+Invocation (H1000 lossless; writes `<work>/model/output.mkv` and its delivery receipt). Without
+`--model` it renders the source-analytic policy to `<work>/analytic/`. `--avoid contact|guard` first
+lowers each frame to the largest endpoint without channel ceiling contact or delivery guard action,
+using up to 13 checkpointed probe renders. Rerun the same command to resume after a job-limit stop.
 
 ```
 python -B tools/state_aware/rc_candidate.py --model G:/scene-director-artifacts/cmake-build-director/rc-v1/candidate-01/package --input "<limited BT.709 SDR file>" --work <new G: directory> --amount 0.375 --start 32 --seconds 4
@@ -798,7 +801,58 @@ current analytic policies, but against an exact contact check it can only tie on
 win on cost. Thirty sampled frames from three windows are pilot evidence, not a frozen target.
 Evidence: `rc-v1/teacher-pilot/` (`report.json` SHA-256 `d4cc3a291262f96103e258bec3420e339fc1eb6e125885d41e6326ca2f495df8`).
 
-**Next TODO:** user review of the preservation limit (1 code proposed: the smallest tested limit
-clearly above the floor, consistent with zero additional loss) and of the matched baselines,
-including the exact contact rule. Then freeze new splits with an unseen test title, generate B
-targets with the same five-level search, and fit Candidate 02.
+The user approved the 1-code limit; the contact rule did not hold on unseen windows (below).
+
+### Exact endpoint rules on unseen windows
+
+Two registered evaluations: `rc-v1/contact-eval/` (protocol SHA-256 `2fd771da328e829252ee712ed4fb1858effd9d494754952af2b3c6641124695c`)
+and `rc-v1/guard-eval/` (protocol `3149bdbb67acf0df95fc08d7df07a64ae1d910f9b3515cf44272fa4de8a3e705`). Both use the four
+Candidate 01 windows outside the pilot (Ad Astra, Toy Story 5, 12 12 12 and VisionQuest, [32,48) s) at full Highlight
+Expansion, H1000 and lossless reference delivery. Every 24th frame is scored with the pilot metric against the 1-code limit.
+The contact rule lowers each frame's endpoint until the formed frame no longer touches the channel ceiling. The guard
+rule lowers it until the reference delivery guard no longer acts. Both bisect from the source-analytic request to 1/32
+of it in seven probe renders (`rc_candidate.py --avoid contact|guard`).
+
+| Window | Policy | Mean amplitude (nits) | Guarded frames | Samples over 1 code (of 16) | Worst sampled loss (codes) |
+|---|---|---:|---:|---:|---:|
+| Ad Astra | analytic | 1278.0 | 31 | 0 | 0.16 |
+| Ad Astra | contact | 1261.3 | 31 | 0 | 0.00 |
+| Ad Astra | guard | 1254.0 | 0 | 0 | 0.00 |
+| Toy Story 5 | analytic | 1268.6 | 159 | 5 | 3.65 |
+| Toy Story 5 | contact | 1184.5 | 159 | 3 | 1.74 |
+| Toy Story 5 | guard | 1135.0 | 0 | 0 | 0.17 |
+| 12 12 12 | analytic | 1143.6 | 195 | 7 | 5.88 |
+| 12 12 12 | contact | 974.4 | 195 | 2 | 1.65 |
+| 12 12 12 | guard | 913.4 | 0 | 0 | 0.02 |
+| VisionQuest | analytic | 1039.9 | 325 | 10 | 7.72 |
+| VisionQuest | contact | 707.4 | 325 | 5 | 7.72 |
+| VisionQuest | guard | 598.4 | 0 | 0 | 0.11 |
+
+Every render stayed under the decoded H1000 cap (969.7–984.1-nit peaks). The contact rule fails on three windows.
+Every sample it leaves over the limit still has guard action, at formed peaks of 952.6–1000 nits: below contact, but
+where reconstruction overshoot crosses the guard's 970-nit target. VisionQuest frame 312 never touches the ceiling, so
+its 7.72-code loss is unchanged. The guard rule passes on all 64 samples, at the 0.00–0.17-code floor, with no guarded
+frame. Its search costs 249–295 s of renderer time per 16-s window, about six single renders.
+
+Temporal diagnostic (no approved limit). Per-frame search raises within-shot steps: guard-rule p95 is 128–231 nits
+of endpoint per frame against 2–243 for the analytic policy, with 42–63 steps over 50 nits per window. Holding each
+shot at its lowest safe endpoint removes the steps but costs too much (VisionQuest mean endpoint 0.461 → 0.236).
+The existing recovery law (`rc_temporal_response.recover`: immediate reductions, exponential recovery, cut reset)
+never exceeds the safe endpoint. Offline on the planned endpoints:
+
+| Recovery τ (s) | Mean endpoint, Ad Astra / Toy Story 5 / 12 12 12 / VisionQuest | Within-shot p95 step (nits) |
+|---:|---|---:|
+| 0 (per frame) | 0.967 / 0.875 / 0.705 / 0.461 | 128–231 |
+| 0.25 | 0.942 / 0.850 / 0.662 / 0.433 | 41–81 |
+| 0.5 | 0.928 / 0.831 / 0.634 / 0.421 | 24–48 |
+| 1 | 0.911 / 0.806 / 0.600 / 0.406 | 14–30 |
+| 2 | 0.892 / 0.778 / 0.569 / 0.389 | 8–20 |
+
+Decision: the guard rule is an exact, non-learned controller that meets the approved limit on unseen windows. A learned
+controller could add only the amplitude between it and the true 1-code boundary. The contact rule, which already exceeds
+the limit on 10 of 64 samples, sits just 7–109 nits of mean amplitude above it. Under the contract that is no useful
+learned authority for this target. Reports: `contact-eval/report.json` SHA-256 `b248c576aa0686730de621b7f1491b9601745f911ccc6268323993a46983a3ac`,
+`guard-eval/report.json` `14e0fdc79ed997e2393638348ce7025710add66c913141ca7fd4b77265b331a3`.
+
+**Next TODO:** user decision on the recovery constant (temporal policy) and on adopting the guard rule as the RC-v1
+controller, then phase 5 on it: frozen full clips, latency and memory, archive.
