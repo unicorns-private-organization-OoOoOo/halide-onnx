@@ -39,32 +39,34 @@ def register(work):
         analytic_sufficient='every resolved choice equals the largest level without channel ceiling contact'))
 
 
-def capture_render(out, source, expected, every=EVERY):
+def capture_render(out, source, expected, every=EVERY, first=0, count=0):
     prefix = out/'output'
     w, h = R.dims(source)
     C.run([C.BIN/'state_aware_gpu.exe', '--input', source['path'], '--output', prefix.with_suffix('.mkv'), '--width', w,
            '--crop', ':'.join(map(str, source['crop'])), '--rc-plan', prefix.with_suffix('.plan'), '--rc-observe', prefix,
-           '--rc-reference-delivery', '--rc-dump-every', every], out/'render.log', timeout=840)
+           '--rc-reference-delivery', '--rc-dump-every', every, *(['--rc-dump-first', first, '--rc-dump-count', count] if count else [])],
+          out/'render.log', timeout=840)
     rows = C.rows(prefix)
     if [r['pts'] for r in rows] != expected or any(not r['delivery_emitted'] or r['delivery_profile'] != 'rc-lossless-left/1' for r in rows):
         raise ValueError('measured replay mismatch')
     return rows
 
 
-def score(prefix, source, rows, every=EVERY):
+def score(prefix, source, rows, every=EVERY, first=0, count=0):
     w, h = R.dims(source)
     stages = Path(f'{prefix}.stages')
     captured = C.captures(stages, w, h)
-    if [int(c['pts']) for c in captured] != [r['pts'] for r in rows[::every]]:
+    slot = {i: k for k, i in enumerate(i for i in range(len(rows)) if i % every == 0 and i >= first and (not count or i-first < count))}
+    if [int(c['pts']) for c in captured] != [rows[i]['pts'] for i in slot]:
         raise ValueError('capture alignment mismatch')
     tiles = {f'{x}_{y}': (x, y, min(x+64, w), min(y+64, h)) for y in range(0, h, 64) for x in range(0, w, 64)}
-    samples, peak, count = [], [0., 0.], 0
+    samples, peak, decoded = [], [0., 0.], 0
     for i, frame in enumerate(decoded_frames(prefix.with_suffix('.mkv'), w, h, R.SDK/'ffmpeg.exe')):
         y = P.luminance(frame)
-        peak, count = [max(peak[0], float(frame.max())), max(peak[1], float(y.max()))], i+1
-        if i % every:
+        peak, decoded = [max(peak[0], float(frame.max())), max(peak[1], float(y.max()))], i+1
+        if i not in slot:
             continue
-        images = captured[i//every]['images']
+        images = captured[slot[i]]['images']
         formed_y = P.luminance(images[2])
         highlight = P.luminance(images[0].astype(np.float64)*203) > 203*.85**2.4
         eligible = {k: r for k, r in tiles.items() if highlight[r[1]:r[3], r[0]:r[2]].any()}
@@ -73,7 +75,7 @@ def score(prefix, source, rows, every=EVERY):
         samples.append(dict(index=i, pts=rows[i]['pts'], highlight_tiles=len(eligible), worst_tile=worst,
                             worst_loss_pq=loss[worst] if worst else 0., tiles_over={str(e): sum(v > e for v in loss.values()) for e in LIMITS},
                             highlight_Y_error_nits=P.stats(y-formed_y, highlight)))
-    if count != len(rows) or len(samples) != len(captured):
+    if decoded != len(rows) or len(samples) != len(captured):
         raise ValueError('decoded frame count mismatch')
     return dict(stages=C.sha(stages), decoded_max_channel=peak[0], decoded_max_y=peak[1], cap_pass=max(peak) <= C.ceiling(prefix.with_suffix('.plan')), samples=samples)
 

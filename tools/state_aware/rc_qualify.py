@@ -67,7 +67,9 @@ def step(work):
         flags = np.loadtxt(clip/'flags.txt', dtype=int, ndmin=2)
         request = amount*raw.clip(0, 1)
         if not (run/'planned.npz').exists():
-            planned, probes = R.safe_values(run/'search', source, rows, flags, request, amount, 'guard', *STYLE, envelope=lambda v: R.recovery(v, rows, flags, TAU))
+            planned, probes, limited = R.safe_values(run/'search', source, rows, flags, request, amount, 'guard', *STYLE, envelope=lambda v: R.recovery(v, rows, flags, TAU))
+            if limited.any():
+                raise ValueError(f'{title}: constraint-limited frames need per-frame scoring, which this full-clip protocol lacks')
             np.savez(run/'planned.npz', request=request, planned=planned)
             return f'searched {title} {amount}: {probes} probes'
         with np.load(run/'planned.npz') as saved:

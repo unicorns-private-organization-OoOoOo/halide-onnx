@@ -148,10 +148,14 @@ def safe_values(work, source, rows, flags, values, amount, rule, *intent, envelo
         if k < rounds-1:
             hi, lo = np.where(hit, current, hi), np.where(hit, lo, current)
             if not hit.any() and np.array_equal(lo, hi):
-                return current, k+1
+                return current, k+1, hit
             current = (lo+hi)/2 if k < rounds-2 else envelope(lo)
         elif not hit.any():
-            return current, k+1
+            return current, k+1, hit
+        elif not current[hit].any():
+            if probe(work/'zero', source, rows, flags, np.zeros_like(values), amount, rule, *intent)[hit].all():
+                return current, k+1, hit
+            break
         else:
             current = np.where(hit, np.maximum(current-values/64, 0), current)
     raise RuntimeError(f'{rule} search did not converge')
@@ -209,11 +213,11 @@ def main():
     prefix=a.work/'analysis' if (a.work/'flags.txt').exists() else analyze(source,a.work); flags=np.loadtxt(a.work/'flags.txt',dtype=int,ndmin=2)
     if a.model:rows,values=predict(a.model,prefix,a.amount)
     else:rows,_,raw=source_input(prefix);values=a.amount*raw.clip(0,1)
-    style=(a.chroma,a.ptw,a.ptw_strength,a.shadow,a.sky,a.ceiling);requested=values;probes=0
-    if a.avoid:values,probes=safe_values(a.work/a.avoid,source,rows,flags,values,a.amount,a.avoid,*style,envelope=lambda v:recovery(v,rows,flags,a.recovery))
+    style=(a.chroma,a.ptw,a.ptw_strength,a.shadow,a.sky,a.ceiling);requested=values;probes=0;limited=np.zeros(len(values),bool)
+    if a.avoid:values,probes,limited=safe_values(a.work/a.avoid,source,rows,flags,values,a.amount,a.avoid,*style,envelope=lambda v:recovery(v,rows,flags,a.recovery))
     out=a.work/('model' if a.model else 'analytic');got=deliver(out,source,rows,flags,values,a.amount,*style)
-    if a.avoid and any(RULES[a.avoid][1](r) for r in got):raise ValueError(f'delivered frame fails the {a.avoid} rule')
-    save(a.work/'run.json',dict(source=source,**identity,intent=intent,probes=probes,requested=[float(v) for v in requested],planned=[float(v) for v in values]));print(out/'output.mkv')
+    if a.avoid and any(RULES[a.avoid][1](r) and not l for r,l in zip(got,limited)):raise ValueError(f'delivered frame fails the {a.avoid} rule')
+    save(a.work/'run.json',dict(source=source,**identity,intent=intent,probes=probes,limited=np.flatnonzero(limited).tolist(),requested=[float(v) for v in requested],planned=[float(v) for v in values]));print(out/'output.mkv')
 
 
 if __name__=='__main__': main()
