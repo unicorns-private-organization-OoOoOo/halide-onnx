@@ -10,6 +10,7 @@ from sd_net import conv, field, node, tensor, text, value_info
 
 
 TOLERANCE = 1e-5
+BATCH = 256
 
 
 def graph(m):
@@ -23,7 +24,7 @@ def graph(m):
              conv(['outside','excess_w','excess_b'],'excess',[1,1],1,0), node('Add',['linear','excess'],['h']),
              node('Relu',['h'],['hidden']), conv(['hidden','out_w','out_b'],'log_gain',[1,1],1,0)]
     body = (b''.join(field(1,2,n) for n in nodes) + text(2,'rc_amplitude_candidate') + b''.join(field(5,2,tensor(k,a)) for k,a in inits)
-            + field(11,2,value_info('x',[1,50,1,1])) + field(12,2,value_info('log_gain',[1,1,1,1])))
+            + field(11,2,value_info('x',[1,50,1,BATCH])) + field(12,2,value_info('log_gain',[1,1,1,BATCH])))
     return field(1,0,6) + text(2,'scene-director') + field(7,2,body) + field(8,2,field(2,0,11))
 
 
@@ -35,7 +36,14 @@ def inputs(prefixes):
 def onnx_gain(model, x):
     opt = ort.SessionOptions(); opt.intra_op_num_threads = opt.inter_op_num_threads = 1
     session = ort.InferenceSession(model, sess_options=opt, providers=['CPUExecutionProvider'])
-    return np.array([session.run(['log_gain'], {'x': row.reshape(1,50,1,1)})[0].item() for row in x], np.float32)
+    padded = np.zeros((-(-len(x)//BATCH)*BATCH, 50), np.float32); padded[:len(x)] = x
+    chunks = padded.reshape(-1, BATCH, 50).transpose(0, 2, 1)
+    return np.concatenate([session.run(['log_gain'], {'x': np.ascontiguousarray(c).reshape(1,50,1,BATCH)})[0].ravel() for c in chunks])[:len(x)]
+
+
+def fixtures(m):
+    u, s = m['mean'], m['scale']; noise = np.random.default_rng(1201).uniform(-12, 12, (60, 50))
+    return np.vstack((u, u+20*s, u-20*s, np.zeros(50), u+noise*s)).astype(np.float32)
 
 
 def error(reference, raw, gain):
@@ -50,7 +58,8 @@ def export(package, prefixes):
     if measured['endpoint'] > TOLERANCE:
         raise ValueError(f'ONNX parity failed: {measured}')
     receipt = dict(schema='rc-amplitude-onnx/2', onnx_sha256=R.C.sha(path), weights_sha256=R.C.sha(package/'weights.npz'), frames=len(x),
-                   ops=['Conv','Relu','Add'], input='x [1,50,1,1]: unstandardized pooled grid and log moments', output='log_gain [1,1,1,1], unclipped',
+                   ops=['Conv','Relu','Add'], input=f'x [1,50,1,{BATCH}]: frames on the last axis, zero-padded; unstandardized pooled grid and log moments',
+                   output=f'log_gain [1,1,1,{BATCH}], unclipped',
                    endpoint='amount*clip(source_capacity*exp(clip(log_gain,-0.5,0.5)),0,1); source_capacity=.6*203*m1/(1297*m5), 0 on empty support; J=1.6',
                    max_abs_error=measured, endpoint_tolerance=TOLERANCE, runtime=ort.__version__, export_sha256=R.C.sha(__file__))
     R.save(package/'export.json', receipt); print(json.dumps(receipt), flush=True)
@@ -60,14 +69,15 @@ def parity(package, probe, prefixes):
     m = R.tensors(package); onnx = package/'controller.onnx'; work = package/'parity'
     if R.C.sha(onnx) != json.loads((package/'export.json').read_text())['onnx_sha256']:
         raise ValueError('ONNX identity mismatch')
-    work.mkdir(); x, raw = inputs(prefixes); x.astype('<f4').tofile(work/'x.f32'); weights = R.C.BIN.parent
+    x, raw = inputs(prefixes); fx = fixtures(m); x = np.vstack((x, fx)); raw = np.concatenate((raw, np.ones(len(fx), np.float32)))
+    work.mkdir(); x.tofile(work/'x.f32'); weights = R.C.BIN.parent
     native = json.loads(R.C.run([probe, weights, work/'x.f32', work/'native.f32'], work/'probe.log', timeout=600).stdout)
     if native['model_sha256'] != R.C.sha(onnx) or native['rows'] != len(x):
         raise ValueError('compiled controller identity mismatch')
-    out = np.fromfile(work/'native.f32', '<f4'); reference = R.log_gain(m, x)
-    result = {k: error(reference, raw, v) for k, v in (('onnx', onnx_gain(onnx.read_bytes(), x)), ('cpu', out))}
-    receipt = dict(schema='rc-amplitude-parity/1', frames=len(x), prefixes=list(map(str, prefixes)), onnx_sha256=R.C.sha(onnx),
-                   probe_sha256=R.C.sha(probe), weights_sha256=R.C.sha(weights/'rc_controller_cpu.weights.bin'),
+    out = np.fromfile(work/'native.f32', '<f4').reshape(len(x), 2); reference = R.log_gain(m, x)
+    result = {k: error(reference, raw, v) for k, v in (('onnx', onnx_gain(onnx.read_bytes(), x)), ('cpu', out[:,0]), ('cuda', out[:,1]))}
+    receipt = dict(schema='rc-amplitude-parity/2', frames=len(x)-len(fx), boundary_fixtures=len(fx), prefixes=list(map(str, prefixes)), onnx_sha256=R.C.sha(onnx),
+                   probe_sha256=R.C.sha(probe), weights_sha256={b: R.C.sha(weights/f'rc_controller_{b}.weights.bin') for b in ('cpu','cuda')},
                    max_abs_error=result, endpoint_tolerance=TOLERANCE, passes=all(v['endpoint'] <= TOLERANCE for v in result.values()))
     R.save(work/'parity.json', receipt); print(json.dumps(receipt), flush=True)
     if not receipt['passes']:

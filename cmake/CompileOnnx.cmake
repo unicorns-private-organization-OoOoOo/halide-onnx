@@ -21,15 +21,11 @@ function(halide_onnx_add_runtime)
 endfunction()
 
 function(halide_onnx_add_model)
-    cmake_parse_arguments(PARSE_ARGV 0 model "PROFILE;ENCRYPT" "NAME;MODEL" "BACKENDS")
-    if(NOT DEFINED model_BACKENDS)
-        set(model_BACKENDS cpu cuda)
-    endif()
+    cmake_parse_arguments(PARSE_ARGV 0 model "PROFILE;ENCRYPT" "NAME;MODEL" "")
     if(DEFINED model_UNPARSED_ARGUMENTS OR DEFINED model_KEYWORDS_MISSING_VALUES
        OR NOT DEFINED model_NAME OR "${model_NAME}" STREQUAL ""
-       OR NOT DEFINED model_MODEL OR "${model_MODEL}" STREQUAL ""
-       OR NOT model_BACKENDS MATCHES "^(cpu|cuda|cpu;cuda)$")
-        message(FATAL_ERROR "halide_onnx_add_model requires NAME <identifier> MODEL <path> [BACKENDS cpu|cuda] [PROFILE] [ENCRYPT].")
+       OR NOT DEFINED model_MODEL OR "${model_MODEL}" STREQUAL "")
+        message(FATAL_ERROR "halide_onnx_add_model requires NAME <identifier> MODEL <path> [PROFILE] [ENCRYPT].")
     endif()
     if(NOT model_NAME MATCHES "^[A-Za-z][A-Za-z0-9_]*$" OR model_NAME MATCHES "__")
         message(FATAL_ERROR "Invalid model identifier '${model_NAME}'.")
@@ -48,7 +44,7 @@ function(halide_onnx_add_model)
     endif()
     set_property(GLOBAL APPEND PROPERTY HALIDE_ONNX_MODEL_NAMES "${name_key}")
 
-    foreach(backend IN LISTS model_BACKENDS)
+    foreach(backend IN ITEMS cpu cuda)
         set(stem "${model_NAME}_${backend}")
         set(directory "${CMAKE_BINARY_DIR}/generated/${model_NAME}/${backend}")
         set(stamp "${directory}/.complete")
