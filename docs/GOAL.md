@@ -42,6 +42,10 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   less amplitude than the analytic policy. That leaves no useful learned authority for this target.
   Next: the temporal recovery constant and adoption decision, then phase 5. See
   [the evaluation](research/rc-v1-calibration-results.md#exact-endpoint-rules-on-unseen-windows).
+  **RC-v1 controller decision (user, 2026-11-25):** amount × source-analytic capacity, lowered per frame
+  by the guard rule, with immediate reductions and 0.5 s exponential recovery (cut reset). No SD-net
+  for this target. Phase 5 runs on this controller: `tools/state_aware/rc_qualify.py`, registered in
+  `rc-v1/qualification/`.
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
   remain linked below. Current work is Gate2: lossless-reference domain/clip/temporal qualification.
@@ -592,9 +596,12 @@ Do not rerun the completed ceiling or synthetic panels to resolve that decision.
 
 ### 3. Supervision protocol and data — obtain defensible targets
 
-- [ ] Freeze title-separated train/validation/test sets, exact windows/preroll and held-out intent
+- [x] Freeze title-separated train/validation/test sets, exact windows/preroll and held-out intent
   combinations before search. Audit source hashes, overlapping windows and shared trailer/film
-  footage; keep calibration material out of the unseen qualification set.
+  footage; keep calibration material out of the unseen qualification set. For the adopted exact
+  controller there is no training split: four full trailers from untouched, fully tagged families
+  (Dune: Part Two, A Quiet Place: Day One, The Cat in the Hat, The End of Oak Street) at full
+  expansion, plus Oak Street at 50%, are frozen with source hashes in the qualification protocol.
 - [x] Propose and review the non-preference teacher: fixed analytic law versus bounded native
   search remains unresolved. Freeze candidate bounds, hard rejection, intent/structure/temporal
   criteria and deterministic tie-breaks. Define feasible, limited, ambiguous and invalid outcomes;
@@ -602,10 +609,13 @@ Do not rerun the completed ceiling or synthetic panels to resolve that decision.
   amplitude meeting the preservation limits) was selected on 2026-11-25 with a 1-PQ-code limit on
   worst highlight-tile contrast loss, formed to delivered. The exact guard rule meets it on unseen
   windows; its outcome rules are in the quality-contract proposal.
-- [ ] Freeze qualification gates and baselines before held-out results: fixed v4 plus a simple
+- [x] Freeze qualification gates and baselines before held-out results: fixed v4 plus a simple
   analytic amount policy at matched constraints; control accuracy, conditional rendered response,
   caps, joint-control behaviour, temporal stability, title-level/worst-scene results and resource
-  costs. Use uncertainty estimates where appropriate; halo/banding remain report-only.
+  costs. Use uncertainty estimates where appropriate; halo/banding remain report-only. Frozen in the
+  qualification protocol: delivery, guard-free, convergence and 1-code preservation gates against
+  the matched source-analytic baseline. Fixed v4 is omitted: it never requests less than the
+  analytic endpoint. Joint control does not apply to a single-authority controller.
 - [ ] Generate bounded v4 supervision across source/shot content and all approved settings using
   only qualified state and source-only inference observations. Keep candidate/output diagnostics
   on the teacher side; no preference-fit labels, historical A/B picks or learned taste objective.
@@ -614,7 +624,9 @@ Do not rerun the completed ceiling or synthetic panels to resolve that decision.
   use synthetic ground truth only for properties actually known, not as ideal-HDR certification.
 
 **Gate 3:** reviewed teacher and frozen evaluation protocol, followed by an audited target dataset.
-Review target coverage/feasibility before spending work on a real fit.
+Review target coverage/feasibility before spending work on a real fit. Supervision generation, its
+audit and the phase 4 model items are superseded for RC-v1 amplitude by the 2026-11-25 decision;
+reopen them only with an approved learned target.
 
 ### 4. Conditional model — demonstrate useful learning
 

@@ -60,6 +60,7 @@ def step(work):
     for title, amount in RUNS:
         source, clip, run = clips[title], work/title, work/title/f'a{round(amount*100):03d}'
         if not (clip/'flags.txt').exists():
+            clip.mkdir(exist_ok=True)
             R.analyze(source, clip)
             return f'analyzed {title}'
         rows, _, raw = R.source_input(clip/'analysis')
