@@ -75,7 +75,7 @@ def score(prefix, source, rows, every=EVERY):
                             highlight_Y_error_nits=P.stats(y-formed_y, highlight)))
     if count != len(rows) or len(samples) != len(captured):
         raise ValueError('decoded frame count mismatch')
-    return dict(stages=C.sha(stages), decoded_max_channel=peak[0], decoded_max_y=peak[1], cap_pass=max(peak) <= 1000, samples=samples)
+    return dict(stages=C.sha(stages), decoded_max_channel=peak[0], decoded_max_y=peak[1], cap_pass=max(peak) <= C.ceiling(prefix.with_suffix('.plan')), samples=samples)
 
 
 def measure(out, source, expected):

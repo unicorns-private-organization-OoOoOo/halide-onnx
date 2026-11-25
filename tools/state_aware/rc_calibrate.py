@@ -76,6 +76,10 @@ def plan(path, source, observed, flags, controls, amount=1, chroma=1.25, ptw=Tru
     path.write_text("\n".join(" ".join(map(str,row)) for row in values)+"\n")
 
 
+def ceiling(plan):
+    return float(Path(plan).read_text().splitlines()[1].split()[4])
+
+
 def render(source,prefix,plan_path=None,dump_every=0,reference_delivery=False,timeout=180):
     command = [BIN/"state_aware_gpu.exe","--input",source["path"],"--output",prefix.with_suffix(".mkv"),
                "--width",source["width"],"--crop",":".join(map(str,source["crop"])),"--rc-observe",prefix,

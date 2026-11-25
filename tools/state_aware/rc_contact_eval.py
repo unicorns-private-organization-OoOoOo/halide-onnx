@@ -34,21 +34,22 @@ def protocol(work, policy=None):
     return saved
 
 
-def register(work, policies, compare):
+def register(work, policies, compare, ceiling, recovery):
     work.mkdir(parents=True)
     R.save(work/'protocol.json', dict(
-        schema='rc-contact-eval/2', scope='exact endpoint rules on windows outside the teacher pilot; no fitting',
-        dataset=C.sha(DATASET), windows=WINDOWS, policies=policies, amount=1, limit_pq=LIMIT, capture_every=T.EVERY,
+        schema='rc-contact-eval/3', scope='exact endpoint rules on windows outside the teacher pilot; no fitting',
+        dataset=C.sha(DATASET), windows=WINDOWS, policies=policies, amount=1, ceiling=ceiling, recovery_seconds=recovery, limit_pq=LIMIT, capture_every=T.EVERY,
         loss='worst signed 64x64-tile PQ-code contrast loss, formed minus decoded, over tiles containing source highlights',
-        criterion='a rule passes with every sampled loss within the limit, no rule hits in delivery and decoded H1000 caps',
+        criterion='a rule passes with every sampled loss within the limit, no rule hits in delivery and decoded peaks within the ceiling',
         compare=compare and dict(report=str(compare), sha256=C.sha(compare)),
         renderer=C.sha(C.BIN/'state_aware_gpu.exe'), scripts=[C.sha(p) for p in SCRIPTS]))
 
 
 def search(work, name, rule):
-    protocol(work, rule)
+    saved = protocol(work, rule)
     source, rows, flags, values = inputs(name)
-    planned, probes = R.safe_values(work/name/f'{rule}-search', source, rows, flags, values, 1, rule, *STYLE)
+    planned, probes = R.safe_values(work/name/f'{rule}-search', source, rows, flags, values, 1, rule, *STYLE, saved['ceiling'],
+                                    envelope=lambda v: R.recovery(v, rows, flags, saved['recovery_seconds']))
     seconds = sum(float(re.search(r'"total_seconds": ([\d.]+)', (work/name/f'{rule}-search/probe-{k}/render.log').read_text())[1]) for k in range(probes))
     np.savez(work/name/f'{rule}.npz', requested=values, planned=planned)
     R.save(work/name/f'{rule}-search.json', dict(probes=probes, renderer_seconds=seconds, frames=len(values), lowered=int((planned < values).sum())))
@@ -56,14 +57,14 @@ def search(work, name, rule):
 
 
 def measure(work, name, policy):
-    protocol(work, policy)
+    saved = protocol(work, policy)
     source, rows, flags, values = inputs(name)
     if policy != 'analytic':
         with np.load(work/name/f'{policy}.npz') as saved:
             values = saved['planned']
     out = work/name/policy
     out.mkdir(parents=True)
-    C.plan(out/'output.plan', source, rows, flags, [[float(v), 1] for v in values], amount=1)
+    C.plan(out/'output.plan', source, rows, flags, [[float(v), 1] for v in values], amount=1, ceiling=saved['ceiling'])
     result = dict(window=name, policy=policy, **T.measure(out, source, [r['pts'] for r in rows]))
     R.save(out/'result.json', result)
     print(name, policy, round(max(s['worst_loss_pq'] for s in result['samples']), 3), round(result['decoded_max_channel'], 3), flush=True)
@@ -99,9 +100,13 @@ def main():
     parser.add_argument('--policy', choices=POLICIES)
     parser.add_argument('--policies', nargs='+', choices=POLICIES)
     parser.add_argument('--compare', type=Path)
+    parser.add_argument('--ceiling', type=float, default=1000)
+    parser.add_argument('--recovery', type=float, default=0)
     args = parser.parse_args()
+    if not (500 <= args.ceiling <= 2000 and 0 <= args.recovery <= 10):
+        parser.error('ceiling outside 500..2000 or invalid recovery')
     if args.stage == 'register':
-        register(args.work, args.policies, args.compare)
+        register(args.work, args.policies, args.compare, args.ceiling, args.recovery)
     elif args.stage == 'search':
         search(args.work, args.window, args.policy)
     elif args.stage == 'measure':

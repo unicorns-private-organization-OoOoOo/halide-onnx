@@ -92,11 +92,11 @@ def recovery(values, rows, flags, tau):
     return out
 
 
-def render(work, source, rows, flags, values, amount, chroma=1.25, ptw=True, strength=.25, shadow=True, sky=True, capture=0):
+def render(work, source, rows, flags, values, amount, chroma=1.25, ptw=True, strength=.25, shadow=True, sky=True, ceiling=1000, capture=0):
     if len(values)!=len(rows) or len(flags)!=len(rows) or not np.isfinite(values).all() or np.any((values<0)|(values>1)):
         raise ValueError('invalid plan values or timeline coverage')
     work.mkdir(exist_ok=False); prefix=work/'output'; video=prefix.with_suffix('.mkv'); plan=prefix.with_suffix('.plan')
-    C.plan(plan,source,rows,flags,[[float(v),1] for v in values],amount=amount,chroma=chroma,ptw=ptw,strength=strength,shadow=shadow,sky=sky)
+    C.plan(plan,source,rows,flags,[[float(v),1] for v in values],amount=amount,chroma=chroma,ptw=ptw,strength=strength,ceiling=ceiling,shadow=shadow,sky=sky)
     w,h=dims(source)
     with P010HashStream() as st:
         cmd=[C.BIN/'state_aware_gpu.exe','--input',source['path'],'--output',video,'--width',w,'--crop',':'.join(map(str,source['crop'])),'--rc-plan',plan,'--rc-observe',prefix,'--rc-reference-delivery','--dump-p010',st.path,*(['--rc-dump-every',capture] if capture else [])]
@@ -121,13 +121,13 @@ RULES = {'contact': ([], lambda r: r['channel_ceiling_contact']),
          'guard': (['--rc-reference-delivery'], lambda r: r['encoding_mean_loss_nits'] > 0)}
 
 
-def probe(work, source, rows, flags, values, amount, rule, chroma, ptw, strength, shadow, sky):
+def probe(work, source, rows, flags, values, amount, rule, chroma, ptw, strength, shadow, sky, ceiling=1000):
     result = work/'probe.npz'
     if not result.exists():
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True)
         prefix = work/'output'
-        C.plan(prefix.with_suffix('.plan'),source,rows,flags,[[float(v),1] for v in values],amount=amount,chroma=chroma,ptw=ptw,strength=strength,shadow=shadow,sky=sky)
+        C.plan(prefix.with_suffix('.plan'),source,rows,flags,[[float(v),1] for v in values],amount=amount,chroma=chroma,ptw=ptw,strength=strength,ceiling=ceiling,shadow=shadow,sky=sky)
         C.run([C.BIN/'state_aware_gpu.exe','--input',source['path'],'--output',prefix.with_suffix('.mkv'),'--width',source['width'],'--crop',':'.join(map(str,source['crop'])),'--rc-plan',prefix.with_suffix('.plan'),'--rc-observe',prefix,*RULES[rule][0]], work/'render.log', timeout=840)
         observed = C.rows(prefix)
         if [r['pts'] for r in observed] != [r['pts'] for r in rows]:
@@ -177,7 +177,7 @@ def verify(work, rows, w, h):
     delivered=[p*Fraction(info['streams'][0]['time_base']) for p in sorted(int(p['pts']) for p in info['packets'])]
     expected=[(t-pts[0])*Fraction(*rows[0]['time_base']) for t in pts]
     timing=len(delivered)==len(expected) and all(abs(a-b)<=Fraction(info['streams'][0]['time_base'])/2 for a,b in zip(delivered,expected))
-    passed=(timing and identity['samples_equal'] and bounds['decoded_frames']==len(rows) and max(bounds['decoded_max_channel'],bounds['decoded_max_y'])<=1000 and all(info['streams'][0].get(k)==v for k,v in tags.items()))
+    passed=(timing and identity['samples_equal'] and bounds['decoded_frames']==len(rows) and max(bounds['decoded_max_channel'],bounds['decoded_max_y'])<=C.ceiling(plan) and all(info['streams'][0].get(k)==v for k,v in tags.items()))
     save(work/'delivery.json',dict(passes=passed,identity=identity,bounds=bounds,timing=timing,tags=info['streams'][0],plan_sha256=C.sha(plan),observations_sha256=C.sha(prefix.with_suffix('.jsonl')),encoded_sha256=C.sha(video),command=record['command']))
     if not passed:
         raise ValueError('reference delivery failed')
@@ -185,14 +185,15 @@ def verify(work, rows, w, h):
 
 
 def main():
-    ap=argparse.ArgumentParser(description='Render an SDR video window with an RC amplitude policy (H1000 lossless). Rerun the same command to resume.')
+    ap=argparse.ArgumentParser(description='Render an SDR video window with an RC amplitude policy (lossless reference delivery). Rerun the same command to resume.')
     ap.add_argument('--model',type=Path,help='fitted package; source-analytic policy when omitted');ap.add_argument('--avoid',choices=sorted(RULES),help='lower each frame to the largest endpoint without channel ceiling contact or delivery guard action')
     ap.add_argument('--recovery',type=float,default=.5,help='seconds of exponential recovery after an --avoid reduction; reductions apply immediately')
     ap.add_argument('--input',type=Path,required=True); ap.add_argument('--work',type=Path,required=True)
     ap.add_argument('--amount',type=float,required=True,help='Highlight Expansion fraction 0..1'); ap.add_argument('--start',type=float,default=0);ap.add_argument('--seconds',type=float,default=4);ap.add_argument('--width',type=int,default=1920)
     ap.add_argument('--chroma',type=float,default=1.25);ap.add_argument('--ptw',action=argparse.BooleanOptionalAction,default=True);ap.add_argument('--ptw-strength',type=float,default=.25);ap.add_argument('--shadow',action=argparse.BooleanOptionalAction,default=True);ap.add_argument('--sky',action=argparse.BooleanOptionalAction,default=True)
+    ap.add_argument('--ceiling',type=float,default=1000,help='Highlight Ceiling in nits, 500..2000')
     a=ap.parse_args()
-    if not (0<=a.amount<=1 and 1<=a.chroma<=1.5 and 0<=a.ptw_strength<=1 and math.isfinite(a.seconds) and a.seconds>0 and math.isfinite(a.start) and a.start>=0 and 240<=a.width<=8192 and a.width%2==0 and 0<=a.recovery<=10):ap.error('invalid intent, dimensions, time window or recovery')
+    if not (0<=a.amount<=1 and 1<=a.chroma<=1.5 and 0<=a.ptw_strength<=1 and 500<=a.ceiling<=2000 and math.isfinite(a.seconds) and a.seconds>0 and math.isfinite(a.start) and a.start>=0 and 240<=a.width<=8192 and a.width%2==0 and 0<=a.recovery<=10):ap.error('invalid intent, dimensions, time window or recovery')
     intent=vars(a)|{'model':a.model and str(a.model),'input':str(a.input),'work':str(a.work)}
     a.work.mkdir(parents=True,exist_ok=True)
     if (a.work/'run.json').exists():
@@ -208,7 +209,7 @@ def main():
     prefix=a.work/'analysis' if (a.work/'flags.txt').exists() else analyze(source,a.work); flags=np.loadtxt(a.work/'flags.txt',dtype=int,ndmin=2)
     if a.model:rows,values=predict(a.model,prefix,a.amount)
     else:rows,_,raw=source_input(prefix);values=a.amount*raw.clip(0,1)
-    style=(a.chroma,a.ptw,a.ptw_strength,a.shadow,a.sky);requested=values;probes=0
+    style=(a.chroma,a.ptw,a.ptw_strength,a.shadow,a.sky,a.ceiling);requested=values;probes=0
     if a.avoid:values,probes=safe_values(a.work/a.avoid,source,rows,flags,values,a.amount,a.avoid,*style,envelope=lambda v:recovery(v,rows,flags,a.recovery))
     out=a.work/('model' if a.model else 'analytic');got=deliver(out,source,rows,flags,values,a.amount,*style)
     if a.avoid and any(RULES[a.avoid][1](r) for r in got):raise ValueError(f'delivered frame fails the {a.avoid} rule')
