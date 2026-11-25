@@ -672,9 +672,10 @@ full standalone qualification; do not label a trained/exported artifact qualifie
   on the same machine/build/session; report cold load, analysis/preroll, features/inference,
   transfers, rendering and encoding. Reject unsupported workloads rather than omit their costs.
   Characterized per stage on the frozen workload; budgets remain unresolved.
-- [ ] Archive a reproducible candidate package and evidence: model/code/descriptor/weight hashes,
+- [x] Archive a reproducible candidate package and evidence: model/code/descriptor/weight hashes,
   contract versions, source/settings/state manifests, recipe, commands, pass/fail tables, resource
   results and supported-domain limits. Preserve failures and all unrelated retained artifacts.
+  `rc-v1/qualification/archive.json` pins the exact-controller package and hashes all 350 evidence files.
 
 **Gate 5:** every required numerical, interaction, temporal, package and resource gate passes.
 Any failure keeps the artifact a candidate; no automatic production or integration change.

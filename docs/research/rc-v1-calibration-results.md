@@ -906,3 +906,9 @@ Stages run as serial processes, so the controller's peak memory is one delivery 
 plus delivery is 750–834 ms/frame on this workload, consistent with the 803–974 ms/frame full-clip totals. The
 current renderer is 4–8% slower than the `resources-reference-v3` build on the shared modes. Budgets remain
 unresolved; these are characterization figures, not acceptance.
+
+Archive: `rc-v1/qualification/archive.json` (schema rc-v1-archive/1, SHA-256
+`bdccd6b863d8debefd623ee951d9e3fdaacce4e7afd6b4c337b4bb22ac3223f0`) pins the controller modules, renderer, timeline
+and decoder binaries, sources, settings, commands, gate results and supported domain. Its file list
+`archive-files.tsv` (`8f051e6435cdea856f8e14c6eba3a7d367893ad2a042695042323e72e5a11466`) hashes all 350 evidence
+files, 117.0 GB, under `qualification/` and `resources-controller/`.
