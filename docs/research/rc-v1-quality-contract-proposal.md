@@ -215,6 +215,24 @@ The structure and bounded panel are approved. Numerical tolerances, teacher sele
 human HDR readiness, shipping, production defaults and application integration are not. Review
 the measured panel and proposed numerical limits before further supervision or training.
 
+## Teacher options after Candidate 01 — proposal, 2026-11-25
+
+Candidate 01 tested the simplest teacher: native feasible amplitude at fixed N1500/J1.6. The
+source-analytic law tracks that teacher to a mean of 0.07–1.56 nits of amplitude per title, and the
+fitted model lost to the law on the held-out title. Under item 3 above, that is no useful learned
+authority. Ways forward:
+
+| Option | Teacher | What a model could learn | Needs first |
+|---|---|---|---|
+| A | None: the source-analytic policy is the RC-v1 controller | Nothing; no SD-net | Phase 5 qualification of the analytic controller |
+| B | Largest amplitude per window that meets the absolute and incremental preservation limits; bounded native search over N, J fixed | Where guard and delivery damage binds. At fixed N, whole-title mean guard loss was 0.399% but one frame lost 13.57% | Approved numerical preservation limits (Gate 2) and a search budget of about five renders per window |
+| C | Wider authority, such as regional controls | Spatially varying expansion | Explicit contract revision and new native authority |
+
+Recommendation: B. It is the only option with measured content dependence inside the approved
+controls. A window where no tested N meets the limits is "tested-envelope unresolved" (section 7),
+not a fabricated label. Whether the constrained optimum itself varies with content is unmeasured;
+the first B evidence should test that on calibration titles before any target generation.
+
 ## Evidence references
 
 - [Active goal and phase1 contract](../GOAL.md).
