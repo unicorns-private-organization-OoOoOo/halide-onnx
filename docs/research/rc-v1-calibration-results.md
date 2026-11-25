@@ -912,3 +912,39 @@ Archive: `rc-v1/qualification/archive.json` (schema rc-v1-archive/1, SHA-256
 and decoder binaries, sources, settings, commands, gate results and supported domain. Its file list
 `archive-files.tsv` (`8f051e6435cdea856f8e14c6eba3a7d367893ad2a042695042323e72e5a11466`) hashes all 350 evidence
 files, 117.0 GB, under `qualification/` and `resources-controller/`.
+
+### Highlight Ceiling domain of the guard-rule controller
+
+Registered evaluations `rc-v1/ceiling-eval-v2-h{500,750,1500,2000}/` (schema rc-contact-eval/3, scripts at commit
+`f11720eca5`) run the adopted controller (guard rule, 0.5 s recovery) and the analytic baseline at full expansion on
+the four guard-eval windows (Ad Astra, Toy Story 5, 12 12 12, VisionQuest; [32,48) s). Every 24th frame is scored
+against the 1-code limit, 16 samples per window; delivery bounds are checked against each plan's ceiling. A first
+H500 registration (`ceiling-eval-h500/`) stopped on a script bug before any guard measurement and is retained.
+The analytic baseline's mean amplitude is 1040–1278 nits at every ceiling.
+
+| Ceiling (nits) | Windows passing | Controller mean amplitude (nits) | Analytic samples over 1 code (of 16) | Controller worst loss (codes) | Controller decoded peak (nits) |
+|---:|---|---:|---:|---:|---:|
+| 500 | 3 of 4; VisionQuest unresolved | 494–925 | 5–16 | 0.052 | 485.1 |
+| 750 | 4 of 4 | 371–1104 | 3–14 | 0.054 | 727.4 |
+| 1500 | 4 of 4 | 830–1253 | 0–5 | 0.099 | 1454.0 |
+| 2000 | 4 of 4 | 938–1278 | 0 | 0.171 | 1936.8 |
+
+Every completed controller delivery has no guarded frame and no sample over the limit, with peaks under 0.97·H.
+Searches take 7 probes, or 1 where nothing needs lowering (two windows at 2000). At 2000 nits saturated colours
+still push the baseline to 1941.5 nits and 10–15 guarded frames on two windows.
+
+VisionQuest at 500 nits is unresolved: the search stops after 13 probes with 12 frames still guarded at zero
+expansion. Their formed peak is 241 nits, but the 4:2:0 reconstruction reaches the 485-nit guard target at saturated
+edges (mean loss at most 0.0049 nits). An all-zero probe reproduces the same 12 frames
+(`visionquest-zero-probe/probe.npz` SHA-256 `d4ebc5f057ac1f385661cabe3624c74761e39e05d3e4de93244eae5c1cdbbde8`), so
+the guard action is intrinsic to zero-expansion delivery at this ceiling and outside the controller's authority.
+The recorded outcome rules make that a hard failure.
+
+Domain decision: at zero expansion the formed image does not reach the ceiling, so its reconstruction overshoot is
+the same at every ceiling; on these windows the failure cannot recur from 750 nits up. RC-v1 supports Highlight
+Ceiling 750–2000 nits (1250 and 1750 bracketed, not run); more saturated content can still trip the same failure
+wherever 0.97·H falls below its zero-expansion reconstruction peak. 500 nits is unsupported under the current rule.
+Proposed revision for review, not adopted: treat frames whose zero-expansion delivery already needs the guard as
+constraint-limited, plan zero expansion there and judge them by the 1-code preservation gate; that needs a fresh
+independent evaluation. Protocol SHA-256s: H500 `91934d18…cccc`, H750 `6e742984…9adb`, H1500 `dbc65adb…e527`,
+H2000 `2c670350…ccc2`; reports: H750 `8547c2f7…9978`, H1500 `c0c077b2…9aa5`, H2000 `066243dd…1bbd`.

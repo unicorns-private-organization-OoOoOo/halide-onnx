@@ -46,7 +46,7 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   for this target. **Phase 5 done (2026-11-26):** every registered gate passes on five full-clip runs
   ([results](research/rc-v1-calibration-results.md#full-clip-qualification-of-the-guard-rule-controller)).
   Next: the human readiness review of `rc-v1/qualification/REVIEW.md`, then the separate ship/default
-  decision. Supported-domain extension (other ceilings and settings) is optional follow-on work.
+  decision. Highlight Ceiling 750–2000 is supported; 500 needs an approved rule revision first.
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
   remain linked below. Current work is Gate2: lossless-reference domain/clip/temporal qualification.
@@ -487,11 +487,14 @@ the cited archived state-aware goal; continue to bounded calibration, not teache
 - [x] Run meaningful chroma/PTW/protection interactions: chroma 1.00–1.50, PTW Off/On-zero/nonzero,
   shadow taper above LOOK 1.25 and qualifying pale colours. Isolate endpoint-to-PTW effects at fixed
   post-J input/white before full-chain attribution; never require invariant PTW pixels at fixed k.
-- [ ] Qualify the candidate H domain500–2000nits with binding-ceiling and saturated-edge fixtures.
+- [x] Qualify the candidate H domain500–2000nits with binding-ceiling and saturated-edge fixtures.
   The approved opt-in lossless-reference path passes H500/750/1000/1250/1500/1750/2000 on the16-frame
   face fixture and53-frame Minecraft window, with exact coded native-sample identity and explicit-left
   decoded bounds. The complete3672-frame H1000 title also passes. Numerical preservation acceptance
   and a supported-domain decision remain open; measured points are not universal source/H proof.
+  **RC-v1 controller domain (2026-11-26):** 750–2000 nits supported (full clips at 1000, bright
+  windows at 750/1500/2000); 500 unsupported, where the guard rule is unresolved because zero-
+  expansion delivery already needs the guard ([results](research/rc-v1-calibration-results.md#highlight-ceiling-domain-of-the-guard-rule-controller)).
 - [x] Fix the temporal engineering baseline for standalone RC comparisons. Use the feasible
   amplitude at each source PTS, with 0 s added recovery and no delay on budget/ceiling reductions.
   Preserve the existing shot-white, cut and flash rules. Weight expansion-field errors by source
@@ -589,8 +592,8 @@ remains unqualified.
 
 **Gate2 after the 2026-11-25 decisions:** the 1-code preservation limit and the timestamp-based
 policy (immediate reductions, 0.5 s exponential recovery, cut reset) are approved. Learned temporal
-deviation and learned quality/cost gain do not apply to the exact controller. Still open: the
-supported ceiling domain beyond H1000 and resource budgets; RC-v1 qualification covers H1000 only.
+deviation and learned quality/cost gain do not apply to the exact controller. The RC-v1 ceiling
+domain is 750–2000 nits (2026-11-26). Still open: resource budgets.
 
 **Current review decision: do not advance to supervision.** The reference guard passed the named
 delivery checks; that is not absolute preservation approval. Candidate A failed local non-regression,
@@ -697,10 +700,11 @@ its peak memory.
   the 2026-11-25 decision the RC-v1 amplitude package is the exact controller: script and renderer
   hashes, protocol and full-clip evidence.
   **Decision (2026-11-26): qualified against the registered gates, conditional on the human
-  readiness review** accepting the reported temporal steps and cost. Supported domain: H1000, J1.6,
-  chroma 1.25, PTW on at 0.25, protections on, Highlight Expansion 0.5 and 1, BT.709 limited-range
-  tagged 4:2:0 SDR sources, lossless reference delivery. Everything else is unqualified, including
-  other ceilings, other control settings and CQ16 production delivery.
+  readiness review** accepting the reported temporal steps and cost. Supported domain: Highlight
+  Ceiling 750–2000 nits (full clips at 1000, bright windows at 750/1500/2000), J1.6, chroma 1.25,
+  PTW on at 0.25, protections on, Highlight Expansion 0.5 and 1, BT.709 limited-range tagged 4:2:0
+  SDR sources, lossless reference delivery. Everything else is unqualified, including 500 nits,
+  other control settings and CQ16 production delivery.
 - [ ] Obtain a separate decision before shipping, changing production defaults or reopening
   backend/UI integration. Preserve the paused skin review and its three saved judgments.
 
