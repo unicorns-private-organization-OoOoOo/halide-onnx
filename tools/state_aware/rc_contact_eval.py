@@ -57,14 +57,14 @@ def search(work, name, rule):
 
 
 def measure(work, name, policy):
-    saved = protocol(work, policy)
+    ceiling = protocol(work, policy)['ceiling']
     source, rows, flags, values = inputs(name)
     if policy != 'analytic':
         with np.load(work/name/f'{policy}.npz') as saved:
             values = saved['planned']
     out = work/name/policy
     out.mkdir(parents=True)
-    C.plan(out/'output.plan', source, rows, flags, [[float(v), 1] for v in values], amount=1, ceiling=saved['ceiling'])
+    C.plan(out/'output.plan', source, rows, flags, [[float(v), 1] for v in values], amount=1, ceiling=ceiling)
     result = dict(window=name, policy=policy, **T.measure(out, source, [r['pts'] for r in rows]))
     R.save(out/'result.json', result)
     print(name, policy, round(max(s['worst_loss_pq'] for s in result['samples']), 3), round(result['decoded_max_channel'], 3), flush=True)
