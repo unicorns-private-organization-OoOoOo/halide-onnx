@@ -710,18 +710,26 @@ Decoded linear Y against the matched teacher render (teacher mean Y 24.671 nits)
 | Fixed endpoint | 3.104 | 26.046 | 306.996 |
 
 Decision: usable and bounded, but no held-out advantage. The validation gain over the analytic
-policy did not transfer to the test title, and the model is also worse on Toy Story 5. Not
-promoted. VisionQuest has now been used once for this recipe; do not tune on it. A learned
-controller must beat the source-analytic policy on unseen titles before qualification.
+policy did not transfer to the test title, and the model is also worse on Toy Story 5. Gate 4
+fails: the analytic policy wins, so the model is rejected for full standalone qualification.
+VisionQuest has now been used once for this recipe; do not tune on it.
 
-Export: `controller.onnx` uses only the compiler op set (Conv, Relu, Add). Standardization and the
-±8 input clip are 1×1 convolutions and ReLU; the scalar tail (log-gain clip, exp, capacity, amount)
-stays outside the graph. Across all 1,774 frames, ONNX Runtime and the compiled Halide CPU controller
-match the trained reference to at most 7.5e-9 log gain and 1.2e-7 normalized endpoint (one float32
-step). CUDA generation fails: Anderson2021 reports zero parallel tilings for the [1,50,1,1] vector
-graph. The controller is CPU-only. A device controller would need a parallel axis, such as frames,
-in the tensor shape. `halide_onnx_add_model` takes `BACKENDS cpu` for this case. Configure with
-`-DHALIDE_ONNX_RC_CONTROLLER=<controller.onnx>` to build `rc_controller_probe`.
+The teacher explains the result. The source-analytic law tracks it to a mean of 0.07–1.56 nits
+of amplitude per title, out of a 1,297-nit range. On the test window a perfect learner could
+remove at most the analytic policy's 0.0059-nit decoded mean-Y difference. Together with the
+earlier local N/J envelopes, which all bottom out at the same point, this leaves nothing
+content-dependent to learn under this teacher. More titles would not change that.
+
+Export: `controller.onnx` uses only the compiler op set (Conv, Relu, Add), with frames on the last
+axis: input [1,50,1,256], zero-padded. Standardization and the ±8 input clip are 1×1 convolutions
+and ReLU. The scalar tail (log-gain clip, exp, capacity, amount) stays outside the graph. ONNX
+Runtime and the compiled Halide CPU and CUDA controllers match the trained reference across all
+1,774 frames plus 64 boundary fixtures, including ±20σ inputs that drive the clip: at most 3.7e-8
+log gain and 1.8e-7 normalized endpoint. A per-frame [1,50,1,1] graph had failed CUDA generation
+(Anderson2021: zero parallel tilings); the frame axis supplies the parallelism. For the held-out
+window at 37.5%, both native controllers write a plan byte-identical to the verified model render,
+so its rendered error is zero by replay identity (`package/parity/rendered-identity.json`).
+Configure with `-DHALIDE_ONNX_RC_CONTROLLER=<controller.onnx>` to build `rc_controller_probe`.
 
 Invocation (H1000 lossless; writes `<work>/model/output.mkv` and its delivery receipt):
 
@@ -739,6 +747,7 @@ completed when run directly. The cause is not established. The held-out renders 
 Evidence: `rc-v1/candidate-01/{dataset,scores,rendered-comparison,decoded-comparison,refit}.json`,
 `example-*/delivery.json`, `package/{model,export}.json`, `package/parity/parity.json`, `cli-smoke/`.
 
-**Next TODO:** standalone qualification of this package on full unseen clips, through the same
-invocation, with replay identity, latency and memory. The candidate is expected to fail the
-baseline-advantage gate. The quality alternative is a wider training split under the same recipe.
+**Next TODO:** review the non-preference teacher (phase 3) before any Candidate 02. A useful learned
+controller needs a target with content-dependent optima. One example is the largest amplitude
+that meets the preservation limits, and those limits are still unapproved (Gate 2). Full-clip
+qualification is reserved for a candidate that passes Gate 4.

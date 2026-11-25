@@ -29,9 +29,10 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   H1000. Compare fixed and analytic baselines; no held-out tuning or preference supervision.
   **Candidate 01 outcome (2026-11-25):** fitted, exactly reproducible and usable through
   `tools/state_aware/rc_candidate.py`; every held-out render passed the H1000 delivery checks.
-  ONNX and the compiled Halide CPU controller match the trained reference to one float32 step.
-  CUDA generation does not support this vector graph. It does not beat the source-analytic policy
-  on the test title: 2.844 versus 1.558 nits amplitude MAE. Not promoted. See
+  ONNX and the compiled Halide CPU and CUDA controllers match the trained reference to one or two
+  float32 steps. It does not beat the source-analytic policy on the test title: 2.844 versus
+  1.558 nits amplitude MAE. Gate 4 fails; no full-clip qualification of this candidate. Under this
+  teacher a learned controller can at most tie a formula; next is the phase 3 teacher review. See
   [the results](research/rc-v1-calibration-results.md#candidate-01-provisional-fitted-model-not-qualified).
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
