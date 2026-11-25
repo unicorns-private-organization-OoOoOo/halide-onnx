@@ -888,8 +888,16 @@ Report-only findings:
   for human review.
 - Renderer time at full expansion: analysis 128–237 s, search 1510–2751 s, final delivery 251–517 s; 7–8 single
   delivery renders, 803–974 ms per frame, about 5× the baseline's analysis plus render.
+- Colour (report-only; no colour gate): the controller changes no colour control, but colour follows the endpoint
+  in two ways. PTW builds its white target from the frame amplitude, and clipping at the ceiling bleaches colour. On
+  the 12 most-lowered captured frames per clip, formed highlight chromaticity differs from the baseline by median
+  Δu′v′ 0.0000–0.0043 per clip (unchanged frames: exactly 0). Every pixel differing by more than 0.004 has a
+  baseline channel at or above 0.97·H, and the controller is closer to the source colour in 94.7% (Dune) and
+  99.4% (Cat in the Hat) of them, a median shift from the source of 0.013 against 0.040 and 0.001 against 0.007.
 
-Review index with timestamps for each run: `rc-v1/qualification/REVIEW.md`.
+Review index with timestamps for each run: `rc-v1/qualification/REVIEW.md`. Human review (user, 2026-11-26): every
+pair reviewed, no defects; contrast, luminance, colour and separation judged good. Its cost is not accepted for
+shipping (user, 2026-11-26).
 
 Controller stage resources on the frozen 53-frame Minecraft workload (`rc-v1/resources-controller/`, schema
 rc-resources/3, protocol SHA-256 `6e384f99bb9c280c4ceea249a5806183e65e294b9cc1164c1db83a333a034c85`, summary
@@ -943,8 +951,45 @@ The recorded outcome rules make that a hard failure.
 Domain decision: at zero expansion the formed image does not reach the ceiling, so its reconstruction overshoot is
 the same at every ceiling; on these windows the failure cannot recur from 750 nits up. RC-v1 supports Highlight
 Ceiling 750–2000 nits (1250 and 1750 bracketed, not run); more saturated content can still trip the same failure
-wherever 0.97·H falls below its zero-expansion reconstruction peak. 500 nits is unsupported under the current rule.
-Proposed revision for review, not adopted: treat frames whose zero-expansion delivery already needs the guard as
-constraint-limited, plan zero expansion there and judge them by the 1-code preservation gate; that needs a fresh
-independent evaluation. Protocol SHA-256s: H500 `91934d18…cccc`, H750 `6e742984…9adb`, H1500 `dbc65adb…e527`,
+wherever 0.97·H falls below its zero-expansion reconstruction peak. 500 nits is unsupported under the original rule.
+Revision approved on 2026-11-26 and evaluated in the next section: treat frames whose zero-expansion delivery already
+needs the guard as constraint-limited, plan zero expansion there and judge them by the 1-code preservation gate.
+Protocol SHA-256s: H500 `91934d18…cccc`, H750 `6e742984…9adb`, H1500 `dbc65adb…e527`,
 H2000 `2c670350…ccc2`; reports: H750 `8547c2f7…9978`, H1500 `c0c077b2…9aa5`, H2000 `066243dd…1bbd`.
+
+### 500-nit constraint-limited revision
+
+Approved by the user on 2026-11-26 and implemented at commit `aff343e053`. The guard search is unchanged until every
+frame still guarded sits at zero expansion; one all-zero probe then classifies them. Frames whose guard action
+persists at zero are constraint-limited: planned at zero expansion and exempt from the guard-free condition, with
+every frame of their span captured and scored against the 1-code limit. Hits that do not persist at zero remain a
+hard failure. The full-clip protocol has no per-frame scoring and rejects constraint-limited frames.
+
+Fresh evaluation `rc-v1/ceiling-eval-v3-h500/` (schema rc-contact-eval/4; protocol SHA-256 `e5aac283…2321`, dataset
+`fresh-h500/dataset.json` `86042c82…d0e2`): full expansion at H500, guard rule with 0.5 s recovery against the
+analytic baseline. Windows follow a rule fixed before any outcome: every untouched title with tagged BT.709
+limited-range 4:2:0 SDR at least 1920 wide and 48 s long, at [32,48) and [80,96) s. Only Clayface, Spider-Man: Brand
+New Day and Stick S2 qualify; the other eleven untouched titles lack the transfer tag the controller requires.
+VisionQuest [32,48) s is rerun as the development case and is not independent evidence.
+
+| Window | Role | Probes | Constraint-limited frames | Controller mean amplitude (nits) | Controller worst loss (codes) | Controller decoded peak (nits) | Analytic worst loss (codes) | Analytic samples over 1 code (of 16) |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| VisionQuest [32,48) | development | 7 + zero | 12 | 174.3 | 1.087 | 485.0 | 15.56 | 16 |
+| Clayface [32,48) | fresh | 7 + zero | 2 | 497.9 | 0.620 | 485.1 | 9.60 | 12 |
+| Clayface [80,96) | fresh | 7 | 0 | 961.3 | 0.000 | 484.9 | 6.11 | 5 |
+| Spider-Man [32,48) | fresh | 7 | 0 | 370.2 | 0.166 | 485.0 | 6.62 | 12 |
+| Spider-Man [80,96) | fresh | 8 | 0 | 745.9 | 0.023 | 484.7 | 5.73 | 7 |
+| Stick S2 [32,48) | fresh | 7 | 0 | 259.0 | 0.000 | 485.1 | 8.79 | 6 |
+| Stick S2 [80,96) | fresh | 7 | 0 | 254.6 | 0.023 | 484.9 | 14.59 | 14 |
+
+Registered result (report SHA-256 `ff3a0bc1…bcea`): the guard rule fails. Every search converges, and on the six
+fresh windows the controller passes every gate: no sample over the limit, no guarded frame outside the limited set,
+peaks within 0.97·H. Clayface [32,48) exercises the revision: 2 constraint-limited frames, each scored, worst
+0.620 codes. The analytic baseline averages 975–1293 nits of amplitude and guards 131–383 frames per window.
+VisionQuest fails: its 12 constraint-limited frames match the earlier all-zero probe, and the guard's action at
+zero expansion loses 1.087 codes on one tile at frame 348 (0.921 at frame 346). No endpoint avoids it, so the
+failure belongs to this content at this ceiling, not to the search.
+
+Domain decision: 500 nits stays unsupported. The revision removes unresolved searches, but content like VisionQuest
+cannot meet the 1-code gate at 500 nits under any amplitude. Supporting 500 would need a user decision on how such
+content is handled. The revision leaves 750–2000 unchanged: no window there needed the zero probe.

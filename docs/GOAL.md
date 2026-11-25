@@ -45,8 +45,9 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   by the guard rule, with immediate reductions and 0.5 s exponential recovery (cut reset). No SD-net
   for this target. **Phase 5 done (2026-11-26):** every registered gate passes on five full-clip runs
   ([results](research/rc-v1-calibration-results.md#full-clip-qualification-of-the-guard-rule-controller)).
-  Next: the human readiness review of `rc-v1/qualification/REVIEW.md`, then the separate ship/default
-  decision. Highlight Ceiling 750–2000 is supported; 500 needs an approved rule revision first.
+  Readiness review passed (user, 2026-11-26: no defects in any pair). Its ~8× cost is not accepted
+  for shipping, and production delivery is unqualified; both precede any ship/default decision.
+  Highlight Ceiling 750–2000 is supported; 500 stays unsupported after the approved revision.
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
   remain linked below. Current work is Gate2: lossless-reference domain/clip/temporal qualification.
@@ -493,8 +494,9 @@ the cited archived state-aware goal; continue to bounded calibration, not teache
   decoded bounds. The complete3672-frame H1000 title also passes. Numerical preservation acceptance
   and a supported-domain decision remain open; measured points are not universal source/H proof.
   **RC-v1 controller domain (2026-11-26):** 750–2000 nits supported (full clips at 1000, bright
-  windows at 750/1500/2000); 500 unsupported, where the guard rule is unresolved because zero-
-  expansion delivery already needs the guard ([results](research/rc-v1-calibration-results.md#highlight-ceiling-domain-of-the-guard-rule-controller)).
+  windows at 750/1500/2000); 500 unsupported. The approved constraint-limited revision resolves every
+  search and passes six fresh windows, but VisionQuest's zero-expansion delivery loses 1.087 codes
+  ([results](research/rc-v1-calibration-results.md#500-nit-constraint-limited-revision)).
 - [x] Fix the temporal engineering baseline for standalone RC comparisons. Use the feasible
   amplitude at each source PTS, with 0 s added recovery and no delay on budget/ceiling reductions.
   Preserve the existing shot-white, cut and flash rules. Weight expansion-field errors by source
@@ -593,7 +595,8 @@ remains unqualified.
 **Gate2 after the 2026-11-25 decisions:** the 1-code preservation limit and the timestamp-based
 policy (immediate reductions, 0.5 s exponential recovery, cut reset) are approved. Learned temporal
 deviation and learned quality/cost gain do not apply to the exact controller. The RC-v1 ceiling
-domain is 750–2000 nits (2026-11-26). Still open: resource budgets.
+domain is 750–2000 nits (2026-11-26). Still open: resource budgets; the controller's ~8× cost is not
+accepted for shipping (user, 2026-11-26).
 
 **Current review decision: do not advance to supervision.** The reference guard passed the named
 delivery checks; that is not absolute preservation approval. Candidate A failed local non-regression,
@@ -691,26 +694,38 @@ its peak memory.
 
 ### 6. RC-v1 decision
 
-- [ ] Review meaningful HDR results with the user for defects and readiness, not preference-fit
+- [x] Review meaningful HDR results with the user for defects and readiness, not preference-fit
   supervision; show constraint-limited/no-op cases honestly without asking for nonexistent changes.
-  Prepared: `rc-v1/qualification/REVIEW.md` lists each run's files and the moments to inspect:
-  baseline worst losses, deepest reductions, largest controller-added steps and the 50% no-op.
+  `rc-v1/qualification/REVIEW.md` lists each run's files and the moments to inspect: baseline worst
+  losses, deepest reductions, largest controller-added steps and the 50% no-op. **Reviewed (user,
+  2026-11-26):** every pair, no defects; contrast, luminance, colour and separation judged good.
 - [x] Record a qualified/rejected RC-v1 decision against the frozen gates and supported domain.
   A qualified decision requires the real trained package and standalone full-clip evidence. Under
   the 2026-11-25 decision the RC-v1 amplitude package is the exact controller: script and renderer
   hashes, protocol and full-clip evidence.
-  **Decision (2026-11-26): qualified against the registered gates, conditional on the human
-  readiness review** accepting the reported temporal steps and cost. Supported domain: Highlight
+  **Decision (2026-11-26): qualified** against the registered gates. The readiness review found no
+  defects in any pair, including the largest controller-added steps; the cost, about 8× one delivery
+  render, is not accepted for shipping (user, 2026-11-26). Supported domain: Highlight
   Ceiling 750–2000 nits (full clips at 1000, bright windows at 750/1500/2000), J1.6, chroma 1.25,
   PTW on at 0.25, protections on, Highlight Expansion 0.5 and 1, BT.709 limited-range tagged 4:2:0
   SDR sources, lossless reference delivery. Everything else is unqualified, including 500 nits,
   other control settings and CQ16 production delivery.
+- [ ] Cut the controller's cost before any shipping decision: the user rejected about 8× one delivery
+  render (2026-11-26). The search's full-clip delivery renders dominate; the budget is the user's.
 - [ ] Obtain a separate decision before shipping, changing production defaults or reopening
   backend/UI integration. Preserve the paused skin review and its three saved judgments.
 
 Human inspection complements numerical qualification; it cannot turn a failed hard gate into a
 pass. Failed candidates lead to an explicit revision and fresh independent evaluation, not silent
 threshold relaxation or repeated tuning on the same held-out titles.
+
+### Future — model control of colour per shot
+
+- [ ] User requirement (2026-11-26), not active work: the model should ideally also control Chroma
+  Expansion and Path to White per shot, not only the amplitude. RC-v1 holds them fixed (chroma 1.25,
+  PTW on at 0.25) and its gates measure luminance only, so this needs its own targets, colour gates
+  and qualification. Both already move with the amplitude: PTW builds its white target from the frame
+  amplitude, and ceiling clipping bleaches colour.
 
 ### Deferred — backend/UI integration and qualification
 
