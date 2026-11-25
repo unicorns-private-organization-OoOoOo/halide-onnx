@@ -17,8 +17,12 @@ for row in rows:
     if row["test"] != "white":
         continue
     raw = np.asarray(row["raw"])
-    expected = np.r_[state.update((raw[:3], raw[3], raw[4]), cut=row["cut"])]
-    maximum = max(maximum, float(np.max(np.abs(np.asarray(row["device"]) - expected))))
+    expected = np.r_[state.update((raw[:3], raw[3], raw[4]), cut=row["cut"], flash=row["flash"])]
+    for backend in ("device", "cpu"):
+        actual = np.asarray(row[backend])
+        if not np.isfinite(actual).all():
+            raise SystemExit(f"non-finite {backend} white at frame {row['index']}")
+        maximum = max(maximum, float(np.max(np.abs(actual - expected))))
 if maximum > 1e-5:
     raise SystemExit(f"device ShotWhite differs from reference by {maximum:.9g}")
 print(f"device ShotWhite max absolute difference {maximum:.9g}")

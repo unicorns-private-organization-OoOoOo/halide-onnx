@@ -116,7 +116,7 @@ def main():
     for row in temporal_rows:
         if row["test"] == "white":
             raw = np.array(row["raw"])
-            expected = state.update((raw[:3],raw[3],raw[4]),cut=row["cut"])
+            expected = state.update((raw[:3],raw[3],raw[4]),cut=row["cut"],flash=row["flash"])
             expected = np.r_[expected[0],expected[1:]]
             row.update(python_held=expected.tolist(),cpu_vs_python=delta(row["cpu"],expected),
                        device_vs_python=delta(row["device"],expected))
