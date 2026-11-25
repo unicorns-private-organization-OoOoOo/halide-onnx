@@ -9,6 +9,9 @@ from ctypes import wintypes
 from pathlib import Path
 
 import rc_calibrate as C
+from rc_p010_stream import P010HashStream
+
+MODES = ("legacy", "rc_analysis", "rc_cq16", "rc_reference", "rc_delivery")
 
 
 class Memory(ctypes.Structure):
@@ -128,9 +131,25 @@ def run(command,log):
             "sampled_gpu_peak_bytes": gpu_peaks, "gpu_samples": gpu_samples}
 
 
+def options(mode, plan, prefix):
+    if mode == "rc_analysis":
+        return ["--rc-observe", prefix]
+    planned = [] if mode == "legacy" else ["--rc-plan", plan, "--rc-observe", prefix]
+    return ["--ptw-strength", .25, *planned, *(["--rc-reference-delivery"] if mode in ("rc_reference", "rc_delivery") else [])]
+
+
+def measure(mode, command, log, size):
+    if mode != "rc_delivery":
+        return run(command, log)
+    with P010HashStream() as stream:
+        record = run(command + ["--dump-p010", stream.path], log)
+        return {**record, "packed": stream.finish(size)}
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--modes", nargs="+", choices=MODES, default=["legacy", "rc_cq16", "rc_reference"])
     args = parser.parse_args()
     root = C.ROOT / "cmake-build-director/rc-v1/phase2"
     work = args.work
@@ -143,18 +162,21 @@ def main():
     if [r["frame"] for r in analysis if r["cut"]] != [0] or any(r["flash"] for r in analysis):
         raise RuntimeError("resource comparison requires the pinned single-shot no-flash window")
     plan = root / "minecraft/reference.plan"
-    profile = {"schema": "rc-resources/2", "scope": "native fixed-control characterization; no trained model",
+    height = 2*round(source["crop"][1]*1920/source["crop"][0]/2)
+    profile = {"schema": "rc-resources/3", "scope": "native fixed-control characterization; no trained model",
                "source": source, "renderer_sha256": C.sha(C.BIN / "state_aware_gpu.exe"), "plan_sha256": C.sha(plan),
                "historical_renderer_sha256": manifest["renderer_sha256"], "repeats": 3,
                "warmup": "first whole workload per mode recorded separately; later repeated runs include process initialization",
                "statistic": "pipeline milliseconds/frame median and range; process total separate",
-               "modes": ["legacy", "rc_cq16", "rc_reference"], "priority": "BelowNormal", "cpu_quota": "none",
+               "modes": args.modes, "priority": "BelowNormal", "cpu_quota": "none",
                "memory_envelope_bytes": 2147483648, "sample_interval_seconds": .1,
                "inter_run_settle_seconds": 2, "preflight_sample_interval_seconds": 1,
                "host_memory": "sampled private; OS peak working set observed before exit",
                "gpu_memory": "per-process WDDM PDH Dedicated Usage, Shared Usage, Total Committed; sampled maxima, not allocation peak guarantees",
                "accounting": "host/private and shared GPU memory may overlap; do not sum these counters",
-               "acceptance_budgets": "unresolved; characterization only"}
+               "acceptance_budgets": "unresolved; characterization only",
+               "rc_analysis": "controller source analysis: no plan, observe only",
+               "rc_delivery": "rc_reference plus the controller's named-pipe SHA-256 P010 stream"}
     (work / "protocol.json").write_text(json.dumps(profile, indent=2) + "\n")
     records = []
     for repeat in range(-1, 3):
@@ -175,14 +197,10 @@ def main():
             prefix = work / f"{mode}-{repeat+1}"
             command = [C.BIN / "state_aware_gpu.exe", "--input", source["path"], "--output", prefix.with_suffix(".mkv"),
                        "--width", 1920, "--crop", ":".join(map(str,source["crop"])), "--start", source["start"],
-                       "--seconds", source["seconds"], "--ptw-strength", .25]
-            if mode != "legacy":
-                command += ["--rc-plan", plan, "--rc-observe", prefix]
-            if mode == "rc_reference":
-                command += ["--rc-reference-delivery"]
+                       "--seconds", source["seconds"], *options(mode, plan, prefix)]
             record = {"mode": mode, "repeat": repeat, "gpu_preflight": gpu,
                       "available_physical_bytes": memory.available, "command": list(map(str,command)),
-                      **run(command,prefix.with_suffix(".log"))}
+                      **measure(mode, command, prefix.with_suffix(".log"), len(analysis)*1920*height*3)}
             if record["native"]["frames"] != len(analysis):
                 raise ValueError("resource workload frame count mismatch")
             records.append(record)
