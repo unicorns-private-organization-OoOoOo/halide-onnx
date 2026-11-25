@@ -854,5 +854,55 @@ the limit on 10 of 64 samples, sits just 7–109 nits of mean amplitude above it
 learned authority for this target. Reports: `contact-eval/report.json` SHA-256 `b248c576aa0686730de621b7f1491b9601745f911ccc6268323993a46983a3ac`,
 `guard-eval/report.json` `14e0fdc79ed997e2393638348ce7025710add66c913141ca7fd4b77265b331a3`.
 
-**Next TODO:** user decision on the recovery constant (temporal policy) and on adopting the guard rule as the RC-v1
-controller, then phase 5 on it: frozen full clips, latency and memory, archive.
+**Next TODO (resolved 2026-11-25):** the user adopted the guard rule with 0.5 s recovery as the RC-v1 controller.
+
+### Full-clip qualification of the guard-rule controller
+
+Registered protocol `rc-v1/qualification/protocol.json` (schema rc-v1-qualification/1, SHA-256
+`61a5500078820493991014e7c51f2b77b12e00e3df688fe027b5308e1ffdf327`; renderer `2b30e619…c53c73`; scripts at commit
+`54dd1b47c7`). Four untouched, fully tagged BT.709 trailers run whole at full Highlight Expansion, plus Oak Street at
+50%. The controller is amount × source-analytic capacity, lowered by the guard-free bisection, with immediate
+reductions, 0.5 s recovery and cut reset. Settings: J1.6, H1000, chroma 1.25, PTW on at 0.25, protections on. The
+baseline delivers the unlowered request through the same lossless reference path. Every 48th frame is scored with
+the pilot metric against the 1-code limit. Wall time 6 h 22 min in serial 900-s jobs.
+
+| Run | Frames (cuts) | Probes | Mean amplitude, controller / baseline (nits) | Samples over 1 code | Worst loss (codes) | Baseline guarded / contact frames | Within-shot p95 step (nits) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Dune: Part Two | 3600 (80) | 7 | 921 / 1109 | 0 / 21 of 75 | 0.19 / 9.46 | 921 / 889 | 41.3 / 14.8 |
+| A Quiet Place: Day One | 2351 (28) | 8 | 904 / 1121 | 0 / 10 of 49 | 0.23 / 11.14 | 775 / 598 | 58.1 / 61.0 |
+| The Cat in the Hat | 3524 (87) | 8 | 753 / 1013 | 0 / 29 of 74 | 0.42 / 5.73 | 1746 / 1454 | 41.5 / 15.4 |
+| The End of Oak Street | 2286 (39) | 7 | 1099 / 1132 | 0 / 1 of 48 | 0.03 / 1.19 | 98 / 71 | 24.9 / 37.2 |
+| Oak Street at 50% | 2286 (39) | 1 | 566 / 566 | 0 / 0 of 48 | 0.14 / 0.14 | 0 / 0 | 18.5 / 18.5 |
+
+All four gates pass on every run. Coded-sample identity holds on every frame. Controller decoded peaks are
+969.1–970.1 nits per channel and at most 963.4 nits Y. No delivered frame has guard action or ceiling contact,
+searches converge within 8 probes, and every sample is within the limit (worst 0.42 codes). Report
+`report.json` SHA-256 `cc55ff4a7c0d8561d7f2ae6008a67698dcaa3958a6ef672beb9fc91f2b1240a5`.
+
+Report-only findings:
+- Amplitude cost at full expansion: 3–26% less mean amplitude than the baseline; 24–75% of frames are unchanged.
+  At 50%, Oak Street needs no lowering: one probe, identical to the baseline.
+- Temporal: the controller adds 36, 40, 46, 2 and 0 within-shot steps over 100 nits beyond the baseline's, at most
+  1.7% of within-shot transitions. The largest are one-frame immediate reductions of up to 649 nits where the baseline
+  holds full expansion, e.g. Dune 02:19.973, 1297 → 648. No temporal tolerance is approved; these moments are listed
+  for human review.
+- Renderer time at full expansion: analysis 128–237 s, search 1510–2751 s, final delivery 251–517 s; 7–8 single
+  delivery renders, 803–974 ms per frame, about 5× the baseline's analysis plus render.
+
+Review index with timestamps for each run: `rc-v1/qualification/REVIEW.md`.
+
+Controller stage resources on the frozen 53-frame Minecraft workload (`rc-v1/resources-controller/`, schema
+rc-resources/3, protocol SHA-256 `6e384f99bb9c280c4ceea249a5806183e65e294b9cc1164c1db83a333a034c85`, summary
+`6a7d0029b0e10ab769951a5af771e4de9ae0e685925a7a9b918561064e543344`; quiet GPU preflight, warm-up plus three repeats):
+
+| Stage (mode) | Pipeline ms/frame, median | Process seconds | Sampled private (GiB) | GPU dedicated / shared (GiB) |
+|---|---:|---:|---:|---:|
+| Production render (`legacy`) | 48.6 | 2.9–4.3 | 1.46 | 1.01 / 0.16 |
+| Source analysis (`rc_analysis`) | 60.8 | 3.4–3.5 | 1.47 | 0.99 / 0.16 |
+| Search probe (`rc_reference`) | 84.2 | 12.9–14.3 | 1.50 | 1.02 / 0.16 |
+| Final delivery with P010 hash (`rc_delivery`) | 99.3 | 15.2–15.4 | 1.49 | 1.02 / 0.16 |
+
+Stages run as serial processes, so the controller's peak memory is one delivery render's. Analysis plus 7–8 probes
+plus delivery is 750–834 ms/frame on this workload, consistent with the 803–974 ms/frame full-clip totals. The
+current renderer is 4–8% slower than the `resources-reference-v3` build on the shared modes. Budgets remain
+unresolved; these are characterization figures, not acceptance.

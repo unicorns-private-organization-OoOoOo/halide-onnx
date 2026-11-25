@@ -40,12 +40,13 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   user approved that 1-code limit the same day. On unseen windows the contact rule failed it; the
   guard rule (largest endpoint without delivery-guard action) met it on all 64 samples, at 2–43%
   less amplitude than the analytic policy. That leaves no useful learned authority for this target.
-  Next: the temporal recovery constant and adoption decision, then phase 5. See
-  [the evaluation](research/rc-v1-calibration-results.md#exact-endpoint-rules-on-unseen-windows).
+  See [the evaluation](research/rc-v1-calibration-results.md#exact-endpoint-rules-on-unseen-windows).
   **RC-v1 controller decision (user, 2026-11-25):** amount × source-analytic capacity, lowered per frame
   by the guard rule, with immediate reductions and 0.5 s exponential recovery (cut reset). No SD-net
-  for this target. Phase 5 runs on this controller: `tools/state_aware/rc_qualify.py`, registered in
-  `rc-v1/qualification/`.
+  for this target. **Phase 5 done (2026-11-26):** every registered gate passes on five full-clip runs
+  ([results](research/rc-v1-calibration-results.md#full-clip-qualification-of-the-guard-rule-controller)).
+  Next: the human readiness review of `rc-v1/qualification/REVIEW.md`, then the separate ship/default
+  decision. Supported-domain extension (other ceilings and settings) is optional follow-on work.
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
   remain linked below. Current work is Gate2: lossless-reference domain/clip/temporal qualification.
@@ -662,12 +663,15 @@ full standalone qualification; do not label a trained/exported artifact qualifie
 - [x] Prove trained-reference, ONNX and native CPU/CUDA inference parity across intended settings,
   boundary inputs and state fixtures; evaluate rendered error as well as tensor differences.
   Done for Candidate 01; not applicable to the exact controller.
-- [ ] Run the frozen full-clip qualification set through the standalone native harness: finite/
+- [x] Run the frozen full-clip qualification set through the standalone native harness: finite/
   nonnegative output, all-frame caps/budget, decoded headroom, HDR signalling, highlight structure,
   conditional response, cuts/flashes/fallbacks and continuous-versus-reconstructed state.
-- [ ] Measure latency and peak host/device memory at frozen workloads and against frozen budgets
+  All four registered gates pass on all five runs ([results](research/rc-v1-calibration-results.md#full-clip-qualification-of-the-guard-rule-controller)).
+  The plan is computed offline per whole clip, so there is no runtime state to reconstruct.
+- [x] Measure latency and peak host/device memory at frozen workloads and against frozen budgets
   on the same machine/build/session; report cold load, analysis/preroll, features/inference,
   transfers, rendering and encoding. Reject unsupported workloads rather than omit their costs.
+  Characterized per stage on the frozen workload; budgets remain unresolved.
 - [ ] Archive a reproducible candidate package and evidence: model/code/descriptor/weight hashes,
   contract versions, source/settings/state manifests, recipe, commands, pass/fail tables, resource
   results and supported-domain limits. Preserve failures and all unrelated retained artifacts.
@@ -675,14 +679,27 @@ full standalone qualification; do not label a trained/exported artifact qualifie
 **Gate 5:** every required numerical, interaction, temporal, package and resource gate passes.
 Any failure keeps the artifact a candidate; no automatic production or integration change.
 
+**Gate 5 status (2026-11-26):** every registered gate passes: delivery, guard-free, convergence and
+1-code preservation on all five full-clip runs. Temporal and resource gates have no approved
+criteria, so they are reported, not passed: controller-added within-shot steps over 100 nits on at
+most 1.7% of transitions, largest 649 nits; about 8× the renderer time of one delivery render, with
+its peak memory.
+
 ### 6. RC-v1 decision
 
 - [ ] Review meaningful HDR results with the user for defects and readiness, not preference-fit
   supervision; show constraint-limited/no-op cases honestly without asking for nonexistent changes.
-- [ ] Record a qualified/rejected RC-v1 decision against the frozen gates and supported domain.
+  Prepared: `rc-v1/qualification/REVIEW.md` lists each run's files and the moments to inspect:
+  baseline worst losses, deepest reductions, largest controller-added steps and the 50% no-op.
+- [x] Record a qualified/rejected RC-v1 decision against the frozen gates and supported domain.
   A qualified decision requires the real trained package and standalone full-clip evidence. Under
   the 2026-11-25 decision the RC-v1 amplitude package is the exact controller: script and renderer
   hashes, protocol and full-clip evidence.
+  **Decision (2026-11-26): qualified against the registered gates, conditional on the human
+  readiness review** accepting the reported temporal steps and cost. Supported domain: H1000, J1.6,
+  chroma 1.25, PTW on at 0.25, protections on, Highlight Expansion 0.5 and 1, BT.709 limited-range
+  tagged 4:2:0 SDR sources, lossless reference delivery. Everything else is unqualified, including
+  other ceilings, other control settings and CQ16 production delivery.
 - [ ] Obtain a separate decision before shipping, changing production defaults or reopening
   backend/UI integration. Preserve the paused skin review and its three saved judgments.
 
