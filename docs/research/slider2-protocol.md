@@ -1,9 +1,12 @@
 # Slider session 2: per-shot colour and white
 
-Status: pre-registered 2026-11-26, not yet rated. The machine-readable record is in `G:/state-aware/slider2/key/`:
+Status: pre-registered 2026-11-26; rendered and assembled 2026-11-27; not yet rated. The machine-readable record is
+in `G:/state-aware/slider2/key/`:
 - `preregistration.json`, sha256 `10e3527a39e44040c31bc585fb2fca9043e026e7f4fb1bc72b35365830c1368f`;
 - `shots.json`, sha256 `7df9c50c08956c0e0e0eb819ad6f2155fb7ea628978c4c5c90ad21b82e3b3cd8`;
-- `amendment-1.json`, sha256 `5213b0b7c8828c414d4e1bdedb5dec99bdc860580d9c5285a8667bbd248338a6`.
+- `amendment-1.json`, sha256 `5213b0b7c8828c414d4e1bdedb5dec99bdc860580d9c5285a8667bbd248338a6`;
+- `confirmation-1.json`, sha256 `05e9393acb827d5d8811071cdf8a50444faa316314827e2f1d9090fc981913ca`;
+- `amendment-2.json`, sha256 `88baa28b99b7412cfad4f176b8445b27ffcc881ff56fdfe76c38cc642eea50c4`.
 
 Tools: `tools/state_aware/slider2_session.py` (plan, amend, render, assemble, score) and `slider_grid_view.py` with
 `slider_grid_view.lua`.
@@ -29,7 +32,7 @@ The user chose D2 (b) on 2026-11-26: per-shot colour learned from the user's own
   - each shot passes brightness2's 144-frame timing and crop proofs.
 - **Why 300 s apart:** retest 1 used 600 s. With the exposure exclusions, Walter Mitty has only four positions
   600 s apart.
-- **Colour signalling:** Arrival, Ratatouille, The Revenant and Walter Mitty lack colour tags and are read as
+- **Colour signalling:** Arrival, Ratatouille, The Revenant and Walter Mitty lack complete colour tags and are read as
   BT.709 limited range under the user's brightness2 authorization. Sicario and Lord of War signal it.
 
 **Amendment 1** (before any affected render and any rating): every shot uses its film's crop.
@@ -64,6 +67,8 @@ The user chose D2 (b) on 2026-11-26: per-shot colour learned from the user's own
     per-frame output maximum and mean over all 30 cells.
   - Checks: `render_calib2.probe_output` verifies codec, tags, geometry, frame count and the SEI on key frames,
     and each copy to G: is digest-checked.
+- **Result (2026-11-27):** all 30 shots `hdr_verified`, with 900 of 900 cells passing delivery verification, in
+  9.9 hours of serial rendering. MaxCLL per shot ranges from 38 to 982 nits. The set takes 5.0 GB.
 
 ## Verification before rendering the set
 
@@ -71,6 +76,12 @@ The user chose D2 (b) on 2026-11-26: per-shot colour learned from the user's own
   to 641 nits with chroma. The guard did not lower any frame in this shot.
 - **Viewing transcode:** 48 frames of a lossless RC delivery through the same settings give 59 dB PSNR on Y, U
   and V, so no colour conversion is hidden in it.
+- **Partly tagged films:** The Revenant tags only range and matrix. Its first window (x12) carried BT.709 primaries
+  and transfer only inside the HEVC stream; its MKV Colour element listed matrix and range alone, and the renderer
+  refused the source. Windows now declare all four on the frames (`setparams`), as registered. x02 and x04
+  (Ratatouille and Arrival tag only range) and x09 (Sicario, fully tagged) were extracted before the fix and passed
+  the same check, which requires the renderer to read all four as BT.709 limited. The frame check still proves
+  every window identical to the film.
 - **Viewer dry run** on the real mpv window, using x02 under a dry-run ID: the seeded start cell, all four arrows,
   both marks with their bars, the logged record, resume and stop each behaved as designed.
 - **ReShade:** the user's ReShade install injects into mpv through `C:\mpv\dxgi.dll` and draws an "SDR Analysis
@@ -87,6 +98,10 @@ The user chose D2 (b) on 2026-11-26: per-shot colour learned from the user's own
   IDs, 30 in total.
 - **Blinding:** neutral IDs, seeded order and seeded start cells; position bars without values; a fixed window
   title.
+- **Amendment 2** (2026-11-27, before any rating): a verification printout showed part of the first sitting-2 key
+  (b01–b22) in the session transcript, whose render log also names each shot's sitting. That assembly is void (kept
+  as `key/sitting2_key.voided.json`). Sitting 2 was re-assembled with seed 202611272 in place of `SEED + 2`; no
+  neutral ID maps to the same shot as before. Sitting 1 is unchanged. The new key is not displayed before scoring.
 - **Keys:**
   - Left/Right colour, Up/Down white, Enter accepts.
   - `r` marks a clip recognised from an earlier sitting.

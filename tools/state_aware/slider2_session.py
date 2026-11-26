@@ -345,7 +345,7 @@ def assemble(args):
     missing = [i for i in ids if not (args.session / "render" / i / "provenance.json").exists()]
     if missing:
         raise SystemExit(f"not rendered yet: {missing}")
-    rng = random.Random(SEED + n)
+    rng = random.Random(SEED + n if args.seed is None else args.seed)
     rng.shuffle(ids)
     viewings, mapping = [], {}
     for index, shot_id in enumerate(ids, 1):
@@ -413,6 +413,7 @@ def main():
     parser.add_argument("--ffmpeg", default=shutil.which("ffmpeg"))
     parser.add_argument("--ffprobe", default=shutil.which("ffprobe"))
     parser.add_argument("--evidence", help="amend: the image showing why the amendment is needed")
+    parser.add_argument("--seed", type=int, help="assemble: shuffle seed set by an amendment, replacing SEED + sitting")
     args = parser.parse_args()
     if args.step == "assemble" and not args.sitting:
         parser.error("assemble needs --sitting")
