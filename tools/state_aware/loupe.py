@@ -331,7 +331,7 @@ def probe(path, ffprobe):
 
 
 def decode_frames(path, cache, role, width, height, fps, start=0.0, crop=None,
-                  count=3, ffmpeg="ffmpeg", metadata=None, reuse=()):
+                  count=3, ffmpeg="ffmpeg", metadata=None, reuse=(), stride=None):
     """Serial CPU decode, cached locally as RGB uint16. R,G,B order is unchanged."""
     path = Path(path)
     stat = path.stat()
@@ -341,8 +341,8 @@ def decode_frames(path, cache, role, width, height, fps, start=0.0, crop=None,
         raise ValueError(f"HDR file cannot be used as SDR reference: {path}")
     if role == "hdr" and transfer != "smpte2084":
         raise ValueError(f"expected stored PQ render: {path} ({transfer})")
-    stride = round(2 * fps)
-    select = "+".join(f"eq(n,{i * stride})" for i in range(count))
+    step = stride or round(2 * fps)
+    select = f"not(mod(n,{step}))" if stride else "+".join(f"eq(n,{i * step})" for i in range(count))
     filters = [f"select='{select}'"]
     if crop:
         filters.append("crop=" + ":".join(map(str, crop)))
@@ -373,7 +373,7 @@ def decode_frames(path, cache, role, width, height, fps, start=0.0, crop=None,
     stored = np.load(output, mmap_mode="r", allow_pickle=False)
     if stored.shape != (count, height, width, 3) or stored.dtype != np.dtype("<u2"):
         raise ValueError(f"invalid cached RGB frame array: {output}")
-    return {"array": str(output), "identity": identity, "offset_frames": [i * stride for i in range(count)]}
+    return {"array": str(output), "identity": identity, "offset_frames": [i * step for i in range(count)]}
 
 
 def slider_constraints(record):
