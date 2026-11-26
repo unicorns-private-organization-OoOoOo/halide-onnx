@@ -54,7 +54,7 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   Highlight Ceiling 750–2000 is supported; 500 stays unsupported after the approved revision.
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
-  remain linked below. Current work is Gate2: lossless-reference domain/clip/temporal qualification.
+  remain linked below. Current work (2026-11-26): colour gates ([design](research/colour-gates-design.md)).
 - On2026-11-17 the user selected a named lossless420/explicit-left first-RC reference profile.
   The opt-in native path passes H500/1000/2000 bounded windows and the complete3672-frame H1000
   calibration title, including coded-sample identity, decoded channel/Y bounds and HDR tags.
@@ -733,13 +733,20 @@ Human inspection complements numerical qualification; it cannot turn a failed ha
 pass. Failed candidates lead to an explicit revision and fresh independent evaluation, not silent
 threshold relaxation or repeated tuning on the same held-out titles.
 
-### Future — model control of colour per shot
+### 7. Colour gates — model control of colour per shot (active)
 
-- [ ] User requirement (2026-11-26), not active work: the model should ideally also control Chroma
-  Expansion and Path to White per shot, not only the amplitude. RC-v1 holds them fixed (chroma 1.25,
-  PTW on at 0.25) and its gates measure luminance only, so this needs its own targets, colour gates
-  and qualification. Both already move with the amplitude: PTW builds its white target from the frame
-  amplitude, and ceiling clipping bleaches colour.
+- [x] User requirement (2026-11-26): the model should ideally also control Chroma Expansion and Path
+  to White per shot, not only the amplitude. RC-v1 holds them fixed (chroma 1.25, PTW on at 0.25) and
+  its gates measure luminance only, so this needs its own targets, colour gates and qualification.
+- [x] Design (2026-11-26): gate inventory C1–C8 from the user's blind A/B verdicts, measurement on the
+  handed-back frames, coupling with amplitude, target options and calibration plan
+  ([design](research/colour-gates-design.md)). Report-only; no threshold set.
+- [ ] E1 measurement tool; calibration P1 (verdict moments over the chroma/PTW grid) and P2 (RC-v1
+  qualification runs at 1.25/0.25), report-only.
+- [ ] User decisions D1–D5: gate inventory, target structure, lower-only, thresholds after
+  calibration, hard versus report-only gates.
+- [ ] E2 per-shot colour controls in the renderer and E3 parity above request 1.3; then targets,
+  controller and full-clip qualification against the approved colour and RC-v1 gates.
 
 ### Deferred — backend/UI integration and qualification
 
@@ -760,18 +767,14 @@ package correctness is in phase 5; application discovery/loading/replacement rem
 
 ## Next-session work order and stopping boundaries
 
-1. Resume unfinished Gate2 work in section5, not completed Gate1 prerequisites. Use the approved
-   opt-in lossless reference profile and explicit-left decoder; preserve production CQ16 defaults.
-2. Review the completed ceiling/local-authority/temporal and native analytic comparisons. Resolve the
-   preservation/usefulness contract before more calibration, teacher selection or fitting. Keep all
-   approved external controls; a proposed predictor/objective revision requires an explicit decision.
-   Reuse identity-matching completed artifacts; source/codec/measurement failures are not training labels.
-3. Calibrate and review the mathematical contract (Gate 2), then review/freeze teacher, splits and
-   qualification gates before generating targets. Teacher choice is still unresolved.
-4. Audit targets, train and evaluate useful candidates, then qualify the actual package on full
-   clips and frozen resource workloads. Review each gate; do not skip ahead after an export passes.
-5. Present evidence for the RC-v1 decision. Backend/UI work and the optional skin review stay parked;
-   no model decision automatically ships, changes production defaults or starts integration.
+1. RC-v1 is qualified: the native guard-rule controller, cost accepted, delivery option A. Do not
+   reopen its gates; colour settings other than 1.25/0.25 need them rerun.
+2. Current work is section 7, colour gates: build E1, run calibrations P1 and P2 report-only, then
+   bring the measured values to the user for D1–D5. Verdicts inform thresholds; never fit to them.
+3. After the decisions: per-shot colour controls in the renderer (E2), parity above 1.3 (E3), targets,
+   controller and full-clip qualification.
+4. Backend/UI integration, the frames-out API and the optional skin review stay parked; no model
+   decision automatically ships, changes production defaults or starts integration.
 
 The user authorized autonomous execution through the phases after each existing phase passes,
 including implementation and bounded calibration. The later instruction that execution is up to
