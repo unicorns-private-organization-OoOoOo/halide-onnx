@@ -47,8 +47,8 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   ([results](research/rc-v1-calibration-results.md#full-clip-qualification-of-the-guard-rule-controller)).
   Readiness review passed (user, 2026-11-26: no defects in any pair). The offline controller's ~8× cost
   was rejected; the native controller re-qualified on the same gates the same day at 1.85× one delivery
-  render ([results](research/rc-v1-calibration-results.md#native-guard-rule-controller)). Accepting that
-  cost and qualifying production delivery both precede any ship/default decision.
+  render ([results](research/rc-v1-calibration-results.md#native-guard-rule-controller)), and that cost
+  is accepted for now (user, 2026-11-26). Qualifying production delivery precedes any ship/default decision.
   Highlight Ceiling 750–2000 is supported; 500 stays unsupported after the approved revision.
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
@@ -597,8 +597,8 @@ remains unqualified.
 **Gate2 after the 2026-11-25 decisions:** the 1-code preservation limit and the timestamp-based
 policy (immediate reductions, 0.5 s exponential recovery, cut reset) are approved. Learned temporal
 deviation and learned quality/cost gain do not apply to the exact controller. The RC-v1 ceiling
-domain is 750–2000 nits (2026-11-26). Still open: resource budgets and acceptance of the native
-controller's cost, 1.85× one delivery render (the offline ~8× was rejected, user, 2026-11-26).
+domain is 750–2000 nits (2026-11-26). The native controller's cost, 1.85× one delivery render, is
+accepted for now (user, 2026-11-26; the offline ~8× was rejected). Still open: resource budgets.
 
 **Current review decision: do not advance to supervision.** The reference guard passed the named
 delivery checks; that is not absolute preservation approval. Candidate A failed local non-regression,
@@ -721,9 +721,9 @@ report `bfffef25…b1a1`): every gate passes at 1.85× one delivery render, peak
   unsmoothed version.
 - [x] Cut the controller's cost: the search runs inside the renderer, 1.85× one delivery render
   instead of 6.82× over the qualification runs (2026-11-26).
-- [ ] User decision: accept the native controller's cost or set a budget. Measured levers left:
-  scene-white histograms ~9.7 ms per formation, the 8-step guard ~19 ms per frame, synchronous device
-  frees (GPU busy 79%).
+- [x] Cost accepted for now (user, 2026-11-26): 1.85× one delivery render. Levers if a budget is set
+  later: scene-white histograms ~9.7 ms per formation, the 8-step guard ~19 ms per frame, synchronous
+  device frees (GPU busy 79%).
 - [ ] Obtain a separate decision before shipping, changing production defaults or reopening
   backend/UI integration. Preserve the paused skin review and its three saved judgments.
 
