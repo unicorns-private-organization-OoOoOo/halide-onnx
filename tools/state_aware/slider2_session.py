@@ -41,6 +41,7 @@ WHITE = (0.0, 0.25, 0.5, 0.75, 1.0)
 AMOUNT, CEILING, TAU = 1.0, 1000, 0.5
 SEED, PER_TITLE, FIRST, GAP, PRIOR_GAP = 20261126, 5, 3, 300, 300
 LOSSLESS_BT709 = "lossless=1:log-level=error:colorprim=bt709:transfer=bt709:colormatrix=bt709:range=limited"
+BT709_FRAMES = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
 PQ_TAGS = ["-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-color_range", "tv"]
 QUIET = ["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
 
@@ -186,7 +187,7 @@ def extract(work, shot, ffmpeg):
     path = work / "window.mkv"
     seek = ["-ss", f"{shot['start']:.3f}", "-i", shot["path"], "-map", "0:v:0", "-an", "-sn", "-frames:v", "144",
             "-fps_mode", "passthrough"]
-    command = [ffmpeg, *QUIET, *seek, "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", LOSSLESS_BT709,
+    command = [ffmpeg, *QUIET, *seek, "-vf", BT709_FRAMES, "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", LOSSLESS_BT709,
                "-pix_fmt", shot["pix_fmt"], path]
     run(command)
     if frames(ffmpeg, seek) != frames(ffmpeg, ["-i", path, "-map", "0:v:0"]):
