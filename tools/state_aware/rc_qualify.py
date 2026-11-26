@@ -20,7 +20,7 @@ STYLE = (1.25, True, .25, True, True)
 SCRIPTS = (__file__, R.__file__, T.__file__, C.__file__)
 
 
-def register(work):
+def register(work, compare):
     work.mkdir(parents=True)
     inventory = json.loads(Path('G:/state-aware/inventory-v2.json').read_text())['sources']
     clips = {}
@@ -33,14 +33,15 @@ def register(work):
             raise ValueError(f'undeclared SDR colour: {title}')
         clips[title] = dict(path=hits[0]['path'], source_sha256=C.sha(hits[0]['path']), width=1920, crop=hits[0]['crop'], start=0, seconds=hits[0]['duration']+1)
     R.save(work/'protocol.json', dict(
-        schema='rc-v1-qualification/1', scope='full-clip standalone qualification of the guard-rule amplitude controller; no fitting',
+        schema='rc-v1-qualification/2', scope='full-clip standalone qualification of the native guard-rule amplitude controller; no fitting',
         clips=clips, runs=RUNS, excluded_titles=EXCLUDED, recovery_seconds=TAU, capture_every=EVERY, limit_pq=LIMIT,
-        controller='amount x source-analytic capacity, lowered by the guard-free bisection with the recovery envelope; J1.6, H1000, chroma 1.25, PTW on 0.25, protections on',
+        controller='renderer --rc-guard-control 0.5 on amount x source-analytic capacity: per frame the highest guard-free point of the request/32 lattice, searched from the previous frame, with immediate reductions, 0.5 s exponential recovery and cut reset; J1.6, H1000, chroma 1.25, PTW on 0.25, protections on',
         baseline='amount x source-analytic capacity through the same lossless reference delivery',
         gates=dict(delivery='coded-sample identity, decoded channel and Y at most 1000 nits, HDR tags and packet timing',
-                   guard_free='no delivered frame with guard action or channel ceiling contact', convergence='search converges within 13 probes',
+                   guard_free='no delivered frame with guard action, channel ceiling contact or constraint limit',
                    preservation='every captured frame within the 1-code worst highlight-tile loss'),
-        report_only='amplitude against the baseline, within-shot amplitude steps, baseline loss, renderer time by stage',
+        report_only='amplitude and within-shot steps against the baseline and the offline controller, attempts per frame, renderer time by stage',
+        compare=dict(report=str(compare), sha256=C.sha(compare)),
         renderer=C.sha(C.BIN/'state_aware_gpu.exe'), scripts=[C.sha(p) for p in SCRIPTS]))
 
 
@@ -51,8 +52,8 @@ def protocol(work):
     return saved
 
 
-def seconds(log):
-    return float(re.search(r'"total_seconds": ([\d.]+)', log.read_text())[1])
+def seconds(log, key='total_seconds'):
+    return float(re.search(rf'"{key}": ([\d.]+)', log.read_text())[1])
 
 
 def step(work):
@@ -66,16 +67,9 @@ def step(work):
         rows, _, raw = R.source_input(clip/'analysis')
         flags = np.loadtxt(clip/'flags.txt', dtype=int, ndmin=2)
         request = amount*raw.clip(0, 1)
-        if not (run/'planned.npz').exists():
-            planned, probes, limited = R.safe_values(run/'search', source, rows, flags, request, amount, 'guard', *STYLE, envelope=lambda v: R.recovery(v, rows, flags, TAU))
-            if limited.any():
-                raise ValueError(f'{title}: constraint-limited frames need per-frame scoring, which this full-clip protocol lacks')
-            np.savez(run/'planned.npz', request=request, planned=planned)
-            return f'searched {title} {amount}: {probes} probes'
-        with np.load(run/'planned.npz') as saved:
-            planned = saved['planned']
         if not (run/'controller/delivery.json').exists():
-            R.deliver(run/'controller', source, rows, flags, planned, amount, *STYLE, capture=EVERY)
+            run.mkdir(exist_ok=True)
+            R.deliver(run/'controller', source, rows, flags, request, amount, *STYLE, capture=EVERY, tau=TAU)
             return f'delivered {title} {amount}'
         for policy in ('controller', 'baseline'):
             prefix = run/policy/'output'
@@ -100,14 +94,18 @@ def steps(amplitude, cut):
 
 def report(work):
     saved = protocol(work)
+    if C.sha(saved['compare']['report']) != saved['compare']['sha256']:
+        raise ValueError('comparison report changed')
+    offline = json.loads(Path(saved['compare']['report']).read_text())['runs']
     runs, passes = {}, True
     for title, amount in RUNS:
-        run = work/title/f'a{round(amount*100):03d}'
+        run, key = work/title/f'a{round(amount*100):03d}', f'{title}@{amount}'
         cut = np.loadtxt(work/title/'flags.txt', dtype=int, ndmin=2)[:, 0]
-        probes = len(list((run/'search').glob('probe-*/probe.npz')))
-        result = dict(frames=len(cut), shots=int(cut.sum()), search_probes=probes,
-                      renderer_seconds=dict(analysis=seconds(work/title/'analysis.log'), search=sum(seconds(run/f'search/probe-{k}/render.log') for k in range(probes)),
-                                            controller=seconds(run/'controller/render.log'), baseline=seconds(run/'baseline/render.log')))
+        result = dict(frames=len(cut), shots=int(cut.sum()),
+                      renderer_seconds=dict(analysis=seconds(work/title/'analysis.log'), controller=seconds(run/'controller/render.log'),
+                                            baseline=seconds(run/'baseline/render.log')),
+                      pipeline_seconds={p: seconds(run/p/'render.log', 'pipeline_seconds') for p in ('controller', 'baseline')},
+                      offline_renderer_seconds=offline[key]['renderer_seconds'])
         for policy in ('controller', 'baseline'):
             rows, score = C.rows(run/policy/'output'), json.loads((run/f'{policy}-score.json').read_text())
             amplitude = np.array([r['amplitude'] for r in rows])
@@ -116,22 +114,28 @@ def report(work):
                                   samples=len(score['samples']), over_limit=sum(s['worst_loss_pq'] > LIMIT for s in score['samples']),
                                   max_worst_loss_pq=max(s['worst_loss_pq'] for s in score['samples']), decoded_max_channel=score['decoded_max_channel'],
                                   decoded_max_y=score['decoded_max_y'])
-        delivery = json.loads((run/'controller/delivery.json').read_text())
+        rows = C.rows(run/'controller/output')
+        attempts = np.array([r['control_attempts'] for r in rows])
         c = result['controller']
-        result['gates'] = dict(delivery=delivery['passes'], guard_free=c['guard_frames'] == 0 and c['contact_frames'] == 0,
-                               convergence=probes <= 13, preservation=c['over_limit'] == 0)
+        c |= dict(attempts=dict(mean=float(attempts.mean()), p95=float(np.quantile(attempts, .95)), max=int(attempts.max())),
+                  limited_frames=sum(r['control_limited'] for r in rows),
+                  offline={k: offline[key]['controller'][k] for k in ('mean_amplitude', 'amplitude_steps')})
+        delivery = json.loads((run/'controller/delivery.json').read_text())
+        result['gates'] = dict(delivery=delivery['passes'], preservation=c['over_limit'] == 0,
+                               guard_free=c['guard_frames'] == 0 and c['contact_frames'] == 0 and c['limited_frames'] == 0)
         passes &= all(result['gates'].values())
-        runs[f'{title}@{amount}'] = result
+        runs[key] = result
     R.save(work/'report.json', dict(protocol=C.sha(work/'protocol.json'), passes=passes, runs=runs))
     print(json.dumps(dict(passes=passes, runs=runs), indent=1))
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Registered full-clip RC-v1 qualification; run step until it prints done.')
+    parser = argparse.ArgumentParser(description='Registered full-clip RC-v1 qualification of the native controller; run step until it prints done.')
     parser.add_argument('stage', choices=('register', 'step'))
     parser.add_argument('--work', type=Path, required=True)
+    parser.add_argument('--compare', type=Path)
     args = parser.parse_args()
-    print(register(args.work) if args.stage == 'register' else step(args.work), flush=True)
+    print(register(args.work, args.compare) if args.stage == 'register' else step(args.work), flush=True)
 
 
 if __name__ == '__main__':

@@ -92,20 +92,20 @@ def recovery(values, rows, flags, tau):
     return out
 
 
-def render(work, source, rows, flags, values, amount, chroma=1.25, ptw=True, strength=.25, shadow=True, sky=True, ceiling=1000, capture=0):
+def render(work, source, rows, flags, values, amount, chroma=1.25, ptw=True, strength=.25, shadow=True, sky=True, ceiling=1000, capture=0, tau=None):
     if len(values)!=len(rows) or len(flags)!=len(rows) or not np.isfinite(values).all() or np.any((values<0)|(values>1)):
         raise ValueError('invalid plan values or timeline coverage')
     work.mkdir(exist_ok=False); prefix=work/'output'; video=prefix.with_suffix('.mkv'); plan=prefix.with_suffix('.plan')
     C.plan(plan,source,rows,flags,[[float(v),1] for v in values],amount=amount,chroma=chroma,ptw=ptw,strength=strength,ceiling=ceiling,shadow=shadow,sky=sky)
     w,h=dims(source)
     with P010HashStream() as st:
-        cmd=[C.BIN/'state_aware_gpu.exe','--input',source['path'],'--output',video,'--width',w,'--crop',':'.join(map(str,source['crop'])),'--rc-plan',plan,'--rc-observe',prefix,'--rc-reference-delivery','--dump-p010',st.path,*(['--rc-dump-every',capture] if capture else [])]
+        cmd=[C.BIN/'state_aware_gpu.exe','--input',source['path'],'--output',video,'--width',w,'--crop',':'.join(map(str,source['crop'])),'--rc-plan',plan,'--rc-observe',prefix,'--rc-reference-delivery','--dump-p010',st.path,*(['--rc-dump-every',capture] if capture else []),*(['--rc-guard-control',tau] if tau is not None else [])]
         C.run(cmd, work/'render.log', timeout=840); packed=st.finish(len(rows)*w*h*3)
     save(work/'render.json',dict(command=list(map(str,cmd)),packed=packed))
     return verify(work, rows, w, h)
 
 
-def deliver(work, source, rows, flags, values, amount, *style, capture=0):
+def deliver(work, source, rows, flags, values, amount, *style, capture=0, tau=None):
     receipt = work/'delivery.json'
     if receipt.exists():
         if not json.loads(receipt.read_text())['passes']:
@@ -114,7 +114,7 @@ def deliver(work, source, rows, flags, values, amount, *style, capture=0):
     if (work/'render.json').exists():
         return verify(work, rows, *dims(source))
     shutil.rmtree(work, ignore_errors=True)
-    return render(work, source, rows, flags, values, amount, *style, capture=capture)
+    return render(work, source, rows, flags, values, amount, *style, capture=capture, tau=tau)
 
 
 RULES = {'contact': ([], lambda r: r['channel_ceiling_contact']),

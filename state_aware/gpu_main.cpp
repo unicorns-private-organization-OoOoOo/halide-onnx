@@ -123,6 +123,7 @@ struct Options {
     int rc_dump_first = 0;
     int rc_dump_count = 0;
     bool rc_reference_delivery = false;
+    std::optional<double> rc_guard_tau;
     std::string order = "D>J>V";
     double start = 0;
     double seconds = -1;
@@ -180,6 +181,7 @@ Options parse(int argc, char** argv)
         else if (key == "--rc-dump-every") o.rc_dump_every = std::stoi(value);
         else if (key == "--rc-dump-first") o.rc_dump_first = std::stoi(value);
         else if (key == "--rc-dump-count") o.rc_dump_count = std::stoi(value);
+        else if (key == "--rc-guard-control") o.rc_guard_tau = std::stod(value);
         else if (key == "--dump-p010") o.dump_p010 = value;
         else if (key == "--skin-look") { if (!state_aware::ParseBudgetScalar(value, o.skin_look)) throw std::runtime_error("--skin-look must be a finite number"); }
         else if (key == "--face-every") o.face_every = std::stoi(value);
@@ -198,7 +200,7 @@ Options parse(int argc, char** argv)
                                  "[--seconds s] [--width 1920] [--crop W:H:X:Y] [--gain 1.6] [--deband-floor 4] [--emult 1] "
                                  "[--look 1.25] [--amp-max 1500] [--budget-factor 1.6] [--display-peak 1000] [--v4-fixes ptw,taper,sky|none] [--white shot|frame] "
                                  "[--ptw-strength 0..1 (default legacy LOOK law)] "
-                                 "[--rc-plan PLAN --rc-observe PREFIX] [--rc-reference-delivery (lossless left-sited reference)] "
+                                 "[--rc-plan PLAN --rc-observe PREFIX] [--rc-reference-delivery (lossless left-sited reference)] [--rc-guard-control TAU (plan controls are requests)] "
                                  "[--rc-dump-every N --rc-dump-first FRAME --rc-dump-count COUNT] "
                                  "[--dump-pq PATH] [--dump-p010 PATH] [--skin-look 0..1 (default 0.86; 0 = off, byte-identical)] [--face-detect|--no-face-detect (default on)] [--face-every N] [--face-max-coverage 0..1] [--face-smooth 0..1] "
                                  "--budget-factor: finite >= 1 with float32 factor*203 finite; --amp-max: finite >= 203 with float32 5*(amp_max-203) finite; --display-peak: finite > 203 and <= 10000");
@@ -227,6 +229,8 @@ Options parse(int argc, char** argv)
         throw std::invalid_argument("RC capture window requires nonnegative first/count and a positive --rc-dump-every");
     if (o.rc_reference_delivery && o.rc_plan.empty())
         throw std::invalid_argument("--rc-reference-delivery requires a source-bound --rc-plan");
+    if (o.rc_guard_tau && (!std::isfinite(*o.rc_guard_tau) || *o.rc_guard_tau < 0 || !o.rc_reference_delivery))
+        throw std::invalid_argument("--rc-guard-control requires a finite nonnegative recovery time and --rc-reference-delivery");
     {
         std::string reject;
         if (!state_aware::ValidateBudgetFactor(o.budget_factor, reject) ||
@@ -562,6 +566,53 @@ void rasterize_face_mask(Halide::Runtime::Buffer<float, 2>& mask, const std::vec
     mask.set_host_dirty();
 }
 
+double recover(double previous, double desired, double dt, double tau)
+{
+    return desired <= previous || tau == 0 ? desired : previous - std::expm1(-dt / tau) * (desired - previous);
+}
+
+struct GuardStep {
+    float request = 0, safe = 0, value = 0;
+    int attempts = 0;
+    bool limited = false;
+};
+
+template <class Test, class Deliver>
+GuardStep guard_step(float request, std::optional<double> previous, double safe, double dt, double tau, bool dump, Test&& test, Deliver&& deliver)
+{
+    GuardStep step{request};
+    int lo = -1, hi = 33;
+    float last = -1;
+    const auto probe = [&](int j) {
+        ++step.attempts;
+        const bool hit = test(last = request * float(j) / 32);
+        (hit ? hi : lo) = j;
+        return hit;
+    };
+    if (request == 0) probe(32);
+    else {
+        int j = previous ? std::min(32, int(std::min(32.0, safe / request * 32)) + 1) : 32;
+        for (int stride = 1;; stride *= 2) {
+            const bool hit = probe(j);
+            if (hit ? lo >= 0 || j == 0 : hi <= 32 || j == 32) break;
+            j = hit ? std::max(0, j - stride) : std::min(32, j + stride);
+        }
+        while (hi - lo > 1) probe((lo + hi) / 2);
+    }
+    step.safe = lo < 0 ? 0 : request * float(lo) / 32;
+    step.value = previous ? float(recover(*previous, step.safe, dt, tau)) : step.safe;
+    bool reuse = step.value == last, hit;
+    for (;; reuse = false) {
+        step.attempts += !reuse;
+        hit = deliver(step.value, reuse, false);
+        if (!hit || step.value == 0) break;
+        step.value = std::max(0.0f, step.value - request / 64);
+    }
+    if (dump) deliver(step.value, false, true);
+    step.limited = hit;
+    return step;
+}
+
 int run(Options o, Clock::time_point started)
 {
     std::optional<state_aware::rc::Plan> rc_plan;
@@ -791,6 +842,9 @@ int run(Options o, Clock::time_point started)
     std::optional<Image> rc_features;
     Stats rc_moments(3), rc_formation(6), rc_formed(6), rc_result(6);
     state_aware::rc::SourceHistory rc_history;
+    std::optional<double> guard_value;
+    double guard_safe = 0;
+    int64_t guard_pts = 0;
     std::ofstream rc_grids, rc_log;
     std::ofstream rc_stages;
     if (rc_mode) {
@@ -1066,43 +1120,47 @@ int run(Options o, Clock::time_point started)
         }
         const bool capture = o.rc_dump_every && v4_frames%o.rc_dump_every == 0 && v4_frames >= o.rc_dump_first &&
                              (!o.rc_dump_count || v4_frames-o.rc_dump_first < o.rc_dump_count);
-        Image* current = &x0;
-        for (const auto& s : stages) {
-            Image* next = current == &ping ? &pong : &ping;
-            if (s == "D") check_halide("deband failed", sa_deband(*current, 1.0f, o.deband_floor, *next));
-            else if (s == "E") check_halide("detail failed", sa_detail_pre(*current, o.gain, detail_map, o.display_peak, *next));
-            else if (s == "J") check_halide("detail_jd4 failed", sa_detail_jd4(*current, x0, operating.detail, 3.5f, o.budget_factor, operating.endpoint, o.display_peak, *next));
-            else if (s == "F") check_halide("formation failed", sa_formation(*current, budget, o.look, operating.endpoint, o.display_peak, *next));
-            else {
-                if (rc_mode) check_halide("RC formation observation failed",sa_rc_summary(*current,rc_formation));
-                if (capture) {
-                    const int64_t pts = frame->best_effort_timestamp;
-                    rc_stages.write(reinterpret_cast<const char*>(&pts),sizeof(pts));
-                    dump_stage(x0);
-                    dump_stage(*current);
-                }
-                if (ptw) {
-                    Stats &held_in = (v4_frames & 1) ? held_next : held_state;
-                    Stats &held_out = (v4_frames & 1) ? held_state : held_next;
-                    if (shot_white)
-                        check_halide("scene_white failed", sa_scene_white(*current, cut, held_in, frame_flags.flash, white, held_out));
-                    else
-                        check_halide("scene_white failed", sa_scene_white_frame(*current, cut, held_in, false, white, held_out));
-                    check_halide("premap failed", sa_ptw_premap(*current, budget, white, ptw_strength, operating.endpoint, o.display_peak, premap));
-                    check_halide("formation_v4 failed",
-                                 sa_formation_v4(premap, budget, o.look, operating.endpoint, o.display_peak, taper, sky, o.skin_look, face_mask, *next, formation_diagnostics));
-                } else {
-                    check_halide("formation_v4 failed",
-                                 sa_formation_v4_noptw(*current, budget, o.look, operating.endpoint, o.display_peak, taper, sky, o.skin_look, face_mask, *next, formation_diagnostics));
-                }
-            }
-            current = next;
-        }
-        ++v4_frames;
-        check_halide("project failed", sa_project(*current, budget, o.display_peak, result));
-        Image* delivery = &result;
         const bool emit = !rc_plan || frame->best_effort_timestamp >= rc_plan->emit_pts;
-        if (rc_mode) {
+        const bool guarded = o.rc_reference_delivery && (emit || o.rc_guard_tau);
+        Image* current = &x0;
+        Image* delivery = &result;
+        const auto form = [&](bool dump) {
+            current = &x0;
+            for (const auto& s : stages) {
+                Image* next = current == &ping ? &pong : &ping;
+                if (s == "D") check_halide("deband failed", sa_deband(*current, 1.0f, o.deband_floor, *next));
+                else if (s == "E") check_halide("detail failed", sa_detail_pre(*current, o.gain, detail_map, o.display_peak, *next));
+                else if (s == "J") check_halide("detail_jd4 failed", sa_detail_jd4(*current, x0, operating.detail, 3.5f, o.budget_factor, operating.endpoint, o.display_peak, *next));
+                else if (s == "F") check_halide("formation failed", sa_formation(*current, budget, o.look, operating.endpoint, o.display_peak, *next));
+                else {
+                    if (rc_mode) check_halide("RC formation observation failed",sa_rc_summary(*current,rc_formation));
+                    if (dump) {
+                        const int64_t pts = frame->best_effort_timestamp;
+                        rc_stages.write(reinterpret_cast<const char*>(&pts),sizeof(pts));
+                        dump_stage(x0);
+                        dump_stage(*current);
+                    }
+                    if (ptw) {
+                        Stats &held_in = (v4_frames & 1) ? held_next : held_state;
+                        Stats &held_out = (v4_frames & 1) ? held_state : held_next;
+                        if (shot_white)
+                            check_halide("scene_white failed", sa_scene_white(*current, cut, held_in, frame_flags.flash, white, held_out));
+                        else
+                            check_halide("scene_white failed", sa_scene_white_frame(*current, cut, held_in, false, white, held_out));
+                        check_halide("premap failed", sa_ptw_premap(*current, budget, white, ptw_strength, operating.endpoint, o.display_peak, premap));
+                        check_halide("formation_v4 failed",
+                                     sa_formation_v4(premap, budget, o.look, operating.endpoint, o.display_peak, taper, sky, o.skin_look, face_mask, *next, formation_diagnostics));
+                    } else {
+                        check_halide("formation_v4 failed",
+                                     sa_formation_v4_noptw(*current, budget, o.look, operating.endpoint, o.display_peak, taper, sky, o.skin_look, face_mask, *next, formation_diagnostics));
+                    }
+                }
+                current = next;
+            }
+            check_halide("project failed", sa_project(*current, budget, o.display_peak, result));
+            delivery = &result;
+        };
+        const auto observe = [&] {
             check_halide("RC formed summary failed",sa_rc_summary(*current,rc_formed));
             check_halide("RC output summary failed",sa_rc_summary(result,rc_result));
             for (Stats* value : {&rc_formation,&rc_formed,&rc_result,&budget,&formation_diagnostics})
@@ -1112,22 +1170,59 @@ int run(Options o, Clock::time_point started)
             if (rc_result(3) < 0 || rc_result(2) > o.display_peak+0.001f || rc_result(5) > o.display_peak+0.001f ||
                 rc_result(4) != 0 || rc_result(0) > budget(0)+0.001f)
                 throw std::runtime_error("RC float output violates constraints");
-            if (o.rc_reference_delivery && emit) {
-                for (int step = 0; step < 8; ++step) {
-                    check_halide("reference guard packing failed",rc_pq_p010_guard(*delivery,*previous_stats,guard_y,guard_uv,guard_stats));
-                    check_halide("reference reconstruction failed",reconstruction->reconstruct(guard_y.raw_buffer(),guard_uv.raw_buffer(),reconstructed));
-                    Image* next = delivery == &ping ? &pong : &ping;
-                    check_halide("reference ray guard failed",sa_rc_ray_guard(*delivery,reconstructed,.97f*o.display_peak,1.0f,*next));
-                    delivery = next;
-                }
-                check_halide("reference delivery summary failed",sa_rc_summary(*delivery,rc_delivered));
-                check_halide("reference delivery summary download failed",rc_delivered.copy_to_host());
-                for (float value : rc_delivered)
-                    if (!std::isfinite(value)) throw std::runtime_error("non-finite reference delivery summary");
-                if (rc_delivered(3) < 0 || rc_delivered(4) != 0 || rc_delivered(2) > o.display_peak+.001f ||
-                    rc_delivered(5) > o.display_peak+.001f || rc_delivered(0) > budget(0)+.001f)
-                    throw std::runtime_error("reference guard violates float constraints");
+        };
+        const auto guard = [&] {
+            for (int step = 0; step < 8; ++step) {
+                check_halide("reference guard packing failed",rc_pq_p010_guard(*delivery,*previous_stats,guard_y,guard_uv,guard_stats));
+                check_halide("reference reconstruction failed",reconstruction->reconstruct(guard_y.raw_buffer(),guard_uv.raw_buffer(),reconstructed));
+                Image* next = delivery == &ping ? &pong : &ping;
+                check_halide("reference ray guard failed",sa_rc_ray_guard(*delivery,reconstructed,.97f*o.display_peak,1.0f,*next));
+                delivery = next;
             }
+            check_halide("reference delivery summary failed",sa_rc_summary(*delivery,rc_delivered));
+            check_halide("reference delivery summary download failed",rc_delivered.copy_to_host());
+            for (float value : rc_delivered)
+                if (!std::isfinite(value)) throw std::runtime_error("non-finite reference delivery summary");
+            if (rc_delivered(3) < 0 || rc_delivered(4) != 0 || rc_delivered(2) > o.display_peak+.001f ||
+                rc_delivered(5) > o.display_peak+.001f || rc_delivered(0) > budget(0)+.001f)
+                throw std::runtime_error("reference guard violates float constraints");
+            return rc_result(0) > rc_delivered(0);
+        };
+        GuardStep control{};
+        if (o.rc_guard_tau) {
+            const int64_t pts = frame->best_effort_timestamp;
+            const auto set = [&](float value) {
+                operating = state_aware::rc::OperatingPoint::decode(std::array<float,2>{value,planned->controls[1]},rc_plan->intent);
+            };
+            control = guard_step(rc_plan->intent.amount == 0 ? 0.0f : planned->controls[0],
+                                 frame_flags.cut ? std::nullopt : guard_value, guard_safe, (pts-guard_pts)*av_q2d(tb), *o.rc_guard_tau, capture,
+                                 [&](float value) {
+                                     set(value);
+                                     form(false);
+                                     check_halide("guard test packing failed",rc_pq_p010_guard(result,*previous_stats,guard_y,guard_uv,guard_stats));
+                                     check_halide("guard test reconstruction failed",reconstruction->reconstruct(guard_y.raw_buffer(),guard_uv.raw_buffer(),reconstructed));
+                                     check_halide("guard test summary failed",sa_rc_summary(reconstructed,rc_reconstruction));
+                                     check_halide("guard test summary download failed",rc_reconstruction.copy_to_host());
+                                     return !(rc_reconstruction(2) <= .97f*o.display_peak);
+                                 },
+                                 [&](float value, bool reuse, bool dump) {
+                                     if (!reuse) {
+                                         set(value);
+                                         form(dump);
+                                     }
+                                     observe();
+                                     return guard();
+                                 });
+            guard_value = control.value;
+            guard_safe = control.safe;
+            guard_pts = pts;
+        } else {
+            form(capture);
+            if (rc_mode) observe();
+            if (guarded) guard();
+        }
+        ++v4_frames;
+        if (rc_mode) {
             const bool support = formation_diagnostics(5) == 0;
             const double amplitude = formation_diagnostics(0);
             const double ymax = rc_formation(5), ymax2 = ymax*ymax;
@@ -1166,6 +1261,9 @@ int run(Options o, Clock::time_point started)
                 }
                 rc_log << ']';
             } else rc_log << "null";
+            if (o.rc_guard_tau)
+                rc_log << ",\"control_request\":" << control.request << ",\"control_safe\":" << control.safe
+                       << ",\"control_attempts\":" << control.attempts << ",\"control_limited\":" << control.limited;
             if (capture) dump_stage(result);
             if (!emit) {
                 rc_log << ",\"delivery_profile\":\"" << (o.rc_reference_delivery ? "rc-lossless-left/1" : "legacy-cq16")

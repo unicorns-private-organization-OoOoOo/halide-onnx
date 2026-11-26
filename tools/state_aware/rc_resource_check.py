@@ -11,7 +11,7 @@ from pathlib import Path
 import rc_calibrate as C
 from rc_p010_stream import P010HashStream
 
-MODES = ("legacy", "rc_analysis", "rc_cq16", "rc_reference", "rc_delivery")
+MODES = ("legacy", "rc_analysis", "rc_cq16", "rc_reference", "rc_delivery", "rc_control")
 
 
 class Memory(ctypes.Structure):
@@ -135,11 +135,12 @@ def options(mode, plan, prefix):
     if mode == "rc_analysis":
         return ["--rc-observe", prefix]
     planned = [] if mode == "legacy" else ["--rc-plan", plan, "--rc-observe", prefix]
-    return ["--ptw-strength", .25, *planned, *(["--rc-reference-delivery"] if mode in ("rc_reference", "rc_delivery") else [])]
+    return ["--ptw-strength", .25, *planned, *(["--rc-reference-delivery"] if mode in ("rc_reference", "rc_delivery", "rc_control") else []),
+            *(["--rc-guard-control", .5] if mode == "rc_control" else [])]
 
 
 def measure(mode, command, log, size):
-    if mode != "rc_delivery":
+    if mode not in ("rc_delivery", "rc_control"):
         return run(command, log)
     with P010HashStream() as stream:
         record = run(command + ["--dump-p010", stream.path], log)
@@ -163,7 +164,7 @@ def main():
         raise RuntimeError("resource comparison requires the pinned single-shot no-flash window")
     plan = root / "minecraft/reference.plan"
     height = 2*round(source["crop"][1]*1920/source["crop"][0]/2)
-    profile = {"schema": "rc-resources/3", "scope": "native fixed-control characterization; no trained model",
+    profile = {"schema": "rc-resources/4", "scope": "native fixed-control characterization; no trained model",
                "source": source, "renderer_sha256": C.sha(C.BIN / "state_aware_gpu.exe"), "plan_sha256": C.sha(plan),
                "historical_renderer_sha256": manifest["renderer_sha256"], "repeats": 3,
                "warmup": "first whole workload per mode recorded separately; later repeated runs include process initialization",
@@ -176,7 +177,8 @@ def main():
                "accounting": "host/private and shared GPU memory may overlap; do not sum these counters",
                "acceptance_budgets": "unresolved; characterization only",
                "rc_analysis": "controller source analysis: no plan, observe only",
-               "rc_delivery": "rc_reference plus the controller's named-pipe SHA-256 P010 stream"}
+               "rc_delivery": "rc_reference plus the controller's named-pipe SHA-256 P010 stream",
+               "rc_control": "rc_delivery with the native guard-rule controller (--rc-guard-control 0.5); plan controls are requests"}
     (work / "protocol.json").write_text(json.dumps(profile, indent=2) + "\n")
     records = []
     for repeat in range(-1, 3):
