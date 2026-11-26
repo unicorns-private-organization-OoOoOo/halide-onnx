@@ -322,6 +322,7 @@ def readme(session):
                          f"--root={(session / f'sitting{n}').as_posix()} --log={(session / f'sitting{n}.jsonl').as_posix()}")
     (session / "README.txt").write_text(
         "Slider session 2: colour and white per shot. Windows HDR on, same room and brightness as slider session 1.\n"
+        "ReShade stays off: the viewer runs mpv without its dxgi.dll proxy; C:/mpv itself is unchanged.\n"
         "Do not open key/ or render/ until both sittings are scored.\n\n"
         "Sitting 1 (18 shots, about 20 minutes):\n   " + command(1) + "\n\n"
         "Sitting 2 (30 shots, about 35 minutes), at least one day after sitting 1:\n   " + command(2) + "\n\n"

@@ -2,7 +2,9 @@
 
 slider_grid_view.lua binds keys in the mpv window: Left/Right colour, Up/Down white (playback position and pause kept),
 r recognised from an earlier sitting, n white makes no visible difference, Enter/Space accept, q/Escape/close stop
-without logging. Each shot starts at its seeded cell; logged shots are skipped on rerun."""
+without logging. Each shot starts at its seeded cell; logged shots are skipped on rerun.
+Graphics proxy DLLs beside mpv (ReShade's dxgi.dll) stay out: mpv runs from a hard-linked mirror without them,
+reading the original portable_config."""
 import argparse
 import json
 import os
@@ -12,6 +14,20 @@ import tempfile
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("slider_grid_view.lua")
+PROXIES = {"dxgi.dll", "d3d9.dll", "d3d11.dll", "d3d12.dll", "opengl32.dll", "dinput8.dll"}
+
+
+def player(mpv):
+    source = mpv.parent
+    if not any((source / name).exists() for name in PROXIES):
+        return [str(mpv)]
+    mirror = Path(os.environ["LOCALAPPDATA"]) / "slider-mpv"
+    mirror.mkdir(exist_ok=True)
+    for path in source.iterdir():
+        if path.suffix.lower() in (".exe", ".dll") and path.name.lower() not in PROXIES and not (mirror / path.name).exists():
+            os.link(path, mirror / path.name)
+    config = source / "portable_config"
+    return [str(mirror / mpv.name), *([f"--config-dir={config}"] if config.is_dir() else [])]
 
 
 def view(mpv, root, shot, grid, ipc):
@@ -23,7 +39,7 @@ def view(mpv, root, shot, grid, ipc):
         session, result = Path(tmp) / "session.json", Path(tmp) / "result.json"
         session.write_text(json.dumps({"shot_id": shot["shot_id"], "sizes": [colours, whites], "start": shot["start"],
                                        "result_path": str(result)}))
-        command = [mpv, f"--script={SCRIPT}", "--loop-file=inf", "--keep-open=yes", "--osd-level=1", "--title=slider",
+        command = [*mpv, f"--script={SCRIPT}", "--loop-file=inf", "--keep-open=yes", "--osd-level=1", "--title=slider",
                    f"--playlist-start={shot['start'][0] * whites + shot['start'][1]}",
                    *([f"--input-ipc-server={ipc}"] if ipc else []), "--", *map(str, files)]
         code = subprocess.run(command, env={**os.environ, "SLIDER_GRID_SESSION": str(session)}).returncode
@@ -39,9 +55,10 @@ def main():
     parser.add_argument("--shot")
     parser.add_argument("--ipc")
     args = parser.parse_args()
-    mpv = args.mpv if Path(args.mpv).is_file() else shutil.which("mpv")
-    if not mpv:
+    found = args.mpv if Path(args.mpv).is_file() else shutil.which("mpv")
+    if not found:
         raise SystemExit(f"mpv not found: {args.mpv}")
+    mpv = player(Path(found))
     grid = json.loads((args.root / "grid.json").read_text())
     shots = json.loads((args.root / "shots.json").read_text())
     done = {json.loads(line)["shot"] for line in args.log.read_text().splitlines() if line.strip()} if args.log.exists() else set()

@@ -73,8 +73,12 @@ The user chose D2 (b) on 2026-11-26: per-shot colour learned from the user's own
   and V, so no colour conversion is hidden in it.
 - **Viewer dry run** on the real mpv window, using x02 under a dry-run ID: the seeded start cell, all four arrows,
   both marks with their bars, the logged record, resume and stop each behaved as designed.
-- **Observation:** the user's ReShade install injects into mpv and draws an "SDR Analysis (gamma2.2)" overlay over
-  the top of the picture and the OSD.
+- **ReShade:** the user's ReShade install injects into mpv through `C:\mpv\dxgi.dll` and draws an "SDR Analysis
+  (gamma2.2)" overlay over the picture and the OSD. The user ruled it off for rating on 2026-11-26.
+  - The viewer runs mpv from a hard-linked mirror of `C:\mpv` without the proxy, reading the user's
+    `portable_config`.
+  - A test playback and a second dry run left ReShade's log untouched.
+  - `RESHADE_DISABLE_GRAPHICS_HOOK` crashed mpv on start, so it is not used.
 
 ## Sittings and task
 
@@ -87,7 +91,7 @@ The user chose D2 (b) on 2026-11-26: per-shot colour learned from the user's own
   - Left/Right colour, Up/Down white, Enter accepts.
   - `r` marks a clip recognised from an earlier sitting.
   - `n` marks that the white control made no visible difference.
-- Same room and brightness as slider session 1 (normal room), Windows HDR on.
+- Same room and brightness as slider session 1 (normal room), Windows HDR on, ReShade off.
 
 ## Rules, fixed before rating
 
@@ -97,8 +101,8 @@ The user chose D2 (b) on 2026-11-26: per-shot colour learned from the user's own
   - This is retest 1's rule, unchanged.
 - **White repeatability:** the same metric, also reported without repeats marked `n` in either viewing.
   - At most 0.125: learnable. At least 0.2: not learnable per shot.
-  - This is retest 1's rule in grid steps (0.5 and 0.8 of 0.25). It is provisional until the user confirms it
-    before sitting 1.
+  - This is retest 1's rule in grid steps (0.5 and 0.8 of 0.25). The user confirmed it on 2026-11-26, before any
+    rating (`key/confirmation-1.json`).
 - **Report-only:**
   - the constant-predictor error of first picks;
   - drift between sittings;

@@ -753,7 +753,7 @@ threshold relaxation or repeated tuning on the same held-out titles.
   fit is pre-registered first. Still owed: D1, D5, the default (pooled median 1.2 against 1.25).
 - [ ] Slider session 2 ([protocol](research/slider2-protocol.md)): 30 shots on six colour-unjudged
   films, chroma 1.0–1.5 × PTW strength 0–1 rendered through RC-v1. Two sittings: 18 shots, then 12
-  new shots plus all 18 again blind. The user confirms the provisional PTW repeat rule before sitting 1.
+  new shots plus all 18 again blind. PTW repeat rule confirmed 2026-11-26; ReShade off for rating.
 - [ ] E2 per-shot colour controls in the renderer and E3 parity above request 1.3; then targets,
   controller and full-clip qualification against the approved colour and RC-v1 gates.
 
