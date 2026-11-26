@@ -45,8 +45,10 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   by the guard rule, with immediate reductions and 0.5 s exponential recovery (cut reset). No SD-net
   for this target. **Phase 5 done (2026-11-26):** every registered gate passes on five full-clip runs
   ([results](research/rc-v1-calibration-results.md#full-clip-qualification-of-the-guard-rule-controller)).
-  Readiness review passed (user, 2026-11-26: no defects in any pair). Its ~8× cost is not accepted
-  for shipping, and production delivery is unqualified; both precede any ship/default decision.
+  Readiness review passed (user, 2026-11-26: no defects in any pair). The offline controller's ~8× cost
+  was rejected; the native controller re-qualified on the same gates the same day at 1.85× one delivery
+  render ([results](research/rc-v1-calibration-results.md#native-guard-rule-controller)). Accepting that
+  cost and qualifying production delivery both precede any ship/default decision.
   Highlight Ceiling 750–2000 is supported; 500 stays unsupported after the approved revision.
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
@@ -595,8 +597,8 @@ remains unqualified.
 **Gate2 after the 2026-11-25 decisions:** the 1-code preservation limit and the timestamp-based
 policy (immediate reductions, 0.5 s exponential recovery, cut reset) are approved. Learned temporal
 deviation and learned quality/cost gain do not apply to the exact controller. The RC-v1 ceiling
-domain is 750–2000 nits (2026-11-26). Still open: resource budgets; the controller's ~8× cost is not
-accepted for shipping (user, 2026-11-26).
+domain is 750–2000 nits (2026-11-26). Still open: resource budgets and acceptance of the native
+controller's cost, 1.85× one delivery render (the offline ~8× was rejected, user, 2026-11-26).
 
 **Current review decision: do not advance to supervision.** The reference guard passed the named
 delivery checks; that is not absolute preservation approval. Candidate A failed local non-regression,
@@ -690,7 +692,8 @@ Any failure keeps the artifact a candidate; no automatic production or integrati
 1-code preservation on all five full-clip runs. Temporal and resource gates have no approved
 criteria, so they are reported, not passed: controller-added within-shot steps over 100 nits on at
 most 1.7% of transitions, largest 649 nits; about 8× the renderer time of one delivery render, with
-its peak memory.
+its peak memory. The native controller re-qualified on the same five runs (protocol `760eff58…23cd`,
+report `bfffef25…b1a1`): every gate passes at 1.85× one delivery render, peak memory unchanged.
 
 ### 6. RC-v1 decision
 
@@ -710,8 +713,17 @@ its peak memory.
   PTW on at 0.25, protections on, Highlight Expansion 0.5 and 1, BT.709 limited-range tagged 4:2:0
   SDR sources, lossless reference delivery. Everything else is unqualified, including 500 nits,
   other control settings and CQ16 production delivery.
-- [ ] Cut the controller's cost before any shipping decision: the user rejected about 8× one delivery
-  render (2026-11-26). The search's full-clip delivery renders dominate; the budget is the user's.
+  **Package since 2026-11-26:** the native controller, renderer `95fa632c…8e5a` with
+  `--rc-guard-control 0.5` (commit `5e9a0dcd01`), re-qualified (protocol `760eff58…23cd`, report
+  `bfffef25…b1a1`); the offline qualification stays archived. It matches the offline controller frame
+  for frame except 3 frames of The Cat in the Hat and Oak Street at 0.5, which now gets the recovery
+  envelope the offline search skipped when nothing was lowered; the readiness review saw the
+  unsmoothed version.
+- [x] Cut the controller's cost: the search runs inside the renderer, 1.85× one delivery render
+  instead of 6.82× over the qualification runs (2026-11-26).
+- [ ] User decision: accept the native controller's cost or set a budget. Measured levers left:
+  scene-white histograms ~9.7 ms per formation, the 8-step guard ~19 ms per frame, synchronous device
+  frees (GPU busy 79%).
 - [ ] Obtain a separate decision before shipping, changing production defaults or reopening
   backend/UI integration. Preserve the paused skin review and its three saved judgments.
 
@@ -737,6 +749,7 @@ Resume only when the user reopens application work; do not run them in parallel 
 - [ ] Expose approved controls, persist job settings and present model identity, effective settings, limits and failures in the UI.
 - [ ] Match application preview and export behaviour, including state reconstruction and cache invalidation on source/settings/model changes.
 - [ ] Qualify backend/UI end to end: conversions, HDR signalling, performance, stability, model swaps and user workflows.
+- [ ] User direction (2026-11-26): this library owns the model side (ONNX Runtime, running the models) but never encodes; it passes processed frames back to the host, which encodes. The qualified lossless reference stands in for those frames (its coded samples are exactly the renderer's), so the frame format and the left chroma siting the guard assumes become part of that interface.
 
 Artifact compatibility still matters for model evaluation: `Session` verifies the exact weight
 SHA-256 and `.hxm` checks the source-model fingerprint. Same topology is not enough for a bare

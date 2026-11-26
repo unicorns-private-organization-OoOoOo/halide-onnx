@@ -993,3 +993,89 @@ failure belongs to this content at this ceiling, not to the search.
 Domain decision: 500 nits stays unsupported. The revision removes unresolved searches, but content like VisionQuest
 cannot meet the 1-code gate at 500 nits under any amplitude. Supporting 500 would need a user decision on how such
 content is handled. The revision leaves 750–2000 unchanged: no window there needed the zero probe.
+
+### Native guard-rule controller
+
+User decision 2026-11-26: cut the controller's cost; 500 stays unsupported. Commit `5e9a0dcd01` moves the guard-rule
+search into the renderer. With `--rc-reference-delivery`, `--rc-guard-control 0.5` reads the plan's controls as
+per-frame requests (amount × source-analytic capacity) and delivers in one pass:
+
+- The search finds the highest point of the request/32 lattice at which the delivery guard would not act. It starts
+  one point above the previous frame's safe level, steps by doubling strides until the boundary is bracketed, then
+  bisects. The offline search spent a full-clip render per probe.
+- A search attempt forms the frame and tests the guard's trigger: reconstruction maximum channel above 0.97·H, from
+  one pack and reconstruction.
+- The delivered value is `recover(previous, safe, dt, 0.5)`: immediate reductions, exponential recovery, reset at
+  plan cuts. It runs the full 8-step guard and the unchanged mean-loss rule. A hit is repaired in request/64 steps; a
+  hit at zero marks the frame constraint-limited. A delivered value equal to the last attempt reuses that formation.
+- Decode, source analysis, cut detection and encoding run once per frame. Temporal state is parity ping-pong, so
+  retries do not disturb later frames.
+
+Characterization (not registered, `rc-v1/guard-control/`):
+
+- Regression: with the option off, renderer `95fa632c…8e5a` reproduces the pinned `2b30e619…` bit for bit on the
+  Ad Astra H1000 window: lossless delivery P010 (384 frames) `6494f43c…be42`, stage capture `20816ac1…8d81`, rows
+  `16dff5ca…d522`, legacy CQ16 P010 (96 frames) `15aa67fe…2662`.
+- Equivalence: against the registered offline controller (`ceiling-eval-v2-h750`, `-h1500`), seven of the eight
+  windows match exactly in per-frame amplitude, guard frames (0), worst loss, decoded peak and within-shot steps.
+  VisionQuest at 750 differs by 0.97 nits per frame on average (p95 step 25.2 vs 27.0). The trigger test disagrees
+  with the mean rule only where the guard's rounding alone registers a loss: 1 of 3,429 guarded rows in the earlier
+  evaluations (7.6e-6 nits, reconstruction peak 1451.2 under the 1455 target).
+
+| Window | Formations per frame | Native ms/frame | Offline delivery ms/frame | Ratio |
+|---|---:|---:|---:|---:|
+| Ad Astra @1500 | 1.43 | 154.2 | 109.3 | 1.41 |
+| Toy Story 5 @1500 | 1.60 | 171.9 | 138.4 | 1.24 |
+| 12 12 12 @1500 | 2.28 | 178.3 | 126.9 | 1.41 |
+| VisionQuest @1500 | 3.21 | 184.3 | 106.3 | 1.73 |
+| Ad Astra @750 | 2.53 | 188.1 | 100.0 | 1.88 |
+| Toy Story 5 @750 | 3.07 | 243.7 | 129.5 | 1.88 |
+| 12 12 12 @750 | 3.03 | 249.0 | 124.8 | 2.00 |
+| VisionQuest @750 | 3.54 | 211.6 | 107.4 | 1.97 |
+
+Frame-loop time with stage capture every 24 frames in both renders. The offline controller spent 234–328 s searching
+each 16-s window before its 48–64 s delivery.
+
+Frozen resource workload (`rc-v1/resources-native`, rc-resources/4, summary SHA-256 `c7cecf92…542b`): Minecraft, 53
+frames, every frame constrained, 4.47 formations per frame (max 11). `rc_control` median 235.6 ms/frame (range
+227.7–250.6) against `rc_delivery` 98.3 (98.1–102.3); about 40 ms per extra formation. Peak private 1.61 GB, working
+set 389 MB and GPU committed 1.27 GB are unchanged.
+
+Profile (Nsight Systems, 12 12 12 at 750, 3.03 formations per frame): 121.7 ms of GPU kernels per frame, GPU busy for
+79% of the kernel span. A formation costs about 25 ms of kernels, 9.7 ms of it in the scene-white histograms; the
+8-step guard costs about 19 ms per delivered frame; 175 device allocations per frame are freed synchronously. Two
+reductions were tried and reverted: 32×8 histogram shards ran slower (the walk did not speed up and the serial merge
+grew from 20 to 591 µs), and Halide's device-allocation reuse did not take effect (allocation and free counts
+unchanged).
+
+Replaying the native search against each frame's offline safe level predicts 1.46–2.82 formations per frame on the
+qualification clips. Constrained frames take 3–5; frames recovering toward a rising request take 2. The stride
+schedule barely matters (±0.05).
+
+Registered qualification `rc-v1/qualification-native/` (schema rc-v1-qualification/2, protocol SHA-256
+`760eff58…23cd`, renderer `95fa632c…8e5a`, report `bfffef25…b1a1`): same five full-clip runs, intent, capture every
+48 frames and gates as the offline qualification. **Every gate passes on every run**: delivery, guard-free (no
+delivered frame with guard action, ceiling contact or constraint limit) and 1-code preservation.
+
+| Run | Controller mean amplitude (offline) | Baseline | Worst loss (codes) | Baseline samples over 1 code | Formations per frame, mean / max | Renderer s, analysis + delivery (offline incl. search) | × baseline render (offline) |
+|---|---:|---:|---:|---:|---|---:|---:|
+| Dune: Part Two @1.0 | 921.0 (921.0) | 1109.0 | 0.191 | 21 of 75 | 2.07 / 11 | 916 (3505) | 1.68 (8.08) |
+| A Quiet Place: Day One @1.0 | 903.9 (903.9) | 1120.7 | 0.227 | 10 of 49 | 2.74 / 11 | 663 (1888) | 1.81 (8.03) |
+| The Cat in the Hat @1.0 | 753.5 (753.5) | 1013.5 | 0.415 | 29 of 74 | 2.82 / 11 | 1006 (2877) | 2.26 (7.74) |
+| The End of Oak Street @1.0 | 1098.5 (1098.5) | 1132.3 | 0.032 | 1 of 48 | 1.55 / 7 | 514 (1968) | 1.54 (7.12) |
+| The End of Oak Street @0.5 | 554.9 (566.3) | 566.3 | 0.140 | 0 of 48 | 1.46 / 7 | 624 (661) | 1.90 (2.35) |
+
+The last column divides the controller's renderer time by the same qualification's analytic baseline delivery
+render. Over the five runs the controller takes 3,723 s against 10,899 s offline: **1.85× one delivery render
+instead of 6.82×** (7.1–8.1× at full expansion). The controlled delivery alone runs 1.14–1.69× its baseline render.
+Formation counts match the replay prediction. The longest render, The Cat in the Hat, took 754 s of the 840 s
+render timeout. Long clips validate in a second bounded job, as `deliver` resumes after a completed render.
+
+Delivered amplitude matches the offline controller frame for frame on Dune, A Quiet Place and Oak Street at 1.0.
+The Cat in the Hat differs on 3 of 3,524 frames (largest 37.3 nits): the offline search judged frames 2202 and 2743
+under its probe renders' histories, which reach each frame through the temporal state. The native search judges
+each frame after the frames actually delivered. Oak Street at 0.5 lowers no frame. The offline search returned the
+raw request when nothing in a clip was lowered, skipping the recovery envelope, so its controller equalled the
+baseline. The native controller applies the envelope to every frame, as the offline controller did on every clip
+with a lowered frame: 699 frames recover after request drops, mean amplitude 554.9 instead of 566.3 nits, within-shot
+p95 step 12.3 instead of 18.5 (max 552 in both).
