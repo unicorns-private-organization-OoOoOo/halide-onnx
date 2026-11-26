@@ -745,12 +745,15 @@ threshold relaxation or repeated tuning on the same held-out titles.
   measured the 53 judged pairs, the 20-shot slider session at all seven looks and RC-v1's 221
   delivered shots. Within pairs the measures follow the named defects (skin 8/11, whites 9/12). No
   single-measure threshold reproduces the slider choices (best: 9 of 20 shots wrong), and none
-  separates picked from rejected sides. Slider choices span 1.0–1.4, median 1.1. RC-v1 stays inside
-  the picked envelope on skin gain, whites, shadows and hue. All v4 evidence coupled PTW to look.
-- [ ] User decisions: D2 first. (a) Defect-bounded with no fitting: colour effectively fixed per
-  shot. (b) Preference-informed per-shot colour from absolute per-shot choices on held-out titles:
-  reverses the no-fitting rule for colour. (c) A user-specified rule. Then D1, D4, D5, the default
-  (slider median 1.1 against 1.25), and a decoupled chroma/PTW review for PTW evidence.
+  separates picked from rejected sides. Absolute choices (slider 1 and retest 1, 32 shots) span
+  1.0–1.4, median 1.2. RC-v1 stays inside the picked envelope on skin gain, whites, shadows and hue.
+  All v4 evidence coupled PTW to look.
+- [x] D2 decided (2026-11-26): (b), preference-informed per-shot colour from the user's absolute
+  per-shot choices, evaluated on held-out titles. This lifts the no-fitting rule for colour only; any
+  fit is pre-registered first. Still owed: D1, D5, the default (pooled median 1.2 against 1.25).
+- [ ] Slider session 2 ([protocol](research/slider2-protocol.md)): 30 shots on six colour-unjudged
+  films, chroma 1.0–1.5 × PTW strength 0–1 rendered through RC-v1. Two sittings: 18 shots, then 12
+  new shots plus all 18 again blind. The user confirms the provisional PTW repeat rule before sitting 1.
 - [ ] E2 per-shot colour controls in the renderer and E3 parity above request 1.3; then targets,
   controller and full-clip qualification against the approved colour and RC-v1 gates.
 
@@ -775,8 +778,8 @@ package correctness is in phase 5; application discovery/loading/replacement rem
 
 1. RC-v1 is qualified: the native guard-rule controller, cost accepted, delivery option A. Do not
    reopen its gates; colour settings other than 1.25/0.25 need them rerun.
-2. Current work is section 7, colour gates: calibration is done. The user decides D2 (defect-bounded
-   or preference-informed per-shot colour) before any targets; never fit to verdicts without that.
+2. Current work is section 7, colour gates: render and run slider session 2. Score it under its
+   pre-registered rules before any fit, and pre-register the fit separately.
 3. After the decisions: per-shot colour controls in the renderer (E2), parity above 1.3 (E3), targets,
    controller and full-clip qualification.
 4. Backend/UI integration, the frames-out API and the optional skin review stay parked; no model

@@ -132,6 +132,12 @@ Chosen levels:
 The median is 1.1: 14 of 20 shots sit below the 1.25 default. Choices differ within one title: F1 1.1 and 1.3,
 Drive 1.2 and 1.0, Black Panther 1.1 and 1.2.
 
+Retest 1 ([results-retest1.md](results-retest1.md), same renders and viewer) showed ten of these shots again blind
+and added twelve shots from six unrated films. The new shots were picked at 1.3 eight times (median 1.3). Over all 32
+absolute choices the median is 1.2: 17 below the default and 15 above. The ten repeats moved by 0.090 on average,
+the pre-registered "not learnable per shot" reading. Without the one repeat the user recognised, the figure is 0.067,
+which is inconclusive.
+
 The test: a lower-only rule with one threshold X on one measure returns the chosen level from a 1.6 request only if
 the measure is at most X at the chosen level and above X at every higher level. Each shot bounds X to an interval;
 the "at most" choices bound it from above only.
@@ -174,8 +180,9 @@ one step above overlap across shots:
    - no single-measure threshold reproduces the slider choices (the best still misplaces 9 of 20 shots);
    - none separates picked from rejected pair sides;
    - neither source nor post-formation gamut occupancy does.
-3. The per-shot requirement is real and large. Absolute choices on films span 1.0 to 1.4, differ between shots of
-   one title, and sit mostly below the 1.25 default. In the v3 trailer rounds 1.25 usually beat 1.4 to 1.55.
+3. The per-shot requirement is real and large. Absolute choices on films span 1.0 to 1.4 and differ between shots
+   of one title. Slider 1's films centre on 1.1 and retest 1's new films on 1.3. Whether the picks repeat is
+   unsettled: about ten repeats could not decide it. In the v3 trailer rounds 1.25 usually beat 1.4 to 1.55.
 4. RC-v1 at its fixed 1.25 and PTW 0.25 stays inside the user's picked envelope on skin gain, whites, shadows and
    hue on every measured shot.
 5. Every v4 round, the slider session included, coupled PTW strength to look, so no evidence yet isolates PTW.
@@ -184,19 +191,18 @@ A lower-only rule driven by these gates (design T1) therefore cannot deliver per
 user's choices. With bounds that contradict no verdict it acts on almost nothing, and per-shot colour stays at the
 request.
 
-## Decisions owed by the user
+## Decisions
 
-- D1, gate inventory: C1–C8 as report-only instruments, and as gross-defect bounds if wanted. No measure can drive
-  per-shot choice on its own.
-- D2 and D3, the target. Three options:
-  - (a) Defect-bounded, no fitting: chroma stays at the request and is lowered only where a gross bound fires.
-    Bounds at the picked envelope (skin gain 1.58, near-white tint 6.56, shadow max-channel 1.27, chromatic gain
-    1.39) contradict no verdict and act on almost nothing, so per-shot colour is effectively fixed.
-  - (b) Preference-informed per-shot colour: targets from the user's absolute per-shot choices, slider-style, on
-    held-out titles. This is what matches the requirement, and it reverses the no-fitting rule for colour.
-    20 absolute shots exist now, four of them censored at 1.0.
-  - (c) A rule the user specifies on these measures, expected to disagree with about half of the slider choices.
-- D4, thresholds: under (a), the picked envelope above or stricter values; under (b), targets replace thresholds.
-- D5, which bounds become hard gates and which stay report-only.
-- The default: the slider median is 1.1 against the 1.25 default.
-- Under any option, PTW needs decoupled evidence: chroma and PTW strength set independently in a review.
+- D2, decided 2026-11-26: (b), preference-informed per-shot colour. Targets come from the user's absolute
+  per-shot choices, slider-style, evaluated on held-out titles. This reverses the no-fitting rule for colour only.
+  Rejected alternatives:
+  - (a) defect bounds only, which leaves per-shot colour effectively fixed;
+  - (c) a user rule on these measures.
+- Evidence before any fit: slider session 2 ([protocol](slider2-protocol.md)) with chroma and PTW strength set
+  independently on six colour-unjudged films, and blind repeats a sitting apart. Any fit is pre-registered
+  separately, with leave-one-title-out evaluation against the constant predictor.
+- Still owed:
+  - D1, gate inventory: C1–C8 as report-only instruments and, if wanted, gross-defect bounds. No measure can drive
+    per-shot choice on its own.
+  - D5, which bounds become hard gates and which stay report-only. Under (b), targets replace thresholds (D4).
+  - The default: the pooled absolute median is 1.2 against 1.25 (slider 1 1.1, retest 1 new films 1.3).
