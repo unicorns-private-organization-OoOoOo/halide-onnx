@@ -48,7 +48,9 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   Readiness review passed (user, 2026-11-26: no defects in any pair). The offline controller's ~8× cost
   was rejected; the native controller re-qualified on the same gates the same day at 1.85× one delivery
   render ([results](research/rc-v1-calibration-results.md#native-guard-rule-controller)), and that cost
-  is accepted for now (user, 2026-11-26). Qualifying production delivery precedes any ship/default decision.
+  is accepted for now (user, 2026-11-26). **Delivery (user, 2026-11-26, option A):** frames out as
+  qualified, 10-bit 4:2:0 PQ BT.2020 limited range with left chroma siting, sample-identical to the
+  lossless reference; the host honours the siting and encodes losslessly or guards its own encode.
   Highlight Ceiling 750–2000 is supported; 500 stays unsupported after the approved revision.
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
@@ -749,7 +751,7 @@ Resume only when the user reopens application work; do not run them in parallel 
 - [ ] Expose approved controls, persist job settings and present model identity, effective settings, limits and failures in the UI.
 - [ ] Match application preview and export behaviour, including state reconstruction and cache invalidation on source/settings/model changes.
 - [ ] Qualify backend/UI end to end: conversions, HDR signalling, performance, stability, model swaps and user workflows.
-- [ ] User direction (2026-11-26): this library owns the model side (ONNX Runtime, running the models) but never encodes; it passes processed frames back to the host, which encodes. The qualified lossless reference stands in for those frames (its coded samples are exactly the renderer's), so the frame format and the left chroma siting the guard assumes become part of that interface.
+- [ ] User direction (2026-11-26): this library owns the model side (ONNX Runtime, running the models) but never encodes; it passes processed frames back to the host, which encodes. Frame contract chosen (option A): the qualified frames, left-sited 4:2:0 PQ BT.2020 limited range. Downstream risks measured at H1000 (lossless left-sited peak 974.8 nits): centred chroma upsampling 1178.4, CQ16 encode 1637.7. Qualify the host's actual encoder and player chain end to end here, and decide then whether to guard both sitings (option B) or hand back 4:4:4 (option C).
 
 Artifact compatibility still matters for model evaluation: `Session` verifies the exact weight
 SHA-256 and `.hxm` checks the source-model fingerprint. Same topology is not enough for a bare
