@@ -118,6 +118,7 @@ def native(command, work, name, pipes, rows, total):
             if process.poll() is None:
                 process.kill()
             process.wait()
+            shutil.rmtree(spool, ignore_errors=True)
             for p in pipes:
                 p.close()
             rows.file.close()
