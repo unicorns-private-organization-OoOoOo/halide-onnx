@@ -278,6 +278,16 @@ def encode(source, out, a):
     return record
 
 
+def single_instance():
+    lock = open(Path(os.environ["LOCALAPPDATA"]) / "rc_encode.lock", "a+b")
+    lock.seek(0)
+    try:
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        raise SystemExit("another rc_encode run is active on this machine; wait for it or stop it first")
+    return lock
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("inputs", nargs="+", type=Path, help="video files, or folders whose .mkv/.mp4 files are encoded")
@@ -291,6 +301,7 @@ def main():
         ap.error("a control is out of range")
     files = sorted(f for p in a.inputs for f in ([p] if p.is_file() else p.iterdir())
                    if f.is_file() and f.suffix.lower() in (".mkv", ".mp4") and "_HDR" not in f.stem)
+    lock = single_instance()
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
     failed = []
     for source in files:
