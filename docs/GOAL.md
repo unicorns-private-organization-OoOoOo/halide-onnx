@@ -809,6 +809,16 @@ and ratings are historical evidence: **do not rewrite old absolute paths inside 
 render logs, validation JSONs, or signed/sealed receipts** just to cosmetically remove the old name.
 Active source/runtime paths should resolve from their repository/script location instead.
 
+On 2026-11-28, at the user's request, every `output.mkv` under `cmake-build-director/rc-v1/` (130 lossless
+reference and probe deliveries, including the qualification runs) and the copy at `G:/output.mkv` were deleted:
+93.5 GB. Their receipts, rows, plans, logs and hashes remain. Hashes in sealed records, such as
+`rc-v1/qualification/archive.json`, now describe media that no longer exists; rerender from the pinned commands to
+recheck them.
+
+`tools/state_aware/rc_encode.py` (2026-11-28) encodes the user's SDR BT.709 files to `<name>_HDR.mkv` through RC-v1
+at the qualified settings for personal viewing. Its NVENC CQ16 encode of the qualified frames is the host's own
+unguarded encode under option A, so it is outside the qualification.
+
 The old checkout contains only an empty `tools/state_aware` directory held by an existing PowerShell
 tab in Tern. The assistant did not close or type into that terminal. If it still exists, the user can
 run `Set-Location 'C:/converter-project/halide-onnx-lib/.worktrees/scene-director'` in that old tab and
