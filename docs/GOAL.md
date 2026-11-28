@@ -56,7 +56,7 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   product release, the host's lossy encode must be qualified or guarded.
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
-  remain linked below. Current direction (2026-11-28): speed next (section 8); the colour model is parked.
+  remain linked below. Current direction (2026-11-28): RC-v2 design first (section 9), then speed (section 8); the colour model is parked.
 - On2026-11-17 the user selected a named lossless420/explicit-left first-RC reference profile.
   The opt-in native path passes H500/1000/2000 bounded windows and the complete3672-frame H1000
   calibration title, including coded-sample identity, decoded channel/Y bounds and HDR tags.
@@ -766,11 +766,10 @@ threshold relaxation or repeated tuning on the same held-out titles.
 - [ ] E2 per-shot colour controls in the renderer and E3 parity above request 1.3; then targets,
   controller and full-clip qualification against the approved colour and RC-v1 gates.
 
-### 8. Speed (next; not started)
+### 8. Speed (after the RC-v2 design; not started)
 
-- [ ] User direction (2026-11-28): speed next, not a new model; RC-v2 later. Target: as fast as
-  possible; real time at 1080p on this machine is the user's ideal. Notes only so far: the user asked
-  questions and no work has started.
+- [ ] User direction (2026-11-28): speed after the RC-v2 design (section 9). Target: as fast as
+  possible; real time at 1080p on this machine is the user's ideal. No work has started.
 - Baseline from the Vision Quest S01 encodes (`rc_encode.py`, GTX 1650 SUPER, 1080p): analysis 49
   ms/frame (20.4 fps), guarded delivery about 157 ms/frame (6.3 fps), whole episode about 212 ms/frame
   (4.7 fps), about 5× slower than real time.
@@ -784,6 +783,22 @@ threshold relaxation or repeated tuning on the same held-out titles.
        histograms ~9.7 ms per formation, the 8-step guard ~19 ms per frame.
   2. Frame-changing speedups, such as fewer guard formations per frame (3+ now), as RC-v1.1 with the full
      gates rerun.
+
+### 9. RC-v2 — a trained neural model (direction; design only)
+
+- [ ] User direction (2026-11-28): RC-v2 should be a real trained neural model, post-trained on the
+  user's feedback, with diffusion of particular interest. For now it comes before speed. Avoid
+  HDRTV-style regressors and datasets (HDRTVNet, HDRTV4K and similar).
+- Why RC-v1 has no network: the learned job was one amplitude per frame, and the guard rule computes its
+  best value exactly. Candidate 01 lost to the formula (2.844 against 1.558 nits MAE); a network could at
+  most tie. RC-v2 needs jobs the maths cannot do: per-shot preference, regional and semantic decisions,
+  and detail lost to clipping.
+- Proposal under discussion, not approved: RC-v1 stays the renderer and reference policy. The network
+  adds a residual that starts at zero, so the untrained model reproduces RC-v1, and the hard gates stay
+  in the maths. Diffusion generates only where clipping removed information: low resolution, one or few
+  steps, edge-guided upsampling.
+- Design facts: a torch port of the v3 formation exists (`tools/state_aware/proxy`, 320 wide); v4 has
+  none. This GPU: 4.4 TFLOPS FP32, 8.8 FP16, no tensor cores, 4 GB with about 2.3 GB free.
 
 ### Deferred — backend/UI integration and qualification
 
@@ -806,9 +821,10 @@ package correctness is in phase 5; application discovery/loading/replacement rem
 
 1. RC-v1 is qualified and approved for production at its qualified settings (user, 2026-11-28). Do not
    reopen its gates; colour settings other than 1.25/0.25 need them rerun.
-2. Next: speed (section 8), byte-identical changes first. Start only when the user asks.
+2. Current focus (user, 2026-11-28): the RC-v2 design (section 9), discussion and research only until the
+   user starts work. Speed (section 8) follows, byte-identical changes first.
 3. The colour model (section 7) is parked; slider session 2 is optional.
-4. A new model (RC-v2) comes later. Backend/UI integration, the frames-out API and the optional skin
+4. Backend/UI integration, the frames-out API and the optional skin
    review stay parked. Before a product release, the host's lossy encode must be qualified or guarded.
 
 The user authorized autonomous execution through the phases after each existing phase passes,
