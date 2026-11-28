@@ -799,6 +799,15 @@ threshold relaxation or repeated tuning on the same held-out titles.
   steps, edge-guided upsampling.
 - Design facts: a torch port of the v3 formation exists (`tools/state_aware/proxy`, 320 wide); v4 has
   none. This GPU: 4.4 TFLOPS FP32, 8.8 FP16, no tensor cores, 4 GB with about 2.3 GB free.
+- Hardware tiers (user proposal, 2026-11-28): neural RC-v2 on GPUs with AI acceleration (NVIDIA RTX,
+  capable AMD such as the RX 7900 XTX or 9070 XT); the RC-v1 maths stays the budget tier for the rest,
+  including GTX cards like the user's. With the zero-residual design, the budget tier is RC-v2 with the
+  network off. Consequences:
+  - The maths runs only on CUDA or CPU today, so AMD needs a non-CUDA GPU port of it (Halide Vulkan or
+    D3D12) for either tier.
+  - Model runtimes per vendor go through ONNX Runtime / Windows ML: TensorRT-RTX (RTX 30 series and
+    newer), the AMD GPU provider, OpenVINO for Intel; DirectML is legacy.
+  - Developing RC-v2 needs a capable GPU beyond this PC; judging pre-rendered clips works here.
 
 ### Deferred — backend/UI integration and qualification
 
