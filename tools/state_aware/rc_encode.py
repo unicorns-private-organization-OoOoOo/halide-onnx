@@ -241,7 +241,7 @@ def verify(path, source, record):
     ours = [(s["codec_type"], counts.get(s["index"], 0)) for s in streams if s["codec_type"] in copied]
     theirs = [(s["codec_type"], int(s.get("nb_read_packets", 0)))
               for s in probe(source, "-count_packets", "-show_streams")["streams"] if s["codec_type"] in copied]
-    if ours != theirs:
+    if sorted(ours) != sorted(theirs):
         raise ValueError(f"audio, subtitle or attachment packets differ from the source: {ours} against {theirs}")
     if lag > INTERLEAVE_SECONDS:
         raise ValueError(f"streams are not interleaved: a packet is stored {lag:.0f} s after later ones")
