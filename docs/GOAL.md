@@ -52,9 +52,11 @@ competing instructions. Do not turn a proposal or an unanswered question below i
   qualified, 10-bit 4:2:0 PQ BT.2020 limited range with left chroma siting, sample-identical to the
   lossless reference; the host honours the siting and encodes losslessly or guards its own encode.
   Highlight Ceiling 750–2000 is supported; 500 stays unsupported after the approved revision.
+  **Production (user, 2026-11-28):** RC-v1 is approved for production at its qualified settings. Before a
+  product release, the host's lossy encode must be qualified or guarded.
 - Gate1 passed for the pinned native source/PTW/state/feature contract; do not repeat completed
   prerequisite checks as a substitute for calibration. The v4 parity audit and phase1 evidence
-  remain linked below. Current work (2026-11-26): colour gates ([design](research/colour-gates-design.md)).
+  remain linked below. Current direction (2026-11-28): speed next (section 8); the colour model is parked.
 - On2026-11-17 the user selected a named lossless420/explicit-left first-RC reference profile.
   The opt-in native path passes H500/1000/2000 bounded windows and the complete3672-frame H1000
   calibration title, including coded-sample identity, decoded channel/Y bounds and HDR tags.
@@ -726,14 +728,16 @@ report `bfffef25…b1a1`): every gate passes at 1.85× one delivery render, peak
 - [x] Cost accepted for now (user, 2026-11-26): 1.85× one delivery render. Levers if a budget is set
   later: scene-white histograms ~9.7 ms per formation, the 8-step guard ~19 ms per frame, synchronous
   device frees (GPU busy 79%).
-- [ ] Obtain a separate decision before shipping, changing production defaults or reopening
-  backend/UI integration. Preserve the paused skin review and its three saved judgments.
+- [x] Shipping decision (user, 2026-11-28): RC-v1 goes to production at its qualified settings. Open
+  before a product release: the host's lossy encode (CQ16 peaked at 1637.7 nits at H1000), to be
+  qualified or guarded under options B/C in the deferred section. Backend/UI integration was not part of
+  the decision and stays parked. Preserve the paused skin review and its three saved judgments.
 
 Human inspection complements numerical qualification; it cannot turn a failed hard gate into a
 pass. Failed candidates lead to an explicit revision and fresh independent evaluation, not silent
 threshold relaxation or repeated tuning on the same held-out titles.
 
-### 7. Colour gates — model control of colour per shot (active)
+### 7. Colour gates — model control of colour per shot (parked 2026-11-28)
 
 - [x] User requirement (2026-11-26): the model should ideally also control Chroma Expansion and Path
   to White per shot, not only the amplitude. RC-v1 holds them fixed (chroma 1.25, PTW on at 0.25) and
@@ -751,12 +755,35 @@ threshold relaxation or repeated tuning on the same held-out titles.
 - [x] D2 decided (2026-11-26): (b), preference-informed per-shot colour from the user's absolute
   per-shot choices, evaluated on held-out titles. This lifts the no-fitting rule for colour only; any
   fit is pre-registered first. Still owed: D1, D5, the default (pooled median 1.2 against 1.25).
+- [x] D2 revised (user, 2026-11-28): the model does not control chroma or PTW for now; both stay user
+  inputs, defaulting to the qualified 1.25 / 0.25. Slider session 2 is optional: it could still settle
+  the default chroma, or stay parked (no choice yet). Its renders stay on G:. E3 still matters for user
+  chroma above 1.3.
 - [ ] Slider session 2 ([protocol](research/slider2-protocol.md)): 30 shots on six colour-unjudged
   films, chroma 1.0–1.5 × PTW strength 0–1 rendered through RC-v1. Two sittings: 18 shots, then 12
   new shots plus all 18 again blind. PTW repeat rule confirmed 2026-11-26; ReShade off for rating. Rendered (900/900
   cells verified) and assembled 2026-11-27; awaiting sitting 1.
 - [ ] E2 per-shot colour controls in the renderer and E3 parity above request 1.3; then targets,
   controller and full-clip qualification against the approved colour and RC-v1 gates.
+
+### 8. Speed (next; not started)
+
+- [ ] User direction (2026-11-28): speed next, not a new model; RC-v2 later. Target: as fast as
+  possible; real time at 1080p on this machine is the user's ideal. Notes only so far: the user asked
+  questions and no work has started.
+- Baseline from the Vision Quest S01 encodes (`rc_encode.py`, GTX 1650 SUPER, 1080p): analysis 49
+  ms/frame (20.4 fps), guarded delivery about 157 ms/frame (6.3 fps), whole episode about 212 ms/frame
+  (4.7 fps), about 5× slower than real time.
+- Order:
+  1. Byte-identical speedups, each proven by P010 hash identity against renderer `95fa632c…8e5a`, so no
+     requalification:
+     - an analysis-only mode, since the analysis pass renders and encodes a v4 picture that is discarded;
+     - a delivery mode without the internal lossless encode and packet spool when the host takes the
+       P010 frames;
+     - GPU efficiency: 175 synchronous device allocations per frame with the GPU busy 79%, scene-white
+       histograms ~9.7 ms per formation, the 8-step guard ~19 ms per frame.
+  2. Frame-changing speedups, such as fewer guard formations per frame (3+ now), as RC-v1.1 with the full
+     gates rerun.
 
 ### Deferred — backend/UI integration and qualification
 
@@ -777,14 +804,12 @@ package correctness is in phase 5; application discovery/loading/replacement rem
 
 ## Next-session work order and stopping boundaries
 
-1. RC-v1 is qualified: the native guard-rule controller, cost accepted, delivery option A. Do not
+1. RC-v1 is qualified and approved for production at its qualified settings (user, 2026-11-28). Do not
    reopen its gates; colour settings other than 1.25/0.25 need them rerun.
-2. Current work is section 7, colour gates: render and run slider session 2. Score it under its
-   pre-registered rules before any fit, and pre-register the fit separately.
-3. After the decisions: per-shot colour controls in the renderer (E2), parity above 1.3 (E3), targets,
-   controller and full-clip qualification.
-4. Backend/UI integration, the frames-out API and the optional skin review stay parked; no model
-   decision automatically ships, changes production defaults or starts integration.
+2. Next: speed (section 8), byte-identical changes first. Start only when the user asks.
+3. The colour model (section 7) is parked; slider session 2 is optional.
+4. A new model (RC-v2) comes later. Backend/UI integration, the frames-out API and the optional skin
+   review stay parked. Before a product release, the host's lossy encode must be qualified or guarded.
 
 The user authorized autonomous execution through the phases after each existing phase passes,
 including implementation and bounded calibration. The later instruction that execution is up to
