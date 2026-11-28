@@ -35,6 +35,7 @@ VUI = ("hevc_metadata=colour_primaries=9:transfer_characteristics=16:matrix_coef
 TAGS = {"codec_name": "hevc", "profile": "Main 10", "pix_fmt": "yuv420p10le", "color_range": "tv",
         "color_space": "bt2020nc", "color_transfer": "smpte2084", "color_primaries": "bt2020", "chroma_location": "left"}
 SPOOL_BYTES_PER_PIXEL = 0.45
+INTERLEAVE_SECONDS = 10
 
 
 def say(message):
@@ -217,16 +218,33 @@ def tag(hevc, sei, write):
         write(m[done:])
 
 
+def packets(path):
+    lines = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "packet=stream_index,dts_time", "-of", "csv=p=0",
+                            path], capture_output=True, text=True, check=True).stdout.split()
+    return [(int(i), None if t == "N/A" else float(t)) for i, t in (line.split(",") for line in lines)]
+
+
 def verify(path, source, record):
-    streams = probe(path, "-count_packets", "-show_streams")["streams"]
+    streams = probe(path, "-show_streams")["streams"]
     video = [s for s in streams if s["codec_type"] == "video"]
     if len(video) != 1 or any(video[0].get(k) != v for k, v in TAGS.items()):
         raise ValueError(f"output video stream is not HEVC Main10 PQ BT.2020 left-sited: {video}")
-    if int(video[0]["nb_read_packets"]) != record["frames"]:
-        raise ValueError(f"output holds {video[0]['nb_read_packets']} of {record['frames']} frames")
-    others = lambda items: sorted(s["codec_type"] for s in items if s["codec_type"] != "video")
-    if others(streams) != others(probe(source, "-show_streams")["streams"]):
-        raise ValueError("audio, subtitle or attachment streams are missing")
+    counts, top, lag = {}, 0.0, 0.0
+    for index, dts in packets(path):
+        counts[index] = counts.get(index, 0) + 1
+        if dts is not None:
+            top = max(top, dts)
+            lag = max(lag, top - dts)
+    if counts.get(video[0]["index"]) != record["frames"]:
+        raise ValueError(f"output holds {counts.get(video[0]['index'])} of {record['frames']} frames")
+    copied = ("audio", "subtitle", "attachment")
+    ours = [(s["codec_type"], counts.get(s["index"], 0)) for s in streams if s["codec_type"] in copied]
+    theirs = [(s["codec_type"], int(s.get("nb_read_packets", 0)))
+              for s in probe(source, "-count_packets", "-show_streams")["streams"] if s["codec_type"] in copied]
+    if ours != theirs:
+        raise ValueError(f"audio, subtitle or attachment packets differ from the source: {ours} against {theirs}")
+    if lag > INTERLEAVE_SECONDS:
+        raise ValueError(f"streams are not interleaved: a packet is stored {lag:.0f} s after later ones")
     first = probe(path, "-select_streams", "v:0", "-read_intervals", "%+#1", "-show_frames",
                   "-show_entries", "frame=side_data_list")["frames"][0].get("side_data_list", [])
     kinds = {s.get("side_data_type"): s for s in first}
@@ -234,23 +252,29 @@ def verify(path, source, record):
         raise ValueError("HDR10 metadata is missing from the first frame")
 
 
+def mux(video, source, part, offset, title, log):
+    command = [FFMPEG, *QUIET, "-itsoffset", f"{float(offset):.6f}", "-i", video, "-i", source, "-map", "0:v",
+               "-map", "1:a?", "-map", "1:s?", "-map", "1:t?", "-map_metadata", "1", "-map_chapters", "1", "-c", "copy",
+               "-max_interleave_delta", "0", "-disposition:v:0", "default", "-metadata:s:v:0", f"title={title}", part]
+    if subprocess.run(command, stderr=log).returncode:
+        raise RuntimeError(f"mux failed: {log.name}")
+
+
 def finish(source, out, work, record, offset, rate, a):
     say(f"{work.name}: HDR10 tagging and mux")
-    part = out.with_name(out.stem + ".part.mkv")
-    title = f"RC-v1 HDR10, chroma {a.chroma:g}, PTW {a.ptw:g}, ceiling {a.ceiling:g}"
+    part, video = out.with_name(out.stem + ".part.mkv"), work / "video.mkv"
     with (work / "mux.log").open("w") as log:
-        mux = subprocess.Popen([FFMPEG, *QUIET, "-itsoffset", f"{float(offset):.6f}", "-f", "hevc", "-framerate", rate,
-                                "-i", "-", "-i", source, "-map", "0:v", "-map", "1:a?", "-map", "1:s?", "-map", "1:t?",
-                                "-map_metadata", "1", "-map_chapters", "1", "-c", "copy", "-disposition:v:0", "default",
-                                "-metadata:s:v:0", f"title={title}", part], stdin=subprocess.PIPE, stderr=log)
+        wrap = subprocess.Popen([FFMPEG, *QUIET, "-f", "hevc", "-framerate", rate, "-i", "-", "-c", "copy", video],
+                                stdin=subprocess.PIPE, stderr=log)
         try:
-            tag(work / "video.hevc", render_ab.hdr10_sei(record["max_cll"], record["max_fall"]), mux.stdin.write)
+            tag(work / "video.hevc", render_ab.hdr10_sei(record["max_cll"], record["max_fall"]), wrap.stdin.write)
         finally:
             with contextlib.suppress(OSError):
-                mux.stdin.close()
-            mux.wait()
-    if mux.returncode:
-        raise RuntimeError(f"mux failed: {work / 'mux.log'}")
+                wrap.stdin.close()
+            wrap.wait()
+        if wrap.returncode:
+            raise RuntimeError(f"mux failed: {log.name}")
+        mux(video, source, part, offset, f"RC-v1 HDR10, chroma {a.chroma:g}, PTW {a.ptw:g}, ceiling {a.ceiling:g}", log)
     verify(part, source, record)
     part.replace(out)
 
