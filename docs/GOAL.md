@@ -759,6 +759,21 @@ threshold relaxation or repeated tuning on the same held-out titles.
   inputs, defaulting to the qualified 1.25 / 0.25. Slider session 2 is optional: it could still settle
   the default chroma, or stay parked (no choice yet). Its renders stay on G:. E3 still matters for user
   chroma above 1.3.
+- [ ] User report (2026-11-28, Vision Quest S01 at 1.25 / 0.25): some shots look extremely oversaturated;
+  the request ignores how saturated the source already is. Encodes continue; ideas only, nothing
+  implemented until the user has watched. The formation lowers the request only for skin, warm whites,
+  sky/pastels and near-neutrals, and its pressure knee acts only near the BT.2020 boundary. E01 survey
+  (308 keyframes): source φ (linear BT.709 saturation above 0.85) median 0.28, p90 0.74; lit share
+  outside BT.709 median 0.11, p90 0.58, correlation 0.66 with φ; outside P3 median 0.0005, above 5% in 3
+  frames (45:18 at 0.49); the extreme frames average 5–20 nits.
+  - Candidates:
+    - per-title chroma through `--chroma`;
+    - the default at the pooled median 1.2;
+    - a per-pixel taper of the request by source chroma (untested);
+    - a P3-targeted pressure knee (rarely acts on E01);
+    - per-shot chroma (E2, RC-v2).
+  - Per-shot rules on source or output occupancy already failed against the user's verdicts (issue 4,
+    calibration).
 - [ ] Slider session 2 ([protocol](research/slider2-protocol.md)): 30 shots on six colour-unjudged
   films, chroma 1.0–1.5 × PTW strength 0–1 rendered through RC-v1. Two sittings: 18 shots, then 12
   new shots plus all 18 again blind. PTW repeat rule confirmed 2026-11-26; ReShade off for rating. Rendered (900/900
