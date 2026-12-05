@@ -55,6 +55,8 @@ private:
     [[noreturn]] void fail_locked(const std::string& message);
     void clear_host_pointers() noexcept;
     void setup_cuda_arenas();
+    void setup_mapped_io() noexcept;
+    void release_mapped_io() noexcept;
     void upload_inputs();
     void download_outputs(std::vector<OwnedTensor>& results);
 
@@ -81,6 +83,12 @@ private:
     std::unique_ptr<CudaArena> input_arena_;
     std::unique_ptr<CudaArena> output_arena_;
     bool arenas_ready_ = false;
+    // Graph runs move inputs/outputs through device-mapped pinned host blocks, copied on the device by a kernel at
+    // each end of the captured graph: no driver copy calls per run.
+    bool mapped_io_ = false;
+    bool mapped_io_tried_ = false;
+    void* io_module_ = nullptr;
+    void* io_copy_kernel_ = nullptr;
 };
 
 }

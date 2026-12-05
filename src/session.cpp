@@ -54,7 +54,60 @@ struct CudaDriverApi {
     int(__stdcall* cuGraphLaunch)(void* hGraphExec, void* hStream) = nullptr;
     int(__stdcall* cuGraphExecDestroy)(void* hGraphExec) = nullptr;
     int(__stdcall* cuGraphDestroy)(void* hGraph) = nullptr;
+    // Mapped I/O (optional: graph runs fall back to driver copies without them).
+    int(__stdcall* cuMemHostAlloc)(void** pp, std::size_t bytesize, unsigned int flags) = nullptr;
+    int(__stdcall* cuMemHostGetDevicePointer)(std::uint64_t* pdptr, void* p, unsigned int flags) = nullptr;
+    int(__stdcall* cuMemFreeHost)(void* p) = nullptr;
+    int(__stdcall* cuModuleLoadData)(void** module, const void* image) = nullptr;
+    int(__stdcall* cuModuleUnload)(void* module) = nullptr;
+    int(__stdcall* cuModuleGetFunction)(void** hfunc, void* hmod, const char* name) = nullptr;
+    int(__stdcall* cuLaunchKernel)(void* f, unsigned int gridDimX, unsigned int gridDimY, unsigned int gridDimZ,
+                                   unsigned int blockDimX, unsigned int blockDimY, unsigned int blockDimZ,
+                                   unsigned int sharedMemBytes, void* hStream, void** kernelParams,
+                                   void** extra) = nullptr;
+    int(__stdcall* cuStreamSynchronize)(void* hStream) = nullptr;
+    bool mapped_io() const noexcept {
+        return cuMemHostAlloc && cuMemHostGetDevicePointer && cuMemFreeHost && cuModuleLoadData && cuModuleUnload
+            && cuModuleGetFunction && cuLaunchKernel && cuStreamSynchronize;
+    }
 };
+
+// dst[i] = src[i] for i < count; one thread per element.
+constexpr const char copy_f32_ptx[] = R"ptx(
+.version 6.0
+.target sm_50
+.address_size 64
+
+.visible .entry halide_onnx_copy_f32(
+    .param .u64 dst_param,
+    .param .u64 src_param,
+    .param .u32 count_param)
+{
+    .reg .pred %p<2>;
+    .reg .b32 %r<6>;
+    .reg .f32 %f<2>;
+    .reg .b64 %rd<8>;
+
+    ld.param.u64 %rd1, [dst_param];
+    ld.param.u64 %rd2, [src_param];
+    ld.param.u32 %r1, [count_param];
+    mov.u32 %r2, %ctaid.x;
+    mov.u32 %r3, %ntid.x;
+    mov.u32 %r4, %tid.x;
+    mad.lo.s32 %r5, %r2, %r3, %r4;
+    setp.ge.u32 %p1, %r5, %r1;
+    @%p1 bra DONE;
+    cvta.to.global.u64 %rd3, %rd1;
+    cvta.to.global.u64 %rd4, %rd2;
+    mul.wide.u32 %rd5, %r5, 4;
+    add.s64 %rd6, %rd4, %rd5;
+    ld.global.f32 %f1, [%rd6];
+    add.s64 %rd7, %rd3, %rd5;
+    st.global.f32 [%rd7], %f1;
+DONE:
+    ret;
+}
+)ptx";
 
 const CudaDriverApi& cuda_driver() noexcept
 {
@@ -84,6 +137,15 @@ const CudaDriverApi& cuda_driver() noexcept
         out.cuGraphLaunch = reinterpret_cast<decltype(out.cuGraphLaunch)>(load("cuGraphLaunch"));
         out.cuGraphExecDestroy = reinterpret_cast<decltype(out.cuGraphExecDestroy)>(load("cuGraphExecDestroy"));
         out.cuGraphDestroy = reinterpret_cast<decltype(out.cuGraphDestroy)>(load("cuGraphDestroy"));
+        out.cuMemHostAlloc = reinterpret_cast<decltype(out.cuMemHostAlloc)>(load("cuMemHostAlloc"));
+        out.cuMemHostGetDevicePointer =
+            reinterpret_cast<decltype(out.cuMemHostGetDevicePointer)>(load("cuMemHostGetDevicePointer_v2"));
+        out.cuMemFreeHost = reinterpret_cast<decltype(out.cuMemFreeHost)>(load("cuMemFreeHost"));
+        out.cuModuleLoadData = reinterpret_cast<decltype(out.cuModuleLoadData)>(load("cuModuleLoadData"));
+        out.cuModuleUnload = reinterpret_cast<decltype(out.cuModuleUnload)>(load("cuModuleUnload"));
+        out.cuModuleGetFunction = reinterpret_cast<decltype(out.cuModuleGetFunction)>(load("cuModuleGetFunction"));
+        out.cuLaunchKernel = reinterpret_cast<decltype(out.cuLaunchKernel)>(load("cuLaunchKernel"));
+        out.cuStreamSynchronize = reinterpret_cast<decltype(out.cuStreamSynchronize)>(load("cuStreamSynchronize"));
         out.loaded = out.cuCtxPushCurrent && out.cuCtxPopCurrent
                   && out.cuStreamCreate && out.cuStreamDestroy
                   && out.cuStreamBeginCapture && out.cuStreamEndCapture
@@ -225,6 +287,8 @@ struct Session::CudaArena {
     halide_buffer_t buffer{};
     halide_dimension_t dim{};
     std::unique_ptr<float[]> staging;
+    float* mapped = nullptr;           // device-mapped pinned twin of staging (graph runs)
+    std::uint64_t mapped_device = 0;   // its device address
     std::vector<std::size_t> offsets;
     std::size_t first = 0;   // index of the first wrapped tensor in buffers_
     std::size_t wrapped = 0; // tensors currently pointing into this arena
@@ -408,6 +472,7 @@ Session::CloseStatus Session::close_locked() noexcept
             cuda_driver().cuStreamDestroy(cuda_stream_);
             cuda_stream_ = nullptr;
         }
+        release_mapped_io();
     }
     cuda_ctx_ = nullptr;
     cuda_runs_ = 0;
@@ -556,21 +621,54 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
     if (cuda && !arenas_ready_) {
         setup_cuda_arenas();
     }
+    if (graph_path && cuda_graph_exec_ == nullptr && !mapped_io_tried_) {
+        setup_mapped_io();
+    }
+    // Decided once, when the graph is captured: the copy kernels are part of it.
+    bool const mapped = graph_path && mapped_io_;
+    auto const copy_on_device = [&](std::uint64_t dst, std::uint64_t src, std::int32_t count) {
+        if (count == 0) {
+            return 0;
+        }
+        constexpr unsigned int block = 256;
+        void* args[] = {&dst, &src, &count};
+        return cuda_driver().cuLaunchKernel(io_copy_kernel_, (static_cast<unsigned int>(count) + block - 1) / block, 1,
+                                            1, block, 1, 1, 0, cuda_stream_, args, nullptr);
+    };
     auto started = Clock::now();
-    if (cuda) {
+    if (mapped) {
+        for (std::size_t i = 0; i < input_count; ++i) {
+            std::memcpy(input_arena_->mapped + input_arena_->offsets[i], bound_inputs_[i],
+                        element_counts_[i] * sizeof(float));
+            buffers_[i].set_host_dirty(false);
+            buffers_[i].set_device_dirty(false);
+        }
+    } else if (cuda) {
         // Uploading up front (also outside the graph path) keeps copies out of the captured pipeline call.
         upload_inputs();
-        if (timings) {
-            timings->upload_ms = elapsed_ms(started);
-            started = Clock::now();
-        }
+    }
+    if (cuda && timings) {
+        timings->upload_ms = elapsed_ms(started);
+        started = Clock::now();
     }
     if (graph_path) {
         if (cuda_graph_exec_ == nullptr) {
             int const cap_begin = cuda_driver().cuStreamBeginCapture(cuda_stream_, 2);
             if (cap_begin == 0) {
+                int copied = 0;
                 try {
-                    status = model_.invoke(arguments, arguments + input_count, arguments + output_base);
+                    if (mapped) {
+                        copied = copy_on_device(halide_cuda_get_device_ptr(nullptr, &input_arena_->buffer),
+                                                input_arena_->mapped_device, input_arena_->dim.extent);
+                    }
+                    if (copied == 0) {
+                        status = model_.invoke(arguments, arguments + input_count, arguments + output_base);
+                    }
+                    if (mapped && copied == 0 && status == 0) {
+                        copied = copy_on_device(output_arena_->mapped_device,
+                                                halide_cuda_get_device_ptr(nullptr, &output_arena_->buffer),
+                                                output_arena_->dim.extent);
+                    }
                 } catch (...) {
                     void* discarded = nullptr;
                     cuda_driver().cuStreamEndCapture(cuda_stream_, &discarded);
@@ -578,7 +676,7 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
                     throw;
                 }
                 int const cap_end = cuda_driver().cuStreamEndCapture(cuda_stream_, &cuda_graph_);
-                if (cap_end == 0 && status == 0 && cuda_graph_ != nullptr) {
+                if (cap_end == 0 && copied == 0 && status == 0 && cuda_graph_ != nullptr) {
                     int inst = cuda_driver().cuGraphInstantiateWithFlags
                                    ? cuda_driver().cuGraphInstantiateWithFlags(&cuda_graph_exec_, cuda_graph_, 0)
                                    : cuda_driver().cuGraphInstantiate(&cuda_graph_exec_, cuda_graph_, nullptr, nullptr, 0);
@@ -590,7 +688,8 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
                         cuda_graph_disabled_ = true;
                     }
                 } else {
-                    std::fprintf(stderr, "CUDA graph end capture failed: cap_end=%d status=%d\n", cap_end, status);
+                    std::fprintf(stderr, "CUDA graph end capture failed: cap_end=%d copy=%d status=%d\n", cap_end,
+                                 copied, status);
                     if (cuda_graph_ != nullptr) {
                         cuda_driver().cuGraphDestroy(cuda_graph_);
                         cuda_graph_ = nullptr;
@@ -614,6 +713,10 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
         }
     }
     ctx_guard.reset();
+    if (mapped && !used_graph) {
+        // The graph (and its input copy) did not run: take the driver-copy path for this run.
+        upload_inputs();
+    }
     if (!used_graph) {
         try {
             status = model_.invoke(arguments, arguments + input_count, arguments + output_base);
@@ -651,7 +754,20 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
             timings->compute_ms = elapsed_ms(started);
             started = Clock::now();
         }
-        download_outputs(results);
+        if (used_graph && mapped) {
+            CudaContextGuard sync_guard(cuda_ctx_);
+            int const synced = cuda_driver().cuStreamSynchronize(cuda_stream_);
+            if (synced != 0) {
+                fail_locked("stream synchronization failed with CUDA error " + std::to_string(synced));
+            }
+            for (std::size_t i = 0; i < results.size(); ++i) {
+                std::memcpy(results[i].storage.get(), output_arena_->mapped + output_arena_->offsets[i],
+                            element_counts_[output_base + i] * sizeof(float));
+                buffers_[output_base + i].set_device_dirty(false);
+            }
+        } else {
+            download_outputs(results);
+        }
         if (timings) {
             timings->download_ms = elapsed_ms(started);
         }
@@ -705,6 +821,55 @@ void Session::setup_cuda_arenas()
     arenas_ready_ = true;
     build(input_arena_, 0, input_count);
     build(output_arena_, input_count + model_.weights.size(), model_.outputs.size());
+}
+
+void Session::setup_mapped_io() noexcept
+{
+    // Called with the session context current. Best effort: without it graph runs keep the driver copies.
+    mapped_io_tried_ = true;
+    auto const& driver = cuda_driver();
+    if (!arenas_ready_ || !driver.mapped_io()) {
+        return;
+    }
+    if (driver.cuModuleLoadData(&io_module_, copy_f32_ptx) != 0
+        || driver.cuModuleGetFunction(&io_copy_kernel_, io_module_, "halide_onnx_copy_f32") != 0) {
+        release_mapped_io();
+        return;
+    }
+    constexpr unsigned int devicemap = 0x02; // CU_MEMHOSTALLOC_DEVICEMAP
+    for (CudaArena* arena : {input_arena_.get(), output_arena_.get()}) {
+        void* host = nullptr;
+        std::size_t const bytes = std::max<std::size_t>(arena->dim.extent, 1) * sizeof(float);
+        if (driver.cuMemHostAlloc(&host, bytes, devicemap) != 0 || host == nullptr) {
+            release_mapped_io();
+            return;
+        }
+        arena->mapped = static_cast<float*>(host);
+        if (driver.cuMemHostGetDevicePointer(&arena->mapped_device, host, 0) != 0) {
+            release_mapped_io();
+            return;
+        }
+    }
+    mapped_io_ = true;
+}
+
+void Session::release_mapped_io() noexcept
+{
+    // Called with the session context current.
+    auto const& driver = cuda_driver();
+    for (CudaArena* arena : {input_arena_.get(), output_arena_.get()}) {
+        if (arena != nullptr && arena->mapped != nullptr) {
+            driver.cuMemFreeHost(arena->mapped);
+            arena->mapped = nullptr;
+            arena->mapped_device = 0;
+        }
+    }
+    if (io_module_ != nullptr) {
+        driver.cuModuleUnload(io_module_);
+        io_module_ = nullptr;
+    }
+    io_copy_kernel_ = nullptr;
+    mapped_io_ = false;
 }
 
 void Session::upload_inputs()
