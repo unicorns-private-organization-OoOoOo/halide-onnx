@@ -134,48 +134,59 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
     const bool emit_yh = node.outputs.size() >= 2 && !node.outputs[1].empty();
 
     if (!is_cpu) {
+        // One update per (rj, rt): the h-term recurrent dot products are spelled out as an explicit expression so
+        // each step accumulates in registers instead of read-modify-writing the state buffer per term.
         auto state = builder.make_helper(owner, "gru_state");
         const std::array<Halide::Expr, 3> h0_coords{0, b, j};
         const Halide::Expr h0_expr = has_h0 ? call(builder.func(node.inputs[5]), h0_coords) : Halide::Expr(0.0f);
-        Halide::Expr rb_z = 0.0f, rb_r = 0.0f, rb_n = 0.0f;
+        state(j, b, t) = Halide::select(t == 0, h0_expr, 0.0f);
+
+        Halide::RDom r(0, h, 1, seq_len, "gru_r");
+        const Halide::RVar rj = r.x;
+        const Halide::RVar rt = r.y;
+        constexpr int lanes = 4;
+        std::array<Halide::Expr, lanes> acc_z, acc_r, acc_n;
+        for (int k = 0; k < h; ++k) {
+            const Halide::Expr hp = state(k, b, rt - 1);
+            const Halide::Expr wz = hp * call(r_func, std::array<Halide::Expr, 3>{0, rj, k});
+            const Halide::Expr wr = hp * call(r_func, std::array<Halide::Expr, 3>{0, h + rj, k});
+            const Halide::Expr wn = hp * call(r_func, std::array<Halide::Expr, 3>{0, 2 * h + rj, k});
+            auto& z = acc_z[k % lanes];
+            auto& rr = acc_r[k % lanes];
+            auto& n = acc_n[k % lanes];
+            z = z.defined() ? z + wz : wz;
+            rr = rr.defined() ? rr + wr : wr;
+            n = n.defined() ? n + wn : wn;
+        }
+        const auto combine = [](const std::array<Halide::Expr, lanes>& parts) {
+            Halide::Expr total;
+            for (const auto& part : parts) {
+                if (part.defined()) {
+                    total = total.defined() ? total + part : part;
+                }
+            }
+            return total.defined() ? total : Halide::Expr(0.0f);
+        };
+        Halide::Expr rh_z = combine(acc_z), rh_r = combine(acc_r), rh_n = combine(acc_n);
         if (has_bias) {
             const auto rb_func = builder.func(node.inputs[3]);
-            rb_z = call(rb_func, std::array<Halide::Expr, 2>{0, 3 * h + j});
-            rb_r = call(rb_func, std::array<Halide::Expr, 2>{0, 4 * h + j});
-            rb_n = call(rb_func, std::array<Halide::Expr, 2>{0, 5 * h + j});
+            rh_z += call(rb_func, std::array<Halide::Expr, 2>{0, 3 * h + rj});
+            rh_r += call(rb_func, std::array<Halide::Expr, 2>{0, 4 * h + rj});
+            rh_n += call(rb_func, std::array<Halide::Expr, 2>{0, 5 * h + rj});
         }
-        state(j, b, t) = Halide::Tuple(Halide::select(t == 0, h0_expr, 0.0f), rb_z, rb_r, rb_n);
+        const Halide::Expr z_gate = sigmoid(xw(rj, b, rt - 1) + rh_z);
+        const Halide::Expr r_gate = sigmoid(xw(h + rj, b, rt - 1) + rh_r);
+        const Halide::Expr n_gate = Halide::tanh(xw(2 * h + rj, b, rt - 1) + r_gate * rh_n);
+        state(rj, b, rt) = (1.0f - z_gate) * n_gate + z_gate * state(rj, b, rt - 1);
 
-        Halide::RDom r(0, h + 1, 0, h, 1, seq_len, "gru_r");
-        const Halide::RVar rx = r.x;
-        const Halide::RVar rj = r.y;
-        const Halide::RVar rt = r.z;
-        const Halide::Expr is_dot = (rx < h);
-        const Halide::Expr rx_c = Halide::min(rx, h - 1);
-        const Halide::Expr h_prev_rx = state(rx_c, b, rt - 1)[0];
-        const Halide::Expr acc_z = state(rj, b, rt)[1] + h_prev_rx * call(r_func, std::array<Halide::Expr, 3>{0, rj, rx_c});
-        const Halide::Expr acc_r = state(rj, b, rt)[2] + h_prev_rx * call(r_func, std::array<Halide::Expr, 3>{0, h + rj, rx_c});
-        const Halide::Expr acc_n = state(rj, b, rt)[3] + h_prev_rx * call(r_func, std::array<Halide::Expr, 3>{0, 2 * h + rj, rx_c});
-
-        const Halide::Expr z_gate = sigmoid(xw(rj, b, rt - 1) + state(rj, b, rt)[1]);
-        const Halide::Expr r_gate = sigmoid(xw(h + rj, b, rt - 1) + state(rj, b, rt)[2]);
-        const Halide::Expr n_gate = Halide::tanh(xw(2 * h + rj, b, rt - 1) + r_gate * state(rj, b, rt)[3]);
-        const Halide::Expr new_h = (1.0f - z_gate) * n_gate + z_gate * state(rj, b, rt - 1)[0];
-
-        state(rj, b, rt) = Halide::Tuple(
-            Halide::select(is_dot, state(rj, b, rt)[0], new_h),
-            Halide::select(is_dot, acc_z, state(rj, b, rt)[1]),
-            Halide::select(is_dot, acc_r, state(rj, b, rt)[2]),
-            Halide::select(is_dot, acc_n, state(rj, b, rt)[3]));
-
-        builder.record_gru(GruRecord{state, j, b, t, rj, rx, rt, h, seq_len});
+        builder.record_gru(GruRecord{state, j, b, t, rj, rt, h, seq_len});
 
         Halide::Func last_emitted;
         if (emit_y) {
             const auto& y_name = node.outputs[0];
             auto y_func = builder.make_func(y_name);
             const auto y_vars = builder.vars(y_name);
-            define(y_func, y_vars, state(y_vars[3], y_vars[2], y_vars[0] + 1)[0]);
+            define(y_func, y_vars, state(y_vars[3], y_vars[2], y_vars[0] + 1));
             builder.set_func(y_name, y_func);
             last_emitted = y_func;
         }
@@ -183,7 +194,7 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
             const auto& yh_name = node.outputs[1];
             auto yh_func = builder.make_func(yh_name);
             const auto yh_vars = builder.vars(yh_name);
-            define(yh_func, yh_vars, state(yh_vars[2], yh_vars[1], seq_len)[0]);
+            define(yh_func, yh_vars, state(yh_vars[2], yh_vars[1], seq_len));
             builder.set_func(yh_name, yh_func);
             last_emitted = yh_func;
         }
@@ -359,10 +370,10 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
             Halide::Var j_out("gru_j_out"), j_in("gru_j_in");
             state.split(rec.j, j_out, j_in, block_threads).gpu_blocks(rec.b).gpu_threads(j_in);
             Halide::RVar rju_out("gru_rju_out"), rju_in("gru_rju_in");
-            state.update(0).allow_race_conditions().reorder(rec.rx, rec.rj, rec.b, rec.rt).split(rec.rj, rju_out, rju_in, block_threads).gpu_blocks(rec.b).gpu_threads(rju_in);
+            state.update(0).allow_race_conditions().reorder(rec.rj, rec.b, rec.rt).split(rec.rj, rju_out, rju_in, block_threads).gpu_blocks(rec.b).gpu_threads(rju_in);
         } else {
             state.gpu_blocks(rec.b).gpu_threads(rec.j);
-            state.update(0).allow_race_conditions().reorder(rec.rx, rec.rj, rec.b, rec.rt).gpu_blocks(rec.b).gpu_threads(rec.rj);
+            state.update(0).allow_race_conditions().reorder(rec.rj, rec.b, rec.rt).gpu_blocks(rec.b).gpu_threads(rec.rj);
         }
     }
 }
