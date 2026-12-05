@@ -15,11 +15,14 @@
 namespace halide_onnx::compiler {
 namespace {
 
-// Halide does not place a barrier after a thread loop nested in a serial block-level loop when the data flows
-// through global memory, so the GRU time loop gets an explicit device-fenced barrier at the end of each step.
-class GruStepBarrier : public Halide::Internal::IRMutator {
+// Rewrites the single-kernel GRU time loop:
+//  * Halide does not place a barrier after a thread loop nested in a serial block-level loop when the data flows
+//    through global memory, so each step gets an explicit device-fenced barrier at its end.
+//  * Loads of the recurrent weights do not depend on the step, but the barrier stops LLVM from hoisting them, so
+//    they are lifted out of the loop here and each thread keeps its R row in registers for the whole sequence.
+class GruStepRewrite : public Halide::Internal::IRMutator {
 public:
-    explicit GruStepBarrier(std::string loop_name) : loop_name_(std::move(loop_name)) {}
+    GruStepRewrite(std::string loop_name, std::string weights) : loop_name_(std::move(loop_name)), weights_(std::move(weights)) {}
 
 protected:
     using Halide::Internal::IRMutator::visit;
@@ -30,17 +33,82 @@ protected:
             return mutated;
         }
         const auto* loop = mutated.as<Halide::Internal::For>();
+        HoistLoads hoist(loop->name, weights_);
+        LocalNames locals;
+        loop->body.accept(&locals);
+        hoist.locals.push(loop->name);
+        for (const auto& name : locals.names) {
+            hoist.locals.push(name);
+        }
+        Halide::Internal::Stmt body = hoist.mutate(loop->body);
         const Halide::Expr barrier = Halide::Internal::Call::make(
             Halide::Int(32), Halide::Internal::Call::gpu_thread_barrier,
             {Halide::Internal::IntImm::make(Halide::Int(32), Halide::Internal::CodeGen_GPU_Dev::MemoryFenceType::Device)},
             Halide::Internal::Call::Intrinsic);
-        return Halide::Internal::For::make(loop->name, loop->min, loop->extent, loop->for_type, loop->partition_policy,
-                                           loop->device_api,
-                                           Halide::Internal::Block::make(loop->body, Halide::Internal::Evaluate::make(barrier)));
+        Halide::Internal::Stmt result = Halide::Internal::For::make(
+            loop->name, loop->min, loop->extent, loop->for_type, loop->partition_policy, loop->device_api,
+            Halide::Internal::Block::make(body, Halide::Internal::Evaluate::make(barrier)));
+        for (auto it = hoist.lifted.rbegin(); it != hoist.lifted.rend(); ++it) {
+            result = Halide::Internal::LetStmt::make(it->first, it->second, result);
+        }
+        return result;
     }
 
 private:
+    // Names bound inside the loop body; a load indexed by any of them cannot move outside the loop.
+    class LocalNames : public Halide::Internal::IRVisitor {
+    public:
+        std::vector<std::string> names;
+
+    protected:
+        using Halide::Internal::IRVisitor::visit;
+
+        void visit(const Halide::Internal::Let* op) override {
+            names.push_back(op->name);
+            Halide::Internal::IRVisitor::visit(op);
+        }
+        void visit(const Halide::Internal::LetStmt* op) override {
+            names.push_back(op->name);
+            Halide::Internal::IRVisitor::visit(op);
+        }
+        void visit(const Halide::Internal::For* op) override {
+            names.push_back(op->name);
+            Halide::Internal::IRVisitor::visit(op);
+        }
+    };
+
+    class HoistLoads : public Halide::Internal::IRMutator {
+    public:
+        HoistLoads(std::string loop, std::string weights) : loop_(std::move(loop)), weights_(std::move(weights)) {}
+        std::vector<std::pair<std::string, Halide::Expr>> lifted;
+        Halide::Internal::Scope<> locals;
+
+    protected:
+        using Halide::Internal::IRMutator::visit;
+
+        Halide::Expr visit(const Halide::Internal::Load* op) override {
+            if (op->name != weights_ || Halide::Internal::expr_uses_vars(op->index, locals) ||
+                !Halide::Internal::is_const_one(op->predicate)) {
+                return Halide::Internal::IRMutator::visit(op);
+            }
+            const Halide::Expr load(op);
+            for (const auto& [name, value] : lifted) {
+                if (Halide::Internal::equal(value, load)) {
+                    return Halide::Internal::Variable::make(op->type, name);
+                }
+            }
+            const std::string name = loop_ + ".w" + std::to_string(lifted.size());
+            lifted.emplace_back(name, load);
+            return Halide::Internal::Variable::make(op->type, name);
+        }
+
+    private:
+        std::string loop_;
+        std::string weights_;
+    };
+
     std::string loop_name_;
+    std::string weights_;
 };
 
 }
@@ -187,63 +255,56 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
     const bool emit_yh = node.outputs.size() >= 2 && !node.outputs[1].empty();
 
     if (!is_cpu) {
-        // One update per (rj, rt): the h-term recurrent dot products are spelled out as an explicit expression so
-        // each step accumulates in registers instead of read-modify-writing the state buffer per term.
+        // Two phases per time step over 3*H lanes (lane = gate row): odd slots hold the recurrent dot products
+        // R[g] . h + Rb[g] for every gate row, even slots hold the hidden state (lanes < H). Each lane only ever
+        // touches its own R row, so the schedule can keep that row in registers for the whole sequence.
+        const int lanes_total = 3 * h;
         auto state = builder.make_helper(owner, "gru_state");
-        const std::array<Halide::Expr, 3> h0_coords{0, b, j};
+        const std::array<Halide::Expr, 3> h0_coords{0, b, Halide::min(j, h - 1)};
         const Halide::Expr h0_expr = has_h0 ? call(builder.func(node.inputs[5]), h0_coords) : Halide::Expr(0.0f);
-        state(j, b, t) = Halide::select(t == 0, h0_expr, 0.0f);
+        state(j, b, t) = Halide::select(t == 0 && j < h, h0_expr, 0.0f);
 
-        // Gate-row-major copy of R (gate row innermost) so threads over rj read consecutive addresses for each k.
+        // Gate-row-innermost copy of R so lanes read consecutive addresses for each k.
         auto r_t = builder.make_helper(owner, "gru_rt");
         r_t(gv, kv) = call(r_func, std::array<Halide::Expr, 3>{0, gv, kv});
 
-        Halide::RDom r(0, h, 1, seq_len, "gru_r");
+        Halide::RDom r(0, lanes_total, 1, 2 * seq_len, "gru_r");
         const Halide::RVar rj = r.x;
         const Halide::RVar rt = r.y;
-        constexpr int lanes = 4;
-        std::array<Halide::Expr, lanes> acc_z, acc_r, acc_n;
+        std::array<Halide::Expr, 4> parts;
         for (int k = 0; k < h; ++k) {
-            const Halide::Expr hp = state(k, b, rt - 1);
-            const Halide::Expr wz = hp * r_t(rj, k);
-            const Halide::Expr wr = hp * r_t(h + rj, k);
-            const Halide::Expr wn = hp * r_t(2 * h + rj, k);
-            auto& z = acc_z[k % lanes];
-            auto& rr = acc_r[k % lanes];
-            auto& n = acc_n[k % lanes];
-            z = z.defined() ? z + wz : wz;
-            rr = rr.defined() ? rr + wr : wr;
-            n = n.defined() ? n + wn : wn;
+            const Halide::Expr term = state(k, b, rt - 1) * r_t(rj, k);
+            auto& part = parts[k % parts.size()];
+            part = part.defined() ? part + term : term;
         }
-        const auto combine = [](const std::array<Halide::Expr, lanes>& parts) {
-            Halide::Expr total;
-            for (const auto& part : parts) {
-                if (part.defined()) {
-                    total = total.defined() ? total + part : part;
-                }
+        Halide::Expr dot = has_bias ? call(builder.func(node.inputs[3]), std::array<Halide::Expr, 2>{0, 3 * h + rj})
+                                    : Halide::Expr(0.0f);
+        for (const auto& part : parts) {
+            if (part.defined()) {
+                dot += part;
             }
-            return total.defined() ? total : Halide::Expr(0.0f);
-        };
-        Halide::Expr rh_z = combine(acc_z), rh_r = combine(acc_r), rh_n = combine(acc_n);
-        if (has_bias) {
-            const auto rb_func = builder.func(node.inputs[3]);
-            rh_z += call(rb_func, std::array<Halide::Expr, 2>{0, 3 * h + rj});
-            rh_r += call(rb_func, std::array<Halide::Expr, 2>{0, 4 * h + rj});
-            rh_n += call(rb_func, std::array<Halide::Expr, 2>{0, 5 * h + rj});
         }
-        const Halide::Expr z_gate = sigmoid(xw(rj, b, rt - 1) + rh_z);
-        const Halide::Expr r_gate = sigmoid(xw(h + rj, b, rt - 1) + rh_r);
-        const Halide::Expr n_gate = Halide::tanh(xw(2 * h + rj, b, rt - 1) + r_gate * rh_n);
-        state(rj, b, rt) = (1.0f - z_gate) * n_gate + z_gate * state(rj, b, rt - 1);
+        // Clamped so the (discarded) gate branch of a dot-phase lane stays inside xw/state bounds.
+        const Halide::Expr unit = Halide::min(rj, h - 1);
+        const Halide::Expr step = Halide::max(rt / 2 - 1, 0);
+        const Halide::Expr z_gate = sigmoid(xw(unit, b, step) + state(unit, b, rt - 1));
+        const Halide::Expr r_gate = sigmoid(xw(h + unit, b, step) + state(h + unit, b, rt - 1));
+        const Halide::Expr n_gate = Halide::tanh(xw(2 * h + unit, b, step) + r_gate * state(2 * h + unit, b, rt - 1));
+        const Halide::Expr new_h = (1.0f - z_gate) * n_gate + z_gate * state(unit, b, Halide::max(rt - 2, 0));
+        // Uniform per phase, so a real branch (not a select) skips the unused half of the work.
+        const Halide::Expr is_dot_phase = rt % 2 == 1;
+        state(rj, b, rt) = Halide::Internal::Call::make(
+            Halide::Float(32), Halide::Internal::Call::if_then_else,
+            {is_dot_phase, dot, Halide::select(rj < h, new_h, 0.0f)}, Halide::Internal::Call::PureIntrinsic);
 
-        builder.record_gru(GruRecord{state, j, b, t, rj, rt, r_t, xw, w_t, gv, kv, gh, h, seq_len});
+        builder.record_gru(GruRecord{state, j, b, t, rj, rt, r_t, xw, w_t, gv, kv, gh, lanes_total, 2 * seq_len});
 
         Halide::Func last_emitted;
         if (emit_y) {
             const auto& y_name = node.outputs[0];
             auto y_func = builder.make_func(y_name);
             const auto y_vars = builder.vars(y_name);
-            define(y_func, y_vars, state(y_vars[3], y_vars[2], y_vars[0] + 1));
+            define(y_func, y_vars, state(y_vars[3], y_vars[2], 2 * (y_vars[0] + 1)));
             builder.set_func(y_name, y_func);
             last_emitted = y_func;
         }
@@ -251,7 +312,7 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
             const auto& yh_name = node.outputs[1];
             auto yh_func = builder.make_func(yh_name);
             const auto yh_vars = builder.vars(yh_name);
-            define(yh_func, yh_vars, state(yh_vars[2], yh_vars[1], seq_len));
+            define(yh_func, yh_vars, state(yh_vars[2], yh_vars[1], 2 * seq_len));
             builder.set_func(yh_name, yh_func);
             last_emitted = yh_func;
         }
@@ -391,25 +452,30 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
     for (const auto& pristine : captured) {
         const auto& rec = *pristine.record;
         Halide::Func state = rec.state;
-        std::unordered_set<std::string> owned_names;
+        // Funcs whose loop structure is about to disappear: the GRU-owned funcs (schedules reset below) and,
+        // transitively, anything inlined here because it was placed inside one of them.
+        std::unordered_set<std::string> vanishing;
         for (const auto& owned : pristine.owned) {
-            owned_names.insert(owned.function.name());
+            vanishing.insert(owned.function.name());
         }
-        auto is_placed_in_owned = [&](const Halide::LoopLevel& level) {
+        auto placed_in_vanishing = [&](const Halide::LoopLevel& level) {
             if (level.var_name() == Halide::LoopLevel::inlined().var_name() ||
                 level.var_name() == Halide::LoopLevel::root().var_name() ||
                 level.var_name() == Halide::LoopLevel().var_name()) {
                 return false;
             }
-            return owned_names.count(level.func_name()) != 0;
+            return vanishing.count(level.func_name()) != 0;
         };
-        for (auto& [name, fn] : all_funcs) {
-            if (owned_names.count(name) != 0) {
-                continue;
-            }
-            const auto& cl = fn.schedule().compute_level();
-            const auto& sl = fn.schedule().store_level();
-            if (is_placed_in_owned(cl) || is_placed_in_owned(sl)) {
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (auto& [name, fn] : all_funcs) {
+                if (vanishing.count(name) != 0) {
+                    continue;
+                }
+                if (!placed_in_vanishing(fn.schedule().compute_level()) &&
+                    !placed_in_vanishing(fn.schedule().store_level())) {
+                    continue;
+                }
                 for (auto& d : fn.definition().schedule().dims()) {
                     if (d.for_type == Halide::Internal::ForType::Unrolled ||
                         d.for_type == Halide::Internal::ForType::Vectorized ||
@@ -421,6 +487,8 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
                 if (!fn.has_update_definition()) {
                     fn.schedule().store_level() = Halide::LoopLevel::inlined();
                     fn.schedule().compute_level() = Halide::LoopLevel::inlined();
+                    vanishing.insert(name);
+                    changed = true;
                 } else {
                     Halide::Func(fn).compute_root();
                 }
@@ -450,14 +518,15 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
             .gpu_threads(ghi);
         state.compute_root();
         constexpr int max_block_threads = 1024;
-        if (rec.hidden_size <= max_block_threads) {
-            // The whole recurrence is one kernel: blocks over batch, a serial time loop, exactly hidden_size threads
-            // (no tail guard, so every thread reaches the per-step barrier).
+        if (rec.lanes <= max_block_threads) {
+            // The whole recurrence is one kernel: blocks over batch, a serial phase loop, exactly one thread per
+            // lane (no tail guard, so every thread reaches the per-phase barrier).
             state.gpu_blocks(rec.b, rec.t).gpu_threads(rec.j);
             state.update(0).allow_race_conditions().reorder(rec.rj, rec.rt, rec.b).gpu_blocks(rec.b).gpu_threads(rec.rj);
-            built.pipeline.add_custom_lowering_pass(new GruStepBarrier(state.name() + ".s1." + rec.rt.name()));
+            built.pipeline.add_custom_lowering_pass(
+                new GruStepRewrite(state.name() + ".s1." + rec.rt.name(), rec.r_t.name()));
         } else {
-            // Too wide for one block: one kernel per time step, the launch boundary orders the steps.
+            // Too wide for one block: one kernel per phase, the launch boundary orders the phases.
             constexpr int block_threads = 256;
             Halide::Var j_out("gru_j_out"), j_in("gru_j_in");
             state.split(rec.j, j_out, j_in, block_threads).gpu_blocks(rec.b, rec.t).gpu_threads(j_in);

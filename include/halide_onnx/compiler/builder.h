@@ -65,8 +65,8 @@ struct GruRecord {
     Halide::Var g;
     Halide::Var k;
     Halide::Var gh;
-    int hidden_size = 0;
-    int seq_len = 0;
+    int lanes = 0;
+    int steps = 0;
 };
 
 class Builder {
