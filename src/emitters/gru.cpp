@@ -769,12 +769,8 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         y_steps.reserve(static_cast<std::size_t>(seq_len));
     }
 
-    // Halide lowers exp/tanh on x86 to scalar libm calls even inside vectorized loops, which made the gates cost
-    // more than the recurrent product. fast_exp is a vectorizable polynomial (a few ulp); the clamp keeps its
-    // exponent construction in range, where both activations are already saturated.
-    const auto cpu_exp = [](const Halide::Expr& v) { return Halide::fast_exp(Halide::clamp(v, -80.0f, 80.0f)); };
-    const auto cpu_sigmoid = [&](const Halide::Expr& v) { return 1.0f / (1.0f + cpu_exp(-v)); };
-    const auto cpu_tanh = [&](const Halide::Expr& v) { return 1.0f - 2.0f / (1.0f + cpu_exp(2.0f * v)); };
+    // Gates use precise exp/tanh (scalar libm calls per lane on x86). fast_exp and tanh as 1 - 2/(1 + e^2x) were
+    // vectorizable but drifted 2-4x further from a float64 reference than ONNX Runtime over the recurrence.
 
     // 3) Unrolled per-timestep recurrence: rh_t = h_prev @ R^T + Rb, h_curr = GRU(xw_t, rh_t, h_prev)
     for (int step = 0; step < seq_len; ++step) {
@@ -805,9 +801,9 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         }
 
         auto h_curr = builder.make_helper(owner, "gru_h_" + tag);
-        const Halide::Expr z_gate = cpu_sigmoid(xw(j, b, step) + rh_t(j, b));
-        const Halide::Expr r_gate = cpu_sigmoid(xw(h + j, b, step) + rh_t(h + j, b));
-        const Halide::Expr n_gate = cpu_tanh(xw(2 * h + j, b, step) + r_gate * rh_t(2 * h + j, b));
+        const Halide::Expr z_gate = sigmoid(xw(j, b, step) + rh_t(j, b));
+        const Halide::Expr r_gate = sigmoid(xw(h + j, b, step) + rh_t(h + j, b));
+        const Halide::Expr n_gate = Halide::tanh(xw(2 * h + j, b, step) + r_gate * rh_t(2 * h + j, b));
         h_curr(j, b) = (1.0f - z_gate) * n_gate + z_gate * h_prev(j, b);
 
         rh_t.compute_root();

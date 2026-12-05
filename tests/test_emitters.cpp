@@ -1205,7 +1205,8 @@ void test_other_math(TestSuite& suite, const RunOptions& options) {
                 h[j] = (1.0f - z) * n + z * h[j];
             }
         }
-        // Tolerance, not bit-exact: the CPU gates use a vectorizable exp approximation instead of libm.
+        // Tolerance, not bit-exact: the CUDA gates use approximate intrinsics, and fused multiply-adds may round
+        // differently from this oracle.
         check_outputs("gru forward lbr1", evaluation,
                       {ExpectedOutput{"Yh", Shape{1, 1, 2}, {h[0], h[1]}}},
                       false, options.backend == Backend::Cuda);
