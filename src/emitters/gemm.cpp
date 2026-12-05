@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <array>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -177,10 +179,12 @@ bool inlined(const Halide::Internal::Function& func) {
            (name == Halide::LoopLevel::inlined().var_name() || name == Halide::LoopLevel().var_name());
 }
 
-// Whether evaluating func inline costs transcendental calls (directly or through funcs inlined into it).
-bool calls_transcendentals(const Halide::Internal::Function& func) {
+// Whether evaluating func inline costs transcendental calls (directly or through funcs inlined into it). Funcs named
+// in `stop` are not looked into.
+bool calls_transcendentals(const Halide::Internal::Function& func, const std::unordered_set<std::string>& stop) {
     class Finder : public Halide::Internal::IRVisitor {
     public:
+        explicit Finder(const std::unordered_set<std::string>& stop) : stop_(stop) {}
         bool found = false;
     private:
         using Halide::Internal::IRVisitor::visit;
@@ -188,9 +192,10 @@ bool calls_transcendentals(const Halide::Internal::Function& func) {
             if (op->call_type == Halide::Internal::Call::PureExtern ||
                 op->call_type == Halide::Internal::Call::Extern) {
                 found = true;
-            } else if (op->call_type == Halide::Internal::Call::Halide && op->func.defined()) {
+            } else if (op->call_type == Halide::Internal::Call::Halide && op->func.defined() &&
+                       !stop_.contains(op->name)) {
                 const Halide::Internal::Function callee(op->func);
-                if (inlined(callee) && calls_transcendentals(callee)) {
+                if (inlined(callee) && calls_transcendentals(callee, stop_)) {
                     found = true;
                 }
             }
@@ -198,12 +203,82 @@ bool calls_transcendentals(const Halide::Internal::Function& func) {
                 IRVisitor::visit(op);
             }
         }
+        const std::unordered_set<std::string>& stop_;
     };
-    Finder finder;
+    Finder finder(stop);
     for (const auto& value : func.values()) {
         value.accept(&finder);
     }
     return finder.found;
+}
+
+std::unordered_set<std::string> dot_names(const Builder& builder) {
+    std::unordered_set<std::string> names;
+    for (const auto& dot : builder.dots()) {
+        names.insert(dot.name());
+    }
+    return names;
+}
+
+// Funcs evaluated inline, element for element, as part of `root`: reached from it only through calls whose
+// arguments are the caller's own pure vars (no broadcast or reindexing). A 0 index stands in for a size-1 dim, which
+// shows as a caller var no expression uses. Dots met on the way are listed in `dots` (with whether every call
+// reaching them was such an identity call) but not entered.
+void elementwise_closure(const Halide::Internal::Function& root, const std::unordered_set<std::string>& dot_set,
+                         const std::unordered_set<std::string>& outputs, std::unordered_set<std::string>& closure,
+                         std::unordered_map<std::string, bool>& dots) {
+    class Calls : public Halide::Internal::IRVisitor {
+    public:
+        std::vector<const Halide::Internal::Call*> calls;
+        std::unordered_set<std::string> used;
+    private:
+        using Halide::Internal::IRVisitor::visit;
+        void visit(const Halide::Internal::Call* op) override {
+            if (op->call_type == Halide::Internal::Call::Halide && op->func.defined()) {
+                calls.push_back(op);
+            }
+            IRVisitor::visit(op);
+        }
+        void visit(const Halide::Internal::Variable* op) override {
+            used.insert(op->name);
+        }
+    };
+    const auto identity = [](const Halide::Internal::Call* call, const std::vector<std::string>& args,
+                             const std::unordered_set<std::string>& used) {
+        if (call->args.size() != args.size()) {
+            return false;
+        }
+        for (std::size_t index = 0; index < args.size(); ++index) {
+            const auto* variable = call->args[index].as<Halide::Internal::Variable>();
+            const bool same = variable != nullptr && variable->name == args[index];
+            if (!same && !(Halide::Internal::is_const_zero(call->args[index]) && !used.contains(args[index]))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    std::vector<Halide::Internal::Function> pending{root};
+    closure.insert(root.name());
+    while (!pending.empty()) {
+        const auto func = pending.back();
+        pending.pop_back();
+        const auto args = func.args();
+        Calls calls;
+        for (const auto& value : func.values()) {
+            value.accept(&calls);
+        }
+        for (const auto* call : calls.calls) {
+            const Halide::Internal::Function callee(call->func);
+            const bool elementwise = identity(call, args, calls.used);
+            if (dot_set.contains(callee.name())) {
+                const auto [entry, inserted] = dots.emplace(callee.name(), elementwise);
+                entry->second = entry->second && elementwise;
+            } else if (elementwise && inlined(callee) && !outputs.contains(callee.name()) &&
+                       closure.insert(callee.name()).second) {
+                pending.push_back(callee);
+            }
+        }
+    }
 }
 
 }
@@ -213,9 +288,35 @@ std::vector<PristineFuncSchedule> capture_gpu_dots(BuiltPipeline& built) {
     if (!built.target.has_gpu_feature() || !built.builder) {
         return captured;
     }
+    const auto dots = dot_names(*built.builder);
+    std::unordered_set<std::string> taken = dots;
+    std::unordered_set<std::string> outputs;
+    for (const auto& output : built.pipeline.outputs()) {
+        outputs.insert(output.name());
+    }
     std::map<Halide::Internal::FunctionPtr, Halide::Internal::FunctionPtr> copied;
     for (const auto& dot : built.builder->dots()) {
         captured.push_back(capture_func_schedule(dot, copied));
+    }
+    // Operands with transcendentals (e.g. the previous layer's SiLU) are scheduled together with the dots, along with
+    // everything they evaluate element for element (the refine may fuse the previous dot into them).
+    for (const auto& dot : built.builder->dots()) {
+        for (const auto& [name, callee] : Halide::Internal::find_direct_calls(dot.function())) {
+            if (dots.contains(name) || callee.has_update_definition() || !calls_transcendentals(callee, dots)) {
+                continue;
+            }
+            std::unordered_set<std::string> closure;
+            std::unordered_map<std::string, bool> reached;
+            elementwise_closure(callee, dots, outputs, closure, reached);
+            for (const auto& [member, function] : Halide::Internal::find_transitive_calls(callee)) {
+                if (closure.contains(member) && taken.insert(member).second) {
+                    captured.push_back(capture_func_schedule(Halide::Func(function), copied));
+                }
+            }
+            if (taken.insert(name).second) {
+                captured.push_back(capture_func_schedule(Halide::Func(callee), copied));
+            }
+        }
     }
     return captured;
 }
@@ -227,16 +328,47 @@ void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedul
     // The autoscheduler tends to give these tiny-output, long-reduction funcs 16-thread blocks or inline them into
     // consumers (recomputing the whole dot per consumer element). One kernel each, one thread per output.
     restore_func_schedules(built, captured);
-    for (const auto& owned : captured) {
-        schedule_flat_root(Halide::Func(owned.function), "dot");
-    }
-    // An inlined operand with transcendentals (e.g. the previous layer's SiLU) would be re-evaluated by every output
-    // thread for every k on a handful of threads; evaluate it once per element in its own kernel instead.
-    for (const auto& owned : captured) {
-        for (const auto& [name, callee] : Halide::Internal::find_direct_calls(owned.function)) {
-            if (inlined(callee) && calls_transcendentals(callee)) {
-                schedule_flat_root(Halide::Func(callee), "dotin");
+    const auto dots = dot_names(*built.builder);
+    std::unordered_set<std::string> outputs;
+    std::unordered_map<std::string, std::unordered_set<std::string>> consumers;
+    for (const auto& output : built.pipeline.outputs()) {
+        outputs.insert(output.name());
+        for (const auto& [name, function] : Halide::Internal::find_transitive_calls(output.function())) {
+            for (const auto& [callee, unused] : Halide::Internal::find_direct_calls(function)) {
+                consumers[callee].insert(name);
             }
+        }
+    }
+    // An inlined operand with transcendentals would be re-evaluated by every output thread for every k on a handful
+    // of threads; evaluate it once per element in its own kernel instead. When that operand is the only,
+    // element-for-element consumer of the previous dot (dot -> SiLU -> dot), the previous dot is evaluated inside
+    // the operand's kernel rather than in a kernel of its own.
+    std::unordered_set<std::string> operands;
+    for (const auto& dot : built.builder->dots()) {
+        for (const auto& [name, callee] : Halide::Internal::find_direct_calls(dot.function())) {
+            operands.insert(name);
+        }
+    }
+    std::unordered_set<std::string> fused;
+    for (const auto& owned : captured) {
+        if (dots.contains(owned.function.name()) || !operands.contains(owned.function.name())) {
+            continue;
+        }
+        std::unordered_set<std::string> closure;
+        std::unordered_map<std::string, bool> reached;
+        elementwise_closure(owned.function, dots, outputs, closure, reached);
+        for (const auto& [dot, identity] : reached) {
+            const auto& users = consumers[dot];
+            if (identity && !outputs.contains(dot) &&
+                std::ranges::all_of(users, [&](const std::string& user) { return closure.contains(user); })) {
+                fused.insert(dot);
+            }
+        }
+        schedule_flat_root(Halide::Func(owned.function), "dotin");
+    }
+    for (const auto& owned : captured) {
+        if (dots.contains(owned.function.name()) && !fused.contains(owned.function.name())) {
+            schedule_flat_root(Halide::Func(owned.function), "dot");
         }
     }
 }
