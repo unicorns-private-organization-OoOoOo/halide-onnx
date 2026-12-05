@@ -5,7 +5,10 @@
 #include <Halide.h>
 
 #include <array>
+#include <map>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -128,20 +131,39 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
 
     // 1) Precompute X * W^T + Wb for all time steps, batches, and 3*H gate channels.
     Halide::Var gh("gru_gh"), b("gru_b"), t("gru_t");
+    Halide::Var gv("gru_g"), kv("gru_k");
     auto xw = builder.make_helper(owner, "gru_xw");
+    Halide::Func w_t;
     Halide::RDom rk(0, input_size, "gru_rk");
     const std::array<Halide::Expr, 3> x_coords{t, b, rk};
-    if (has_bias) {
-        const std::array<Halide::Expr, 2> wb_coords{0, gh};
-        xw(gh, b, t) = call(builder.func(node.inputs[3]), wb_coords);
+    const Halide::Expr xw_bias = has_bias ? call(builder.func(node.inputs[3]), std::array<Halide::Expr, 2>{0, gh})
+                                          : Halide::Expr(0.0f);
+    if (!is_cpu) {
+        // Gate-row-innermost copy of W so threads over gh read consecutive addresses; the input dot product is spelled
+        // out with four partial sums so each output accumulates in registers.
+        w_t = builder.make_helper(owner, "gru_wt");
+        w_t(gv, kv) = call(w_func, std::array<Halide::Expr, 3>{0, gv, kv});
+        std::array<Halide::Expr, 4> parts;
+        for (int k = 0; k < input_size; ++k) {
+            const Halide::Expr term = call(x_func, std::array<Halide::Expr, 3>{t, b, k}) * w_t(gh, k);
+            auto& part = parts[k % parts.size()];
+            part = part.defined() ? part + term : term;
+        }
+        Halide::Expr total = xw_bias;
+        for (const auto& part : parts) {
+            if (part.defined()) {
+                total += part;
+            }
+        }
+        xw(gh, b, t) = total;
     } else {
-        xw(gh, b, t) = 0.0f;
-    }
-    if (pack_cpu_8) {
-        xw(gh, b, t) += call(x_func, x_coords) * w_packed(gh % 8, rk, gh / 8);
-    } else {
-        const std::array<Halide::Expr, 3> w_coords{0, gh, rk};
-        xw(gh, b, t) += call(x_func, x_coords) * call(w_func, w_coords);
+        xw(gh, b, t) = xw_bias;
+        if (pack_cpu_8) {
+            xw(gh, b, t) += call(x_func, x_coords) * w_packed(gh % 8, rk, gh / 8);
+        } else {
+            const std::array<Halide::Expr, 3> w_coords{0, gh, rk};
+            xw(gh, b, t) += call(x_func, x_coords) * call(w_func, w_coords);
+        }
     }
     if (is_cpu) {
         xw.compute_root();
@@ -174,7 +196,6 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
 
         // Gate-row-major copy of R (gate row innermost) so threads over rj read consecutive addresses for each k.
         auto r_t = builder.make_helper(owner, "gru_rt");
-        Halide::Var gv("gru_g"), kv("gru_k");
         r_t(gv, kv) = call(r_func, std::array<Halide::Expr, 3>{0, gv, kv});
 
         Halide::RDom r(0, h, 1, seq_len, "gru_r");
@@ -215,7 +236,7 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         const Halide::Expr n_gate = Halide::tanh(xw(2 * h + rj, b, rt - 1) + r_gate * rh_n);
         state(rj, b, rt) = (1.0f - z_gate) * n_gate + z_gate * state(rj, b, rt - 1);
 
-        builder.record_gru(GruRecord{state, j, b, t, rj, rt, r_t, gv, kv, h, seq_len});
+        builder.record_gru(GruRecord{state, j, b, t, rj, rt, r_t, xw, w_t, gv, kv, gh, h, seq_len});
 
         Halide::Func last_emitted;
         if (emit_y) {
@@ -331,16 +352,17 @@ std::vector<PristineGruSchedule> capture_gpu_gru(BuiltPipeline& built) {
     }
     for (const auto& record : built.builder->grus()) {
         std::map<Halide::Internal::FunctionPtr, Halide::Internal::FunctionPtr> copied;
-        auto state = record.state.function();
-        auto r_t = record.r_t.function();
-        captured.push_back(PristineGruSchedule{
-            &record,
-            state.schedule().deep_copy(copied),
-            state.definition().schedule().get_copy(),
-            state.update(0).schedule().get_copy(),
-            r_t.schedule().deep_copy(copied),
-            r_t.definition().schedule().get_copy(),
-        });
+        PristineGruSchedule pristine{&record, {}};
+        for (const auto& func : {record.state, record.r_t, record.xw, record.w_t}) {
+            auto function = func.function();
+            PristineFuncSchedule owned{function, function.schedule().deep_copy(copied), {}};
+            owned.stages.push_back(function.definition().schedule().get_copy());
+            for (const auto& update : function.updates()) {
+                owned.stages.push_back(update.schedule().get_copy());
+            }
+            pristine.owned.push_back(std::move(owned));
+        }
+        captured.push_back(std::move(pristine));
     }
     return captured;
 }
@@ -367,18 +389,20 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
     for (const auto& pristine : captured) {
         const auto& rec = *pristine.record;
         Halide::Func state = rec.state;
-        auto state_fn = state.function();
-        auto r_t_fn = rec.r_t.function();
+        std::unordered_set<std::string> owned_names;
+        for (const auto& owned : pristine.owned) {
+            owned_names.insert(owned.function.name());
+        }
         auto is_placed_in_owned = [&](const Halide::LoopLevel& level) {
             if (level.var_name() == Halide::LoopLevel::inlined().var_name() ||
                 level.var_name() == Halide::LoopLevel::root().var_name() ||
                 level.var_name() == Halide::LoopLevel().var_name()) {
                 return false;
             }
-            return level.func_name() == state_fn.name() || level.func_name() == r_t_fn.name();
+            return owned_names.count(level.func_name()) != 0;
         };
         for (auto& [name, fn] : all_funcs) {
-            if (name == state_fn.name() || name == r_t_fn.name()) {
+            if (owned_names.count(name) != 0) {
                 continue;
             }
             const auto& cl = fn.schedule().compute_level();
@@ -400,15 +424,28 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
                 }
             }
         }
-        state_fn.schedule() = pristine.state;
-        state_fn.definition().schedule() = pristine.state_stage;
-        state_fn.update(0).schedule() = pristine.state_update;
-        r_t_fn.schedule() = pristine.r_t;
-        r_t_fn.definition().schedule() = pristine.r_t_stage;
+        for (const auto& owned : pristine.owned) {
+            auto function = owned.function;
+            function.schedule() = owned.schedule;
+            function.definition().schedule() = owned.stages[0];
+            for (std::size_t index = 1; index < owned.stages.size(); ++index) {
+                function.update(static_cast<int>(index - 1)).schedule() = owned.stages[index];
+            }
+        }
 
-        Halide::Func r_t = rec.r_t;
         Halide::Var go("gru_go"), gi("gru_gi");
-        r_t.compute_root().split(rec.g, go, gi, 32, Halide::TailStrategy::GuardWithIf).gpu_blocks(go, rec.k).gpu_threads(gi);
+        for (Halide::Func transposed : {rec.r_t, rec.w_t}) {
+            transposed.compute_root()
+                .split(rec.g, go, gi, 32, Halide::TailStrategy::GuardWithIf)
+                .gpu_blocks(go, rec.k)
+                .gpu_threads(gi);
+        }
+        Halide::Func xw = rec.xw;
+        Halide::Var gho("gru_gho"), ghi("gru_ghi");
+        xw.compute_root()
+            .split(rec.gh, gho, ghi, 96, Halide::TailStrategy::GuardWithIf)
+            .gpu_blocks(gho, rec.t)
+            .gpu_threads(ghi);
         state.compute_root();
         constexpr int max_block_threads = 1024;
         if (rec.hidden_size <= max_block_threads) {
