@@ -59,6 +59,9 @@ struct GruRecord {
     Halide::Var t;
     Halide::RVar rj;
     Halide::RVar rt;
+    Halide::Func r_t;
+    Halide::Var g;
+    Halide::Var k;
     int hidden_size = 0;
     int seq_len = 0;
 };

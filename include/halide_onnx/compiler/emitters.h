@@ -78,6 +78,8 @@ struct PristineGruSchedule {
     Halide::Internal::FuncSchedule state;
     Halide::Internal::StageSchedule state_stage;
     Halide::Internal::StageSchedule state_update;
+    Halide::Internal::FuncSchedule r_t;
+    Halide::Internal::StageSchedule r_t_stage;
 };
 
 void refine_gpu_depthwise_schedule(BuiltPipeline& built);
