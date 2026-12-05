@@ -87,9 +87,16 @@ Halide::Func emit_matmul(Builder& builder, const Node& node) {
             helper.compute_root();
             const int columns = right_shape.back();
             if (columns >= 8) {
-                // Columns are contiguous in B: up to four independent 8-wide accumulators per row, each kept in a
+                // Columns are contiguous in B: up to eight independent 8-wide accumulators per row, each kept in a
                 // register across the k loop (instead of a scalar k-long chain per output).
-                const int block = std::min(32, columns / 8 * 8);
+                int block = 32;
+                for (const int candidate : {64, 56, 48, 40, 32, 24, 16, 8}) {
+                    if (candidate <= columns && columns % candidate == 0) {
+                        block = candidate;
+                        break;
+                    }
+                }
+                block = std::min(block, columns / 8 * 8);
                 const Halide::Var column = variables[out_rank - 1];
                 Halide::Var column_outer("mm_co"), column_inner("mm_ci"), lane_group("mm_cg"), lane("mm_cl");
                 // The helper's dimensions follow the order its free vars appear in the product (row first); store
@@ -101,14 +108,36 @@ Halide::Func emit_matmul(Builder& builder, const Node& node) {
                     }
                 }
                 helper.reorder_storage(storage).vectorize(column, 8, Halide::TailStrategy::GuardWithIf);
+                // Rows (and batches) stay outside the k loop, so the accumulators live in registers across it.
+                std::vector<Halide::VarOrRVar> order{lane, lane_group, r.x, column_outer};
+                for (const auto& arg : helper.args()) {
+                    if (arg.name() != column.name()) {
+                        order.emplace_back(arg);
+                    }
+                }
                 helper.update()
                     .split(column, column_outer, column_inner, block, Halide::TailStrategy::GuardWithIf)
                     .split(column_inner, lane_group, lane, 8)
-                    .reorder(lane, lane_group, r.x, column_outer)
+                    .reorder(order)
                     .vectorize(lane);
                 if (block > 8) {
                     helper.update().unroll(lane_group);
                 }
+            } else if (k_extent >= 16 && k_extent % 8 == 0) {
+                // Too few columns to vectorize across: accumulate 8-wide partial sums along k (rfactor) and reduce
+                // the lanes at the end. The A operand (often an inlined activation) is then evaluated 8 lanes at a
+                // time along k instead of one scalar element per step of a k-long chain.
+                Halide::RVar k_outer("mm_ko"), k_inner("mm_ki");
+                Halide::Var lane("mm_lane");
+                Halide::Func partial = helper.update().split(r.x, k_outer, k_inner, 8).rfactor(k_inner, lane);
+                std::vector<Halide::Var> storage{lane};
+                for (const auto& arg : partial.args()) {
+                    if (arg.name() != lane.name()) {
+                        storage.push_back(arg);
+                    }
+                }
+                partial.compute_root().reorder_storage(storage).vectorize(lane);
+                partial.update().reorder(lane, k_outer).vectorize(lane);
             }
         }
     }
