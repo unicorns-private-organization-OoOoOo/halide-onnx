@@ -301,6 +301,24 @@ void elementwise_closure(const Halide::Internal::Function& root, const std::unor
     }
 }
 
+// Element count of every emitted node output, by Func name.
+std::unordered_map<std::string, std::int64_t> func_sizes(Builder& builder) {
+    std::unordered_map<std::string, std::int64_t> sizes;
+    for (const auto index : builder.graph().live_nodes) {
+        for (const auto& output : builder.graph().nodes[index].outputs) {
+            if (output.empty() || find_initializer(builder.graph(), output) != nullptr) {
+                continue;
+            }
+            std::int64_t count = 1;
+            for (const auto extent : builder.shape(output)) {
+                count *= extent;
+            }
+            sizes.emplace(builder.func(output).name(), count);
+        }
+    }
+    return sizes;
+}
+
 }
 
 std::vector<PristineFuncSchedule> capture_gpu_dots(BuiltPipeline& built) {
@@ -338,30 +356,29 @@ std::vector<PristineFuncSchedule> capture_gpu_dots(BuiltPipeline& built) {
             }
         }
     }
+    // Small outputs computed from dots get the flat schedule as well, so that dots only they read can be staged
+    // into their kernel.
+    constexpr std::int64_t max_output_host = 4096;
+    const auto sizes = func_sizes(*built.builder);
+    for (const auto& output : built.pipeline.outputs()) {
+        const auto size = sizes.find(output.name());
+        if (taken.contains(output.name()) || output.function().has_update_definition() || size == sizes.end() ||
+            size->second > max_output_host) {
+            continue;
+        }
+        const auto calls = Halide::Internal::find_transitive_calls(output.function());
+        if (std::ranges::none_of(calls, [&](const auto& entry) { return dots.contains(entry.first); })) {
+            continue;
+        }
+        taken.insert(output.name());
+        captured.push_back(capture_func_schedule(output, copied));
+    }
     return captured;
 }
 
 namespace {
 
 constexpr std::int64_t max_stage_threads = 256;
-
-// Element count of every emitted node output, by Func name.
-std::unordered_map<std::string, std::int64_t> func_sizes(Builder& builder) {
-    std::unordered_map<std::string, std::int64_t> sizes;
-    for (const auto index : builder.graph().live_nodes) {
-        for (const auto& output : builder.graph().nodes[index].outputs) {
-            if (output.empty() || find_initializer(builder.graph(), output) != nullptr) {
-                continue;
-            }
-            std::int64_t count = 1;
-            for (const auto extent : builder.shape(output)) {
-                count *= extent;
-            }
-            sizes.emplace(builder.func(output).name(), count);
-        }
-    }
-    return sizes;
-}
 
 // Each of these tiny layers costs a kernel launch, which dominates its work. A small root whose only reader is
 // another root is evaluated inside each block of that reader (in shared memory, one element per thread, behind a
@@ -422,6 +439,36 @@ std::unordered_map<std::string, std::string> staging_hosts(BuiltPipeline& built,
     return hosts;
 }
 
+// The autoscheduler gives index-only copies of a root (Unsqueeze/Reshape outputs: one call, nothing else) kernels
+// of their own. Inline them: their readers then read the root directly, which can then be staged into them.
+void inline_root_copies(BuiltPipeline& built, const std::unordered_map<std::string, std::string>& roots,
+                        const std::unordered_set<std::string>& outputs) {
+    std::map<std::string, Halide::Internal::Function> funcs;
+    for (const auto& output : built.pipeline.outputs()) {
+        funcs.merge(Halide::Internal::find_transitive_calls(output.function()));
+    }
+    std::unordered_set<std::string> hosting; // funcs something else is computed or stored inside
+    for (const auto& [name, function] : funcs) {
+        hosting.insert(function.schedule().compute_level().func_name());
+        hosting.insert(function.schedule().store_level().func_name());
+    }
+    for (auto& [name, function] : funcs) {
+        if (outputs.contains(name) || roots.contains(name) || hosting.contains(name) || inlined(function) ||
+            function.values().size() != 1) {
+            continue;
+        }
+        const auto* call = function.values()[0].as<Halide::Internal::Call>();
+        if (call == nullptr || call->call_type != Halide::Internal::Call::Halide || !roots.contains(call->name)) {
+            continue;
+        }
+        for (auto& dim : function.definition().schedule().dims()) {
+            dim.for_type = Halide::Internal::ForType::Serial;
+        }
+        function.schedule().store_level() = Halide::LoopLevel::inlined();
+        function.schedule().compute_level() = Halide::LoopLevel::inlined();
+    }
+}
+
 }
 
 void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedule>& captured) {
@@ -475,6 +522,12 @@ void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedul
             roots.emplace(owned.function.name(), "dot");
         }
     }
+    for (const auto& owned : captured) {
+        if (outputs.contains(owned.function.name()) && !dots.contains(owned.function.name())) {
+            roots.emplace(owned.function.name(), "out");
+        }
+    }
+    inline_root_copies(built, roots, outputs);
     const auto sizes = func_sizes(*built.builder);
     const auto hosts = staging_hosts(built, roots, outputs, sizes);
     std::unordered_map<std::string, Halide::Internal::Function> functions;
