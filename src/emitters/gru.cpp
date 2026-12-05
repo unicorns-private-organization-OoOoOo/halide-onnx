@@ -739,7 +739,17 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         } else {
             rh_t(rs, b) = 0.0f;
         }
-        if (pack_cpu_8) {
+        const int block = pack_cpu_8 ? cpu_accumulator_block(3 * h) : 0;
+        // Odd steps walk R backwards (last row block first, k descending), so they start on the part of R the
+        // previous step touched last, which is still in L1; every step re-streams all of R otherwise.
+        const bool reversed = pack_cpu_8 && step % 2 == 1 && (3 * h) % block == 0;
+        Halide::RDom rrev(0, block > 0 ? block : 1, 0, h, 0, block > 0 ? 3 * h / block : 1, "gru_rrev_" + tag);
+        if (reversed) {
+            const int blocks = 3 * h / block;
+            const Halide::Expr row = (blocks - 1 - rrev.z) * block + rrev.x;
+            const Halide::Expr k = h - 1 - rrev.y;
+            rh_t(row, b) += h_prev(k, b) * r_packed(row % 8, k, row / 8);
+        } else if (pack_cpu_8) {
             rh_t(rs, b) += h_prev(rx, b) * r_packed(rs % 8, rx, rs / 8);
         } else {
             const std::array<Halide::Expr, 3> r_coords{0, rs, rx};
@@ -753,11 +763,16 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         h_curr(j, b) = (1.0f - z_gate) * n_gate + z_gate * h_prev(j, b);
 
         rh_t.compute_root();
-        if (pack_cpu_8) {
+        if (reversed) {
+            Halide::Var rs_out("rs_out"), rs_in("rs_in");
+            rh_t.split(rs, rs_out, rs_in, 8).vectorize(rs_in, 8);
+            Halide::RVar ri_out("gru_ri_out"), ri_in("gru_ri_in");
+            // Lanes write distinct consecutive rows of the block (Halide does not prove it through the reversal).
+            rh_t.update().allow_race_conditions().split(rrev.x, ri_out, ri_in, 8).vectorize(ri_in).unroll(ri_out);
+        } else if (pack_cpu_8) {
             Halide::Var rs_out("rs_out"), rs_in("rs_in");
             rh_t.split(rs, rs_out, rs_in, 8).vectorize(rs_in, 8);
             // A block of 8-wide accumulators stays in registers across the whole k loop.
-            const int block = cpu_accumulator_block(3 * h);
             rh_t.update().split(rs, rs_out, rs_in, block).reorder(rs_in, rx, rs_out).vectorize(rs_in, 8);
             if (block > 8) {
                 rh_t.update().unroll(rs_in);
