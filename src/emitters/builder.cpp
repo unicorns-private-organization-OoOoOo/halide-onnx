@@ -46,10 +46,11 @@ Shape physical_shape(const Initializer& initializer, WeightLayout layout) {
     }
     const auto& shape = initializer.shape;
     if (layout == WeightLayout::Transposed2D) {
-        if (shape.size() != 2) {
-            fail(initializer.name + ": Transposed2D requires rank-2 weights");
+        // [N, K] or [1, N, K] (a single-direction RNN weight) -> [K, N].
+        if (shape.size() != 2 && !(shape.size() == 3 && shape[0] == 1)) {
+            fail(initializer.name + ": Transposed2D requires [N, K] or [1, N, K] weights");
         }
-        return {shape[1], shape[0]};
+        return {shape[shape.size() - 1], shape[shape.size() - 2]};
     }
     if (layout == WeightLayout::PackedRows8) {
         if (shape.size() != 3 || shape[0] != 1 || shape[1] < 8 || shape[1] % 8 != 0) {
@@ -64,8 +65,8 @@ Shape physical_shape(const Initializer& initializer, WeightLayout layout) {
 }
 
 std::vector<float> transpose2d(const Shape& raw, const std::vector<float>& values) {
-    const auto rows = static_cast<std::size_t>(raw[0]);
-    const auto columns = static_cast<std::size_t>(raw[1]);
+    const auto rows = static_cast<std::size_t>(raw[raw.size() - 2]);
+    const auto columns = static_cast<std::size_t>(raw[raw.size() - 1]);
     std::vector<float> transposed(values.size());
     for (std::size_t row = 0; row < rows; ++row) {
         for (std::size_t column = 0; column < columns; ++column) {

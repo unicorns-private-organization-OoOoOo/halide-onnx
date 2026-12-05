@@ -39,9 +39,11 @@ protected:
     }
 };
 
+// Lifts loads whose index does not depend on the loop (or anything bound inside it) out of the loop. `written` is
+// the one buffer the loop stores to; its loads are never lifted.
 class HoistLoads : public hi::IRMutator {
 public:
-    HoistLoads(std::string loop, std::string weights) : loop_(std::move(loop)), weights_(std::move(weights)) {}
+    HoistLoads(std::string loop, std::string written) : loop_(std::move(loop)), written_(std::move(written)) {}
     std::vector<std::pair<std::string, Halide::Expr>> lifted;
     hi::Scope<> locals;
 
@@ -49,7 +51,7 @@ protected:
     using hi::IRMutator::visit;
 
     Halide::Expr visit(const hi::Load* op) override {
-        if (op->name != weights_ || hi::expr_uses_vars(op->index, locals) || !hi::is_const_one(op->predicate)) {
+        if (op->name == written_ || hi::expr_uses_vars(op->index, locals) || !hi::is_const_one(op->predicate)) {
             return hi::IRMutator::visit(op);
         }
         const Halide::Expr load(op);
@@ -65,25 +67,27 @@ protected:
 
 private:
     std::string loop_;
-    std::string weights_;
+    std::string written_;
 };
 
 // Rewrites the single-kernel GRU phase loop (one thread per lane, `lanes` threads, serial loop over phases r):
 //  * Halide does not place a barrier after a thread loop nested in a serial block-level loop when the data flows
 //    through global memory, so each phase gets an explicit barrier at its end.
-//  * Loads of the recurrent weights do not depend on the phase, but the barrier stops LLVM from hoisting them, so
-//    they are lifted out of the loop and each thread keeps its R row in registers for the whole sequence.
+//  * Loads that do not depend on the phase (the R row, the recurrent bias) are lifted out of the loop: the barrier
+//    stops LLVM from hoisting them, and each thread then keeps its R row in registers for the whole sequence.
 //  * Phase-to-phase traffic goes through a two-slot ring in shared memory instead of an L2 round trip: every state
 //    store is mirrored into ring cell ((r + q) % 2) * lanes + lane, and every state load whose index is
 //    r * lanes + q * lanes + lane (q in {0, 1}) reads that cell instead. Global stores are kept for the outputs.
 //    Two slots suffice for this algorithm: a phase reads slot q=1 written by the previous phase, and the only q=0
 //    read is a lane's own previous hidden value, read by its owning thread before that thread overwrites the cell.
 //    The ring storage is a shared Func the schedule realizes at block level so the launch sizes it.
+//  * The input projections (`inputs`) a phase reads are loaded one phase ahead into registers, so their global
+//    latency overlaps the previous phase instead of sitting at the head of the gate chain.
 class GruStepRewrite : public hi::IRMutator {
 public:
-    GruStepRewrite(std::string loop_name, std::string weights, std::string state, std::string ring, int lanes)
-        : loop_name_(std::move(loop_name)), weights_(std::move(weights)), state_(std::move(state)),
-          ring_(std::move(ring)), lanes_(lanes) {}
+    GruStepRewrite(std::string loop_name, std::string state, std::string ring, int lanes, std::string inputs)
+        : loop_name_(std::move(loop_name)), state_(std::move(state)), ring_(std::move(ring)), lanes_(lanes),
+          inputs_(std::move(inputs)) {}
 
 protected:
     using hi::IRMutator::visit;
@@ -122,7 +126,7 @@ protected:
             return mutated;
         }
         const auto* loop = mutated.as<hi::For>();
-        HoistLoads hoist(loop->name, weights_);
+        HoistLoads hoist(loop->name, state_);
         LocalNames locals;
         loop->body.accept(&locals);
         hoist.locals.push(loop->name);
@@ -135,8 +139,41 @@ protected:
             RingAccesses ring(*this, loop->name);
             body = ring.mutate(body);
         }
+        std::vector<hi::Stmt> tail{barrier()};
+        PrefetchLoads prefetch(inputs_, loop->name + ".input_slots");
+        const hi::Stmt prefetched = prefetch.mutate(body);
+        const bool use_prefetch = !prefetch.failed && !prefetch.indices.empty();
+        std::vector<std::pair<std::string, Halide::Expr>> next_loads;
+        if (use_prefetch) {
+            body = prefetched;
+            const Halide::Expr r = hi::Variable::make(Halide::Int(32), loop->name);
+            for (std::size_t slot = 0; slot < prefetch.indices.size(); ++slot) {
+                const std::string name = loop->name + ".input_next" + std::to_string(slot);
+                next_loads.emplace_back(name, load(inputs_, hi::substitute(loop->name, r + 1, prefetch.indices[slot])));
+                tail.push_back(hi::Store::make(prefetch.slots, hi::Variable::make(Halide::Float(32), name),
+                                               static_cast<int>(slot), Halide::Parameter(), hi::const_true(),
+                                               hi::ModulusRemainder()));
+            }
+        }
+        hi::Stmt step = hi::Block::make(body, hi::Block::make(tail));
+        for (auto it = next_loads.rbegin(); it != next_loads.rend(); ++it) {
+            step = hi::LetStmt::make(it->first, it->second, step);
+        }
         hi::Stmt result = hi::For::make(loop->name, loop->min, loop->extent, loop->for_type, loop->partition_policy,
-                                         loop->device_api, hi::Block::make(body, barrier()));
+                                         loop->device_api, step);
+        if (use_prefetch) {
+            std::vector<hi::Stmt> first;
+            for (std::size_t slot = 0; slot < prefetch.indices.size(); ++slot) {
+                first.push_back(hi::Store::make(prefetch.slots,
+                                                load(inputs_, hi::substitute(loop->name, loop->min, prefetch.indices[slot])),
+                                                static_cast<int>(slot), Halide::Parameter(), hi::const_true(),
+                                                hi::ModulusRemainder()));
+            }
+            first.push_back(result);
+            result = hi::Allocate::make(prefetch.slots, Halide::Float(32), Halide::MemoryType::Register,
+                                        {static_cast<int>(prefetch.indices.size())}, hi::const_true(),
+                                        hi::Block::make(first));
+        }
         if (use_ring) {
             // The first phases read slots written by the separate initialization kernel: copy them in.
             const Halide::Expr lane = hi::Variable::make(Halide::Int(32), thread_var_);
@@ -168,6 +205,78 @@ private:
         return hi::Load::make(Halide::Float(32), name, index, Halide::Buffer<>(), Halide::Parameter(), hi::const_true(),
                               hi::ModulusRemainder());
     }
+
+    // Redirects loads of `buffer` in the phase loop body to a register array (`slots`) filled one phase ahead.
+    // indices holds each distinct load index with the body's own lets expanded, so it can be re-evaluated for
+    // another phase outside the body.
+    class PrefetchLoads : public hi::IRMutator {
+    public:
+        PrefetchLoads(std::string buffer, std::string slot_name)
+            : slots(std::move(slot_name)), buffer_(std::move(buffer)) {}
+        std::string slots;
+        std::vector<Halide::Expr> indices;
+        bool failed = false;
+
+    protected:
+        using hi::IRMutator::visit;
+
+        Halide::Expr visit(const hi::Let* op) override {
+            const Halide::Expr value = mutate(op->value);
+            lets_.emplace_back(op->name, op->value);
+            const Halide::Expr body = mutate(op->body);
+            lets_.pop_back();
+            return hi::Let::make(op->name, value, body);
+        }
+
+        hi::Stmt visit(const hi::LetStmt* op) override {
+            const Halide::Expr value = mutate(op->value);
+            lets_.emplace_back(op->name, op->value);
+            const hi::Stmt body = mutate(op->body);
+            lets_.pop_back();
+            return hi::LetStmt::make(op->name, value, body);
+        }
+
+        hi::Stmt visit(const hi::For* op) override {
+            // A load inside a nested loop would depend on that loop's variable.
+            if (hi::stmt_uses_var(op->body, op->name)) {
+                lets_.emplace_back(op->name, Halide::Expr());
+                hi::Stmt result = hi::IRMutator::visit(op);
+                lets_.pop_back();
+                return result;
+            }
+            return hi::IRMutator::visit(op);
+        }
+
+        Halide::Expr visit(const hi::Load* op) override {
+            if (op->name != buffer_ || !hi::is_const_one(op->predicate) || op->type != Halide::Float(32)) {
+                return hi::IRMutator::visit(op);
+            }
+            Halide::Expr full = op->index;
+            for (auto it = lets_.rbegin(); it != lets_.rend(); ++it) {
+                if (!hi::expr_uses_var(full, it->first)) {
+                    continue;
+                }
+                if (!it->second.defined()) {
+                    failed = true;
+                    return hi::IRMutator::visit(op);
+                }
+                full = hi::substitute(it->first, it->second, full);
+            }
+            full = hi::simplify(full);
+            std::size_t slot = 0;
+            while (slot < indices.size() && !hi::equal(indices[slot], full)) {
+                ++slot;
+            }
+            if (slot == indices.size()) {
+                indices.push_back(full);
+            }
+            return load(slots, static_cast<int>(slot));
+        }
+
+    private:
+        std::string buffer_;
+        std::vector<std::pair<std::string, Halide::Expr>> lets_;
+    };
 
     // Redirects state loads/stores of the phase loop body to the shared ring (see class comment).
     class RingAccesses : public hi::IRMutator {
@@ -271,22 +380,23 @@ private:
     };
 
     std::string loop_name_;
-    std::string weights_;
     std::string state_;
     std::string ring_;
     int lanes_;
+    std::string inputs_;
     std::string ring_alloc_;
     std::string thread_var_;
     int thread_extent_ = -1;
     std::vector<std::pair<std::string, Halide::Expr>> outer_lets_;
 };
 
-// Lifts loads of `buffer` that do not depend on the named loop (or anything bound inside it) out of that loop, so
-// a thread looping over several outputs keeps the shared operand in registers instead of re-reading it.
+// Lifts loads that do not depend on the named loop (or anything bound inside it) out of that loop, so a thread
+// looping over several outputs keeps the shared operands in registers instead of re-reading them. `written` is the
+// buffer the loop produces.
 class HoistInvariantLoads : public hi::IRMutator {
 public:
-    HoistInvariantLoads(std::string loop_name, std::string buffer)
-        : loop_name_(std::move(loop_name)), buffer_(std::move(buffer)) {}
+    HoistInvariantLoads(std::string loop_name, std::string written)
+        : loop_name_(std::move(loop_name)), written_(std::move(written)) {}
 
 protected:
     using hi::IRMutator::visit;
@@ -297,7 +407,7 @@ protected:
             return mutated;
         }
         const auto* loop = mutated.as<hi::For>();
-        HoistLoads hoist(loop->name, buffer_);
+        HoistLoads hoist(loop->name, written_);
         LocalNames locals;
         loop->body.accept(&locals);
         hoist.locals.push(loop->name);
@@ -314,7 +424,7 @@ protected:
 
 private:
     std::string loop_name_;
-    std::string buffer_;
+    std::string written_;
 };
 
 // Rows per register block of a CPU GEMV over 8-wide AVX vectors: FMA latency is 4 cycles on two ports, so at least
@@ -433,11 +543,25 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
     const std::array<Halide::Expr, 3> x_coords{t, b, rk};
     const Halide::Expr xw_bias = has_bias ? call(builder.func(node.inputs[3]), std::array<Halide::Expr, 2>{0, gh})
                                           : Halide::Expr(0.0f);
+    // Gate-row-major view of a [1, G, K] weight: constant weights are transposed at compile time ([K, G]);
+    // otherwise the schedule materializes the transposed copy.
+    const auto is_constant_weight = [&](const std::string& name) {
+        const auto* weights = find_initializer(builder.graph(), name);
+        return weights != nullptr && weights->shape.size() == 3 && weights->shape[0] == 1 &&
+               std::holds_alternative<std::vector<float>>(weights->values);
+    };
+    const bool pretransposed = !is_cpu && is_constant_weight(node.inputs[1]) && is_constant_weight(node.inputs[2]);
+    const auto gate_major = [&](const std::string& name, const Halide::Func& raw) {
+        if (pretransposed) {
+            return call(builder.initializer_param(name, WeightLayout::Transposed2D), std::array<Halide::Expr, 2>{kv, gv});
+        }
+        return call(raw, std::array<Halide::Expr, 3>{0, gv, kv});
+    };
     if (!is_cpu) {
         // Gate-row-innermost copy of W so threads over gh read consecutive addresses; the input dot product is spelled
         // out with four partial sums so each output accumulates in registers.
         w_t = builder.make_helper(owner, "gru_wt");
-        w_t(gv, kv) = call(w_func, std::array<Halide::Expr, 3>{0, gv, kv});
+        w_t(gv, kv) = gate_major(node.inputs[1], w_func);
         std::array<Halide::Expr, 4> parts;
         for (int k = 0; k < input_size; ++k) {
             const Halide::Expr term = call(x_func, std::array<Halide::Expr, 3>{t, b, k}) * w_t(gh, k);
@@ -504,9 +628,9 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         const Halide::Expr h0_expr = has_h0 ? call(builder.func(node.inputs[5]), h0_coords) : Halide::Expr(0.0f);
         state(j, b, t) = Halide::select(t == 0 && j < h, h0_expr, 0.0f);
 
-        // Gate-row-innermost copy of R so lanes read consecutive addresses for each k.
+        // Gate-row-innermost view of R so lanes read consecutive addresses for each k.
         auto r_t = builder.make_helper(owner, "gru_rt");
-        r_t(gv, kv) = call(r_func, std::array<Halide::Expr, 3>{0, gv, kv});
+        r_t(gv, kv) = gate_major(node.inputs[2], r_func);
 
         Halide::RDom r(0, lanes_total, 1, 2 * seq_len, "gru_r");
         const Halide::RVar rj = r.x;
@@ -555,8 +679,8 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         ring(lv) = 0.0f;
         state(rj, b, rt) = Halide::select(value > 3.0e38f, ring(rj + lanes_total * (rt % 2)), value);
 
-        builder.record_gru(
-            GruRecord{state, j, b, t, rj, rt, r_t, xw, w_t, ring, gv, kv, gh, lv, lanes_total, 2 * seq_len});
+        builder.record_gru(GruRecord{state, j, b, t, rj, rt, r_t, xw, w_t, ring, gv, kv, gh, lv, lanes_total,
+                                     2 * seq_len, pretransposed});
 
         Halide::Func last_emitted;
         if (emit_y) {
@@ -778,12 +902,14 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
         Halide::Func state = rec.state;
         restore_func_schedules(built, pristine.owned);
 
-        Halide::Var go("gru_go"), gi("gru_gi");
-        for (Halide::Func transposed : {rec.r_t, rec.w_t}) {
-            transposed.compute_root()
-                .split(rec.g, go, gi, 32, Halide::TailStrategy::GuardWithIf)
-                .gpu_blocks(go, rec.k)
-                .gpu_threads(gi);
+        if (!rec.pretransposed) {
+            Halide::Var go("gru_go"), gi("gru_gi");
+            for (Halide::Func transposed : {rec.r_t, rec.w_t}) {
+                transposed.compute_root()
+                    .split(rec.g, go, gi, 32, Halide::TailStrategy::GuardWithIf)
+                    .gpu_blocks(go, rec.k)
+                    .gpu_threads(gi);
+            }
         }
         Halide::Func xw = rec.xw;
         // One thread per gate row over a chunk of time steps: its W row is loaded once (hoisted by the lowering
@@ -796,7 +922,7 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
             .reorder(ti, rec.b, ghi, gho, to)
             .gpu_blocks(gho, to)
             .gpu_threads(ghi);
-        built.pipeline.add_custom_lowering_pass(new HoistInvariantLoads(xw.name() + ".s0." + ti.name(), rec.w_t.name()));
+        built.pipeline.add_custom_lowering_pass(new HoistInvariantLoads(xw.name() + ".s0." + ti.name(), xw.name()));
         state.compute_root();
         Halide::Func ring = rec.ring;
         Halide::Var lo("gru_lo"), li("gru_li");
@@ -810,8 +936,9 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
                 .store_in(Halide::MemoryType::GPUShared)
                 .split(rec.l, lo, li, rec.lanes)
                 .gpu_threads(li);
-            built.pipeline.add_custom_lowering_pass(new GruStepRewrite(
-                state.name() + ".s1." + rec.rt.name(), rec.r_t.name(), state.name(), ring.name(), rec.lanes));
+            built.pipeline.add_custom_lowering_pass(
+                new GruStepRewrite(state.name() + ".s1." + rec.rt.name(), state.name(), ring.name(), rec.lanes,
+                                   rec.xw.name()));
         } else {
             // Too wide for one block: one kernel per phase, the launch boundary orders the phases.
             constexpr int block_threads = 256;

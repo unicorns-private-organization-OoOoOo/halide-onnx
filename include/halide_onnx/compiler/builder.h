@@ -14,7 +14,7 @@
 namespace halide_onnx::compiler {
 
 // PackedOutput8: rank-4 conv weights [O, C, kh, kw] stored as [O/8, C, kh, kw, 8].
-// Transposed2D: rank-2 [N, K] stored as [K, N].
+// Transposed2D: [N, K] or [1, N, K] stored as [K, N].
 // PackedRows8: rank-3 [1, G, K] (GRU W/R) stored as [G/8, K, 8].
 enum class WeightLayout { Raw, PackedOutput8, Transposed2D, PackedRows8 };
 
@@ -72,6 +72,8 @@ struct GruRecord {
     Halide::Var l;
     int lanes = 0;
     int steps = 0;
+    // r_t / w_t read compile-time transposed weights directly (no transpose kernels needed).
+    bool pretransposed = false;
 };
 
 class Builder {
