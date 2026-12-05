@@ -404,14 +404,24 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
     const bool is_cpu = builder.backend() == halide_onnx::Backend::Cpu;
 
     const bool pack_cpu_8 = is_cpu && (3 * h) % 8 == 0;
-    Halide::Func w_packed = builder.make_helper(owner, "gru_wp");
-    Halide::Func r_packed = builder.make_helper(owner, "gru_rp");
+    Halide::Func w_packed;
+    Halide::Func r_packed;
     if (pack_cpu_8) {
-        Halide::Var in8("gru_in8"), k8("gru_k8"), out8("gru_out8");
-        w_packed(in8, k8, out8) = call(w_func, std::array<Halide::Expr, 3>{0, out8 * 8 + in8, k8});
-        r_packed(in8, k8, out8) = call(r_func, std::array<Halide::Expr, 3>{0, out8 * 8 + in8, k8});
-        w_packed.compute_root().vectorize(in8, 8);
-        r_packed.compute_root().vectorize(in8, 8);
+        const auto packed = [&](const std::string& name, const Halide::Func& raw, std::string_view role) {
+            const auto* weights = find_initializer(builder.graph(), name);
+            if (weights != nullptr && weights->shape.size() == 3 && weights->shape[0] == 1 &&
+                std::holds_alternative<std::vector<float>>(weights->values)) {
+                // Constant weights: interleaved once at compile time instead of on every run.
+                return Halide::Func(builder.initializer_param(name, WeightLayout::PackedRows8));
+            }
+            Halide::Func runtime = builder.make_helper(owner, role);
+            Halide::Var in8("gru_in8"), k8("gru_k8"), out8("gru_out8");
+            runtime(in8, k8, out8) = call(raw, std::array<Halide::Expr, 3>{0, out8 * 8 + in8, k8});
+            runtime.compute_root().vectorize(in8, 8);
+            return runtime;
+        };
+        w_packed = packed(node.inputs[1], w_func, "gru_wp");
+        r_packed = packed(node.inputs[2], r_func, "gru_rp");
     }
 
     // 1) Precompute X * W^T + Wb for all time steps, batches, and 3*H gate channels.
@@ -455,11 +465,9 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         if (pack_cpu_8) {
             Halide::Var gh_out("gh_out"), gh_in("gh_in");
             xw.split(gh, gh_out, gh_in, 8).vectorize(gh_in, 8);
-            if (seq_len >= 4) {
-                xw.parallel(t);
-            }
-            // Each task owns a block of gate rows for every time step: its W block (rows x input channels) stays
-            // in L1 across the time loop, and its 8-wide accumulators stay in registers across the channel loop.
+            // Each task owns a block of gate rows for every time step: its W block (rows x input channels) stays in
+            // L1 across the time loop, and its 8-wide accumulators stay in registers across the channel loop. The
+            // bias initialization is a trivial fill, not worth a parallel loop.
             const int block = (3 * h) % 48 == 0 ? 48 : cpu_accumulator_block(3 * h);
             xw.update()
                 .split(gh, gh_out, gh_in, block)

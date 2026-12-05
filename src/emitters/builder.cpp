@@ -51,6 +51,12 @@ Shape physical_shape(const Initializer& initializer, WeightLayout layout) {
         }
         return {shape[1], shape[0]};
     }
+    if (layout == WeightLayout::PackedRows8) {
+        if (shape.size() != 3 || shape[0] != 1 || shape[1] < 8 || shape[1] % 8 != 0) {
+            fail(initializer.name + ": PackedRows8 requires [1, G, K] weights with G a positive multiple of 8");
+        }
+        return {shape[1] / 8, shape[2], 8};
+    }
     if (shape.size() != 4 || shape[0] < 8 || shape[0] % 8 != 0) {
         fail(initializer.name + ": PackedOutput8 requires rank-4 weights whose output extent is a positive multiple of 8");
     }
@@ -274,9 +280,22 @@ Halide::ImageParam Builder::initializer_param(std::string_view name, WeightLayou
     }
     const auto& values = float_values(*initializer);
     const auto shape = physical_shape(*initializer, layout);
-    const auto storage = layout == WeightLayout::PackedOutput8   ? pack_output8(initializer->shape, values)
-                         : layout == WeightLayout::Transposed2D ? transpose2d(initializer->shape, values)
-                                                                : values;
+    std::vector<float> storage;
+    switch (layout) {
+    case WeightLayout::Raw:
+        storage = values;
+        break;
+    case WeightLayout::PackedOutput8:
+        storage = pack_output8(initializer->shape, values);
+        break;
+    case WeightLayout::Transposed2D:
+        storage = transpose2d(initializer->shape, values);
+        break;
+    case WeightLayout::PackedRows8:
+        // Same interleave as conv output packing, with the gate rows as outputs and K as the channels.
+        storage = pack_output8({initializer->shape[1], initializer->shape[2], 1, 1}, values);
+        break;
+    }
     if (shape.empty()) {
         if (storage.size() != 1) {
             fail(std::string(name) + ": scalar weight must contain one FLOAT value");
@@ -284,7 +303,10 @@ Halide::ImageParam Builder::initializer_param(std::string_view name, WeightLayou
     } else if (storage.size() != checked_element_count(shape, name, true)) {
         fail(std::string(name) + ": weight element count does not match its physical shape");
     }
-    const auto suffix = layout == WeightLayout::PackedOutput8 ? "p" : layout == WeightLayout::Transposed2D ? "t" : "r";
+    const auto suffix = layout == WeightLayout::PackedOutput8  ? "p"
+                        : layout == WeightLayout::Transposed2D ? "t"
+                        : layout == WeightLayout::PackedRows8  ? "g"
+                                                               : "r";
     Halide::ImageParam parameter(Halide::Float(32), static_cast<int>(shape.size()),
                                  "w" + std::to_string(index) + suffix);
     auto backing = host_buffer(shape, storage, name);

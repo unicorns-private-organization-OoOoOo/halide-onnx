@@ -138,6 +138,8 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
             }
             partial.compute_root().reorder_storage(storage).vectorize(lane);
             partial.update().reorder(lane, k_outer).vectorize(lane);
+            // A row is re-read for every output column; materialize it once (it may be an inlined concat/select).
+            Halide::Func(a_func).in(partial).compute_root();
         } else if (!trans_b && columns >= 8) {
             // B rows are contiguous along the output columns: one 8-wide FMA per k step.
             helper.vectorize(variables[1], 8, Halide::TailStrategy::GuardWithIf);
