@@ -356,6 +356,15 @@ std::vector<PristineFuncSchedule> capture_gpu_dots(BuiltPipeline& built) {
             }
         }
     }
+    // The remaining operands keep the autoscheduler's schedule unless the refine stages them into the dot's kernel.
+    for (const auto& dot : built.builder->dots()) {
+        for (const auto& [name, callee] : Halide::Internal::find_direct_calls(dot.function())) {
+            if (!dots.contains(name) && !outputs.contains(name) && !callee.has_update_definition() &&
+                taken.insert(name).second) {
+                captured.push_back(capture_func_schedule(Halide::Func(callee), copied));
+            }
+        }
+    }
     // Small outputs computed from dots get the flat schedule as well, so that dots only they read can be staged
     // into their kernel.
     constexpr std::int64_t max_output_host = 4096;
@@ -383,14 +392,16 @@ constexpr std::int64_t max_stage_threads = 256;
 // Each of these tiny layers costs a kernel launch, which dominates its work. A small root whose only reader is
 // another root is evaluated inside each block of that reader (in shared memory, one element per thread, behind a
 // barrier) instead of in a kernel of its own. Every block of the host kernel recomputes it, so only producers cheap
-// to repeat qualify. Returns the host kernel of each root (itself when it keeps its own kernel). `roots` are not
-// scheduled yet.
+// to repeat qualify. Returns the host kernel of each root and plain producer (itself when it keeps its own kernel or
+// schedule). None of them is scheduled yet; only roots can host.
 std::unordered_map<std::string, std::string> staging_hosts(BuiltPipeline& built,
                                                            const std::unordered_map<std::string, std::string>& roots,
+                                                           const std::unordered_set<std::string>& plain,
                                                            const std::unordered_set<std::string>& outputs,
                                                            const std::unordered_map<std::string, std::int64_t>& sizes) {
     constexpr std::int64_t max_recomputed = 4096; // staged elements summed over the host kernel's blocks
     std::unordered_set<std::string> stop = outputs;
+    stop.insert(plain.begin(), plain.end());
     for (const auto& [name, prefix] : roots) {
         stop.insert(name);
     }
@@ -436,6 +447,9 @@ std::unordered_map<std::string, std::string> staging_hosts(BuiltPipeline& built,
     for (const auto& [name, prefix] : roots) {
         host_of(host_of, name);
     }
+    for (const auto& name : plain) {
+        host_of(host_of, name);
+    }
     return hosts;
 }
 
@@ -477,8 +491,23 @@ void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedul
     }
     // The autoscheduler tends to give these tiny-output, long-reduction funcs 16-thread blocks or inline them into
     // consumers (recomputing the whole dot per consumer element). One kernel each, one thread per output.
-    restore_func_schedules(built, captured);
     const auto dots = dot_names(*built.builder);
+    std::unordered_set<std::string> operands;
+    for (const auto& dot : built.builder->dots()) {
+        for (const auto& [name, callee] : Halide::Internal::find_direct_calls(dot.function())) {
+            operands.insert(name);
+        }
+    }
+    // Plain (transcendental-free) operands keep the autoscheduler's schedule unless they are staged below.
+    std::map<Halide::Internal::FunctionPtr, Halide::Internal::FunctionPtr> copied;
+    std::unordered_map<std::string, PristineFuncSchedule> plain;
+    for (const auto& owned : captured) {
+        const auto& name = owned.function.name();
+        if (operands.contains(name) && !dots.contains(name) && !calls_transcendentals(owned.function, dots)) {
+            plain.emplace(name, capture_func_schedule(Halide::Func(owned.function), copied));
+        }
+    }
+    restore_func_schedules(built, captured);
     std::unordered_set<std::string> outputs;
     std::unordered_map<std::string, std::unordered_set<std::string>> consumers;
     for (const auto& output : built.pipeline.outputs()) {
@@ -493,16 +522,11 @@ void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedul
     // of threads; evaluate it once per element in its own kernel instead. When that operand is the only,
     // element-for-element consumer of the previous dot (dot -> SiLU -> dot), the previous dot is evaluated inside
     // the operand's kernel rather than in a kernel of its own.
-    std::unordered_set<std::string> operands;
-    for (const auto& dot : built.builder->dots()) {
-        for (const auto& [name, callee] : Halide::Internal::find_direct_calls(dot.function())) {
-            operands.insert(name);
-        }
-    }
     std::unordered_set<std::string> fused;
     std::unordered_map<std::string, std::string> roots; // name -> loop var prefix
     for (const auto& owned : captured) {
-        if (dots.contains(owned.function.name()) || !operands.contains(owned.function.name())) {
+        if (dots.contains(owned.function.name()) || !operands.contains(owned.function.name()) ||
+            plain.contains(owned.function.name())) {
             continue;
         }
         std::unordered_set<std::string> closure;
@@ -523,24 +547,34 @@ void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedul
         }
     }
     for (const auto& owned : captured) {
-        if (outputs.contains(owned.function.name()) && !dots.contains(owned.function.name())) {
+        if (outputs.contains(owned.function.name()) && !dots.contains(owned.function.name()) &&
+            !plain.contains(owned.function.name())) {
             roots.emplace(owned.function.name(), "out");
         }
     }
     inline_root_copies(built, roots, outputs);
     const auto sizes = func_sizes(*built.builder);
-    const auto hosts = staging_hosts(built, roots, outputs, sizes);
+    std::unordered_set<std::string> plain_names;
+    for (const auto& [name, schedule] : plain) {
+        plain_names.insert(name);
+    }
+    const auto hosts = staging_hosts(built, roots, plain_names, outputs, sizes);
     std::unordered_map<std::string, Halide::Internal::Function> functions;
     for (const auto& owned : captured) {
         functions.emplace(owned.function.name(), owned.function);
     }
-    for (const auto& [name, prefix] : roots) {
-        Halide::Func func(functions.at(name));
-        const auto& host = hosts.at(name);
-        if (host == name) {
-            schedule_flat_root(func, prefix);
-            continue;
+    for (const auto& [name, schedule] : plain) {
+        // Placed inside one of the rescheduled funcs' loops: those loops are gone, so it stays inline (pristine).
+        const bool placed_inside = functions.contains(schedule.schedule.compute_level().func_name()) ||
+                                   functions.contains(schedule.schedule.store_level().func_name());
+        if (hosts.at(name) == name && !placed_inside) {
+            auto function = functions.at(name);
+            function.schedule() = schedule.schedule;
+            function.definition().schedule() = schedule.stages[0];
         }
+    }
+    const auto stage = [&](Halide::Func func, const std::string& name) {
+        const auto& host = hosts.at(name);
         const Halide::Var fused_var = fuse_all(func);
         const int threads = static_cast<int>((sizes.at(name) + 31) / 32 * 32);
         Halide::Var outer("stage_outer"), inner("stage_inner");
@@ -548,6 +582,20 @@ void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedul
             .compute_at(Halide::Func(functions.at(host)), Halide::Var(roots.at(host) + "_outer"))
             .store_in(Halide::MemoryType::GPUShared)
             .gpu_threads(inner);
+    };
+    for (const auto& [name, prefix] : roots) {
+        Halide::Func func(functions.at(name));
+        const auto& host = hosts.at(name);
+        if (host == name) {
+            schedule_flat_root(func, prefix);
+            continue;
+        }
+        stage(func, name);
+    }
+    for (const auto& [name, schedule] : plain) {
+        if (hosts.at(name) != name) {
+            stage(Halide::Func(functions.at(name)), name);
+        }
     }
 }
 
