@@ -62,9 +62,11 @@ struct GruRecord {
     Halide::Func r_t;
     Halide::Func xw;
     Halide::Func w_t;
+    Halide::Func ring;
     Halide::Var g;
     Halide::Var k;
     Halide::Var gh;
+    Halide::Var l;
     int lanes = 0;
     int steps = 0;
 };
