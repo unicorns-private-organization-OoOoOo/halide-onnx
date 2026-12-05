@@ -589,15 +589,20 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         if (pack_cpu_8) {
             Halide::Var gh_out("gh_out"), gh_in("gh_in");
             xw.split(gh, gh_out, gh_in, 8).vectorize(gh_in, 8);
-            // Each task owns a block of gate rows for every time step: its W block (rows x input channels) stays in
-            // L1 across the time loop, and its 8-wide accumulators stay in registers across the channel loop. The
+            // Each task owns a block of gate rows for a chunk of time steps: its W block (rows x input channels)
+            // stays in L1 across the chunk, and its 8-wide accumulators stay in registers across the channel loop.
+            // Many small tasks let the calling thread start at once and the pool's threads join as they wake. The
             // bias initialization is a trivial fill, not worth a parallel loop.
             const int block = (3 * h) % 48 == 0 ? 48 : cpu_accumulator_block(3 * h);
+            constexpr int steps_per_task = 10;
+            Halide::Var t_out("t_out"), t_in("t_in"), task("gru_task");
             xw.update()
                 .split(gh, gh_out, gh_in, block)
-                .reorder(gh_in, rk, t, b, gh_out)
+                .split(t, t_out, t_in, steps_per_task, Halide::TailStrategy::GuardWithIf)
+                .reorder(gh_in, rk, t_in, b, gh_out, t_out)
+                .fuse(gh_out, t_out, task)
                 .vectorize(gh_in, 8)
-                .parallel(gh_out);
+                .parallel(task);
             if (block > 8) {
                 xw.update().unroll(gh_in);
             }
