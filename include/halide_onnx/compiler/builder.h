@@ -13,7 +13,7 @@
 
 namespace halide_onnx::compiler {
 
-enum class WeightLayout { Raw, PackedOutput8 };
+enum class WeightLayout { Raw, PackedOutput8, Transposed2D };
 
 enum class ReductionKind { Convolution, MaxPool };
 
@@ -101,6 +101,9 @@ public:
     const std::vector<ReductionRecord>& reductions() const;
     void record_gru(GruRecord record);
     const std::vector<GruRecord>& grus() const;
+    // CUDA Gemm/MatMul outputs written as unrolled dot products (see unrolled_dot); refine_gpu_dots schedules them.
+    void record_dot(const Halide::Func& output);
+    const std::vector<Halide::Func>& dots() const;
     const std::vector<Halide::Func>& helpers() const;
     const std::vector<std::string>& helper_owners() const;
 private:
@@ -117,6 +120,7 @@ private:
     std::vector<std::string> helper_owners_;
     std::vector<ReductionRecord> reductions_;
     std::vector<GruRecord> grus_;
+    std::vector<Halide::Func> dots_;
     std::unordered_set<std::string, NameHash, std::equal_to<>> outputs_;
     std::size_t tensor_id(std::string_view name);
     Halide::Func constant_func(std::string_view name);

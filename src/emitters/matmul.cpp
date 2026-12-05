@@ -76,6 +76,7 @@ Halide::Func emit_matmul(Builder& builder, const Node& node) {
 
     if (builder.backend() == halide_onnx::Backend::Cuda && k_extent <= max_unrolled_dot) {
         define(output, variables, unrolled_dot(k_extent, [&](int k) { return product(k); }));
+        builder.record_dot(output);
     } else {
         auto helper = builder.make_helper(output_name, "matmul");
         define(output, variables, Halide::sum(r, product(r), helper));

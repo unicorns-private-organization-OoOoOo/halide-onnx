@@ -655,32 +655,18 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
     return last_emitted;
 }
 
-std::vector<PristineGruSchedule> capture_gpu_gru(BuiltPipeline& built) {
-    std::vector<PristineGruSchedule> captured;
-    if (!built.target.has_gpu_feature() || !built.builder) {
-        return captured;
+PristineFuncSchedule capture_func_schedule(const Halide::Func& func,
+                                           std::map<Halide::Internal::FunctionPtr, Halide::Internal::FunctionPtr>& copied) {
+    auto function = func.function();
+    PristineFuncSchedule owned{function, function.schedule().deep_copy(copied), {}};
+    owned.stages.push_back(function.definition().schedule().get_copy());
+    for (const auto& update : function.updates()) {
+        owned.stages.push_back(update.schedule().get_copy());
     }
-    for (const auto& record : built.builder->grus()) {
-        std::map<Halide::Internal::FunctionPtr, Halide::Internal::FunctionPtr> copied;
-        PristineGruSchedule pristine{&record, {}};
-        for (const auto& func : {record.state, record.r_t, record.xw, record.w_t, record.ring}) {
-            auto function = func.function();
-            PristineFuncSchedule owned{function, function.schedule().deep_copy(copied), {}};
-            owned.stages.push_back(function.definition().schedule().get_copy());
-            for (const auto& update : function.updates()) {
-                owned.stages.push_back(update.schedule().get_copy());
-            }
-            pristine.owned.push_back(std::move(owned));
-        }
-        captured.push_back(std::move(pristine));
-    }
-    return captured;
+    return owned;
 }
 
-void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>& captured) {
-    if (captured.empty() || !built.target.has_gpu_feature()) {
-        return;
-    }
+void restore_func_schedules(BuiltPipeline& built, const std::vector<PristineFuncSchedule>& owned_funcs) {
     std::unordered_map<std::string, Halide::Internal::Function> all_funcs;
     for (const auto& out : built.pipeline.outputs()) {
         for (const auto& [name, fn] : Halide::Internal::find_transitive_calls(out.function())) {
@@ -696,59 +682,82 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
     for (const auto& wfn : wrapper_funcs) {
         all_funcs.emplace(wfn.name(), wfn);
     }
+    // Funcs whose loop structure is about to disappear: the owned funcs (schedules reset below) and, transitively,
+    // anything inlined here because it was placed inside one of them.
+    std::unordered_set<std::string> vanishing;
+    for (const auto& owned : owned_funcs) {
+        vanishing.insert(owned.function.name());
+    }
+    auto placed_in_vanishing = [&](const Halide::LoopLevel& level) {
+        if (level.var_name() == Halide::LoopLevel::inlined().var_name() ||
+            level.var_name() == Halide::LoopLevel::root().var_name() ||
+            level.var_name() == Halide::LoopLevel().var_name()) {
+            return false;
+        }
+        return vanishing.count(level.func_name()) != 0;
+    };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (auto& [name, fn] : all_funcs) {
+            if (vanishing.count(name) != 0) {
+                continue;
+            }
+            if (!placed_in_vanishing(fn.schedule().compute_level()) &&
+                !placed_in_vanishing(fn.schedule().store_level())) {
+                continue;
+            }
+            for (auto& d : fn.definition().schedule().dims()) {
+                if (d.for_type == Halide::Internal::ForType::Unrolled ||
+                    d.for_type == Halide::Internal::ForType::Vectorized ||
+                    d.for_type == Halide::Internal::ForType::GPUBlock ||
+                    d.for_type == Halide::Internal::ForType::GPUThread) {
+                    d.for_type = Halide::Internal::ForType::Serial;
+                }
+            }
+            if (!fn.has_update_definition()) {
+                fn.schedule().store_level() = Halide::LoopLevel::inlined();
+                fn.schedule().compute_level() = Halide::LoopLevel::inlined();
+                vanishing.insert(name);
+                changed = true;
+            } else {
+                Halide::Func(fn).compute_root();
+            }
+        }
+    }
+    for (const auto& owned : owned_funcs) {
+        auto function = owned.function;
+        function.schedule() = owned.schedule;
+        function.definition().schedule() = owned.stages[0];
+        for (std::size_t index = 1; index < owned.stages.size(); ++index) {
+            function.update(static_cast<int>(index - 1)).schedule() = owned.stages[index];
+        }
+    }
+}
+
+std::vector<PristineGruSchedule> capture_gpu_gru(BuiltPipeline& built) {
+    std::vector<PristineGruSchedule> captured;
+    if (!built.target.has_gpu_feature() || !built.builder) {
+        return captured;
+    }
+    for (const auto& record : built.builder->grus()) {
+        std::map<Halide::Internal::FunctionPtr, Halide::Internal::FunctionPtr> copied;
+        PristineGruSchedule pristine{&record, {}};
+        for (const auto& func : {record.state, record.r_t, record.xw, record.w_t, record.ring}) {
+            pristine.owned.push_back(capture_func_schedule(func, copied));
+        }
+        captured.push_back(std::move(pristine));
+    }
+    return captured;
+}
+
+void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>& captured) {
+    if (captured.empty() || !built.target.has_gpu_feature()) {
+        return;
+    }
     for (const auto& pristine : captured) {
         const auto& rec = *pristine.record;
         Halide::Func state = rec.state;
-        // Funcs whose loop structure is about to disappear: the GRU-owned funcs (schedules reset below) and,
-        // transitively, anything inlined here because it was placed inside one of them.
-        std::unordered_set<std::string> vanishing;
-        for (const auto& owned : pristine.owned) {
-            vanishing.insert(owned.function.name());
-        }
-        auto placed_in_vanishing = [&](const Halide::LoopLevel& level) {
-            if (level.var_name() == Halide::LoopLevel::inlined().var_name() ||
-                level.var_name() == Halide::LoopLevel::root().var_name() ||
-                level.var_name() == Halide::LoopLevel().var_name()) {
-                return false;
-            }
-            return vanishing.count(level.func_name()) != 0;
-        };
-        for (bool changed = true; changed;) {
-            changed = false;
-            for (auto& [name, fn] : all_funcs) {
-                if (vanishing.count(name) != 0) {
-                    continue;
-                }
-                if (!placed_in_vanishing(fn.schedule().compute_level()) &&
-                    !placed_in_vanishing(fn.schedule().store_level())) {
-                    continue;
-                }
-                for (auto& d : fn.definition().schedule().dims()) {
-                    if (d.for_type == Halide::Internal::ForType::Unrolled ||
-                        d.for_type == Halide::Internal::ForType::Vectorized ||
-                        d.for_type == Halide::Internal::ForType::GPUBlock ||
-                        d.for_type == Halide::Internal::ForType::GPUThread) {
-                        d.for_type = Halide::Internal::ForType::Serial;
-                    }
-                }
-                if (!fn.has_update_definition()) {
-                    fn.schedule().store_level() = Halide::LoopLevel::inlined();
-                    fn.schedule().compute_level() = Halide::LoopLevel::inlined();
-                    vanishing.insert(name);
-                    changed = true;
-                } else {
-                    Halide::Func(fn).compute_root();
-                }
-            }
-        }
-        for (const auto& owned : pristine.owned) {
-            auto function = owned.function;
-            function.schedule() = owned.schedule;
-            function.definition().schedule() = owned.stages[0];
-            for (std::size_t index = 1; index < owned.stages.size(); ++index) {
-                function.update(static_cast<int>(index - 1)).schedule() = owned.stages[index];
-            }
-        }
+        restore_func_schedules(built, pristine.owned);
 
         Halide::Var go("gru_go"), gi("gru_gi");
         for (Halide::Func transposed : {rec.r_t, rec.w_t}) {

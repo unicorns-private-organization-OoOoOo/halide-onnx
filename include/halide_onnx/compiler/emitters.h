@@ -3,6 +3,7 @@
 #include "halide_onnx/compiler/builder.h"
 #include "halide_onnx/compiler/ir.h"
 
+#include <map>
 #include <string_view>
 #include <vector>
 
@@ -87,8 +88,15 @@ struct PristineGruSchedule {
 void refine_gpu_depthwise_schedule(BuiltPipeline& built);
 std::vector<PristineSchedule> capture_gpu_convolutions(BuiltPipeline& built);
 void refine_gpu_convolutions(BuiltPipeline& built, const std::vector<PristineSchedule>& captured);
+PristineFuncSchedule capture_func_schedule(const Halide::Func& func,
+                                           std::map<Halide::Internal::FunctionPtr, Halide::Internal::FunctionPtr>& copied);
+// Puts the captured (pre-autoscheduler) schedules back on the owned funcs; funcs the autoscheduler placed inside
+// their loops are inlined (or computed at root when they have updates), since those loops are about to change.
+void restore_func_schedules(BuiltPipeline& built, const std::vector<PristineFuncSchedule>& owned_funcs);
 std::vector<PristineGruSchedule> capture_gpu_gru(BuiltPipeline& built);
 void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>& captured);
+std::vector<PristineFuncSchedule> capture_gpu_dots(BuiltPipeline& built);
+void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedule>& captured);
 void refine_gpu_storage(BuiltPipeline& built);
 void refine_gpu_weight_layout(BuiltPipeline& built);
 }

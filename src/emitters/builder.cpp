@@ -45,10 +45,28 @@ Shape physical_shape(const Initializer& initializer, WeightLayout layout) {
         return initializer.shape;
     }
     const auto& shape = initializer.shape;
+    if (layout == WeightLayout::Transposed2D) {
+        if (shape.size() != 2) {
+            fail(initializer.name + ": Transposed2D requires rank-2 weights");
+        }
+        return {shape[1], shape[0]};
+    }
     if (shape.size() != 4 || shape[0] < 8 || shape[0] % 8 != 0) {
         fail(initializer.name + ": PackedOutput8 requires rank-4 weights whose output extent is a positive multiple of 8");
     }
     return {shape[0] / 8, shape[1], shape[2], shape[3], 8};
+}
+
+std::vector<float> transpose2d(const Shape& raw, const std::vector<float>& values) {
+    const auto rows = static_cast<std::size_t>(raw[0]);
+    const auto columns = static_cast<std::size_t>(raw[1]);
+    std::vector<float> transposed(values.size());
+    for (std::size_t row = 0; row < rows; ++row) {
+        for (std::size_t column = 0; column < columns; ++column) {
+            transposed[column * rows + row] = values[row * columns + column];
+        }
+    }
+    return transposed;
 }
 
 std::vector<float> pack_output8(const Shape& raw, const std::vector<float>& values) {
@@ -256,7 +274,9 @@ Halide::ImageParam Builder::initializer_param(std::string_view name, WeightLayou
     }
     const auto& values = float_values(*initializer);
     const auto shape = physical_shape(*initializer, layout);
-    const auto storage = layout == WeightLayout::PackedOutput8 ? pack_output8(initializer->shape, values) : values;
+    const auto storage = layout == WeightLayout::PackedOutput8   ? pack_output8(initializer->shape, values)
+                         : layout == WeightLayout::Transposed2D ? transpose2d(initializer->shape, values)
+                                                                : values;
     if (shape.empty()) {
         if (storage.size() != 1) {
             fail(std::string(name) + ": scalar weight must contain one FLOAT value");
@@ -264,7 +284,7 @@ Halide::ImageParam Builder::initializer_param(std::string_view name, WeightLayou
     } else if (storage.size() != checked_element_count(shape, name, true)) {
         fail(std::string(name) + ": weight element count does not match its physical shape");
     }
-    const auto suffix = layout == WeightLayout::PackedOutput8 ? "p" : "r";
+    const auto suffix = layout == WeightLayout::PackedOutput8 ? "p" : layout == WeightLayout::Transposed2D ? "t" : "r";
     Halide::ImageParam parameter(Halide::Float(32), static_cast<int>(shape.size()),
                                  "w" + std::to_string(index) + suffix);
     auto backing = host_buffer(shape, storage, name);
@@ -327,6 +347,14 @@ void Builder::record_gru(GruRecord record) {
 
 const std::vector<GruRecord>& Builder::grus() const {
     return grus_;
+}
+
+void Builder::record_dot(const Halide::Func& output) {
+    dots_.push_back(output);
+}
+
+const std::vector<Halide::Func>& Builder::dots() const {
+    return dots_;
 }
 
 std::size_t Builder::consumers(std::string_view name) const {

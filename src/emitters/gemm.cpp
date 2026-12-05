@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace halide_onnx::compiler {
@@ -61,20 +62,29 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
 
     const auto& a_shape = builder.shape(node.inputs[0]);
     const int k_extent = trans_a ? a_shape[0] : a_shape[1];
+    const bool unrolled = builder.backend() == halide_onnx::Backend::Cuda && k_extent <= max_unrolled_dot;
+    const auto* b_weights = find_initializer(builder.graph(), node.inputs[1]);
+    // One GPU thread per output column: a [k, n] copy of [n, k] weights makes each k step's loads across a warp
+    // contiguous instead of one cache line per thread.
+    const bool b_transposed = unrolled && trans_b && b_weights != nullptr && b_weights->shape.size() == 2 &&
+                              std::holds_alternative<std::vector<float>>(b_weights->values);
     const auto a_func = builder.func(node.inputs[0]);
-    const auto b_func = builder.func(node.inputs[1]);
+    const Halide::Func b_func = b_transposed
+        ? Halide::Func(builder.initializer_param(node.inputs[1], WeightLayout::Transposed2D))
+        : builder.func(node.inputs[1]);
+    const bool b_rows_along_k = trans_b && !b_transposed;
     const auto product = [&](const Halide::Expr& k) {
         const std::array<Halide::Expr, 2> a_coords =
             trans_a ? std::array<Halide::Expr, 2>{k, variables[0]} : std::array<Halide::Expr, 2>{variables[0], k};
         const std::array<Halide::Expr, 2> b_coords =
-            trans_b ? std::array<Halide::Expr, 2>{variables[1], k} : std::array<Halide::Expr, 2>{k, variables[1]};
+            b_rows_along_k ? std::array<Halide::Expr, 2>{variables[1], k} : std::array<Halide::Expr, 2>{k, variables[1]};
         return call(a_func, a_coords) * call(b_func, b_coords);
     };
 
     Halide::RDom r(0, k_extent, "gemm_k");
     Halide::Func helper;
     Halide::Expr acc;
-    if (builder.backend() == halide_onnx::Backend::Cuda && k_extent <= max_unrolled_dot) {
+    if (unrolled) {
         acc = unrolled_dot(k_extent, [&](int k) { return product(k); });
     } else {
         helper = builder.make_helper(output_name, "gemm");
@@ -99,6 +109,9 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
         acc = acc + c_val;
     }
     define(output, variables, acc);
+    if (!helper.defined()) {
+        builder.record_dot(output);
+    }
     if (builder.backend() == halide_onnx::Backend::Cpu) {
         helper.compute_root();
         const auto columns = builder.shape(output_name).back();
@@ -119,6 +132,96 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
     schedule_pointwise(builder, node, output);
     builder.set_func(output_name, output);
     return output;
+}
+
+namespace {
+
+// compute_root, all pure dims fused into one, one GPU thread per element.
+void schedule_flat_root(Halide::Func func, const std::string& prefix) {
+    constexpr int block_threads = 64;
+    const auto args = func.args();
+    Halide::Var fused = args[0];
+    for (std::size_t index = 1; index < args.size(); ++index) {
+        const Halide::Var next(fused.name() + "_" + args[index].name());
+        func.fuse(fused, args[index], next);
+        fused = next;
+    }
+    Halide::Var outer(prefix + "_outer"), inner(prefix + "_inner");
+    func.compute_root()
+        .split(fused, outer, inner, block_threads, Halide::TailStrategy::GuardWithIf)
+        .gpu_blocks(outer)
+        .gpu_threads(inner);
+}
+
+// Whether a (possibly unlocked) compute level is inline. Only the var name can be read before locking.
+bool inlined(const Halide::Internal::Function& func) {
+    const auto& name = func.schedule().compute_level().var_name();
+    return !func.has_update_definition() &&
+           (name == Halide::LoopLevel::inlined().var_name() || name == Halide::LoopLevel().var_name());
+}
+
+// Whether evaluating func inline costs transcendental calls (directly or through funcs inlined into it).
+bool calls_transcendentals(const Halide::Internal::Function& func) {
+    class Finder : public Halide::Internal::IRVisitor {
+    public:
+        bool found = false;
+    private:
+        using Halide::Internal::IRVisitor::visit;
+        void visit(const Halide::Internal::Call* op) override {
+            if (op->call_type == Halide::Internal::Call::PureExtern ||
+                op->call_type == Halide::Internal::Call::Extern) {
+                found = true;
+            } else if (op->call_type == Halide::Internal::Call::Halide && op->func.defined()) {
+                const Halide::Internal::Function callee(op->func);
+                if (inlined(callee) && calls_transcendentals(callee)) {
+                    found = true;
+                }
+            }
+            if (!found) {
+                IRVisitor::visit(op);
+            }
+        }
+    };
+    Finder finder;
+    for (const auto& value : func.values()) {
+        value.accept(&finder);
+    }
+    return finder.found;
+}
+
+}
+
+std::vector<PristineFuncSchedule> capture_gpu_dots(BuiltPipeline& built) {
+    std::vector<PristineFuncSchedule> captured;
+    if (!built.target.has_gpu_feature() || !built.builder) {
+        return captured;
+    }
+    std::map<Halide::Internal::FunctionPtr, Halide::Internal::FunctionPtr> copied;
+    for (const auto& dot : built.builder->dots()) {
+        captured.push_back(capture_func_schedule(dot, copied));
+    }
+    return captured;
+}
+
+void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedule>& captured) {
+    if (captured.empty() || !built.target.has_gpu_feature()) {
+        return;
+    }
+    // The autoscheduler tends to give these tiny-output, long-reduction funcs 16-thread blocks or inline them into
+    // consumers (recomputing the whole dot per consumer element). One kernel each, one thread per output.
+    restore_func_schedules(built, captured);
+    for (const auto& owned : captured) {
+        schedule_flat_root(Halide::Func(owned.function), "dot");
+    }
+    // An inlined operand with transcendentals (e.g. the previous layer's SiLU) would be re-evaluated by every output
+    // thread for every k on a handful of threads; evaluate it once per element in its own kernel instead.
+    for (const auto& owned : captured) {
+        for (const auto& [name, callee] : Halide::Internal::find_direct_calls(owned.function)) {
+            if (inlined(callee) && calls_transcendentals(callee)) {
+                schedule_flat_root(Halide::Func(callee), "dotin");
+            }
+        }
+    }
 }
 
 }
