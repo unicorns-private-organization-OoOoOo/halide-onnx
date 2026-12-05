@@ -95,6 +95,20 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
     define(output, variables, acc);
     if (builder.backend() == halide_onnx::Backend::Cpu) {
         helper.compute_root();
+        const auto columns = builder.shape(output_name).back();
+        if (trans_b && k_extent % 8 == 0 && k_extent >= 16) {
+            // B rows are contiguous along k: accumulate 8-wide partial sums along k (rfactor) and reduce the lanes
+            // at the end, instead of a scalar k-long dependency chain per output.
+            Halide::RVar k_outer("gemm_ko"), k_inner("gemm_ki");
+            Halide::Var lane("gemm_lane");
+            Halide::Func partial = helper.update().split(r.x, k_outer, k_inner, 8).rfactor(k_inner, lane);
+            partial.compute_root().vectorize(lane);
+            partial.update().reorder(lane, k_outer).vectorize(lane);
+        } else if (!trans_b && columns >= 8) {
+            // B rows are contiguous along the output columns: one 8-wide FMA per k step.
+            helper.vectorize(variables[1], 8, Halide::TailStrategy::GuardWithIf);
+            helper.update().vectorize(variables[1], 8, Halide::TailStrategy::GuardWithIf);
+        }
     }
     schedule_pointwise(builder, node, output);
     builder.set_func(output_name, output);
