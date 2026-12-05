@@ -317,6 +317,17 @@ private:
     std::string buffer_;
 };
 
+// Rows per register block of a CPU GEMV over 8-wide AVX vectors: FMA latency is 4 cycles on two ports, so at least
+// eight independent accumulators keep both busy; twelve (96 rows) still leave registers for the broadcast operand.
+int cpu_accumulator_block(int rows) {
+    for (const int block : {96, 64, 48, 32, 16}) {
+        if (rows % block == 0) {
+            return block;
+        }
+    }
+    return 8;
+}
+
 }
 
 void infer_gru(Graph& graph, Node& node) {
@@ -444,20 +455,29 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         if (pack_cpu_8) {
             Halide::Var gh_out("gh_out"), gh_in("gh_in");
             xw.split(gh, gh_out, gh_in, 8).vectorize(gh_in, 8);
-            // Same blocking as the recurrent product: four 8-wide accumulators per block stay in registers across
-            // the whole input-channel loop instead of a load/store of xw per channel.
-            const int block = (3 * h) % 32 == 0 ? 32 : 8;
-            xw.update().split(gh, gh_out, gh_in, block).reorder(gh_in, rk, gh_out).vectorize(gh_in, 8);
+            if (seq_len >= 4) {
+                xw.parallel(t);
+            }
+            // Each task owns a block of gate rows for every time step: its W block (rows x input channels) stays
+            // in L1 across the time loop, and its 8-wide accumulators stay in registers across the channel loop.
+            const int block = (3 * h) % 48 == 0 ? 48 : cpu_accumulator_block(3 * h);
+            xw.update()
+                .split(gh, gh_out, gh_in, block)
+                .reorder(gh_in, rk, t, b, gh_out)
+                .vectorize(gh_in, 8)
+                .parallel(gh_out);
             if (block > 8) {
                 xw.update().unroll(gh_in);
             }
-        } else if (3 * h >= 8) {
-            xw.vectorize(gh, 8);
-            xw.update().vectorize(gh, 8);
-        }
-        if (seq_len >= 4) {
-            xw.parallel(t);
-            xw.update().parallel(t);
+        } else {
+            if (3 * h >= 8) {
+                xw.vectorize(gh, 8);
+                xw.update().vectorize(gh, 8);
+            }
+            if (seq_len >= 4) {
+                xw.parallel(t);
+                xw.update().parallel(t);
+            }
         }
     }
 
@@ -588,8 +608,8 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         if (pack_cpu_8) {
             Halide::Var rs_out("rs_out"), rs_in("rs_in");
             rh_t.split(rs, rs_out, rs_in, 8).vectorize(rs_in, 8);
-            // Four 8-wide accumulators per block stay in registers across the whole k loop.
-            const int block = (3 * h) % 32 == 0 ? 32 : 8;
+            // A block of 8-wide accumulators stays in registers across the whole k loop.
+            const int block = cpu_accumulator_block(3 * h);
             rh_t.update().split(rs, rs_out, rs_in, block).reorder(rs_in, rx, rs_out).vectorize(rs_in, 8);
             if (block > 8) {
                 rh_t.update().unroll(rs_in);
