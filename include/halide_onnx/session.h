@@ -54,6 +54,13 @@ private:
     CloseStatus close_locked() noexcept;
     [[noreturn]] void fail_locked(const std::string& message);
     void clear_host_pointers() noexcept;
+    void setup_cuda_arenas();
+    void upload_inputs();
+    void download_outputs(std::vector<OwnedTensor>& results);
+
+    // One device allocation (and one host staging block) for all inputs, and one for all outputs, so each run
+    // moves its inputs and outputs with a single copy each instead of one per tensor.
+    struct CudaArena;
 
     const CompiledModel& model_;
     std::mutex mutex_;
@@ -71,6 +78,9 @@ private:
     void* cuda_graph_exec_ = nullptr;
     std::size_t cuda_runs_ = 0;
     bool cuda_graph_disabled_ = false;
+    std::unique_ptr<CudaArena> input_arena_;
+    std::unique_ptr<CudaArena> output_arena_;
+    bool arenas_ready_ = false;
 };
 
 }

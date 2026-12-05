@@ -10,10 +10,12 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <exception>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 #ifdef _WIN32
@@ -261,6 +263,15 @@ TensorView OwnedTensor::view() const noexcept
     return {spec, {storage.get(), storage ? element_count : 0}};
 }
 
+struct Session::CudaArena {
+    halide_buffer_t buffer{};
+    halide_dimension_t dim{};
+    std::unique_ptr<float[]> staging;
+    std::vector<std::size_t> offsets;
+    std::size_t first = 0;   // index of the first wrapped tensor in buffers_
+    std::size_t wrapped = 0; // tensors currently pointing into this arena
+};
+
 Session::Session(const CompiledModel& model, const std::filesystem::path& weights_path, const ModelKeys& keys)
     : model_(model)
 {
@@ -443,6 +454,26 @@ Session::CloseStatus Session::close_locked() noexcept
     cuda_ctx_ = nullptr;
     cuda_runs_ = 0;
     clear_host_pointers();
+    for (CudaArena* arena : {input_arena_.get(), output_arena_.get()}) {
+        if (arena == nullptr) {
+            continue;
+        }
+        for (std::size_t i = 0; i < arena->wrapped; ++i) {
+            int const status = halide_cuda_detach_device_ptr(nullptr, &buffers_[arena->first + i]);
+            if (status != 0 && result.code == 0) {
+                result = {status, "device detach"};
+            }
+        }
+        if (arena->buffer.device != 0) {
+            int const status = halide_device_free(nullptr, &arena->buffer);
+            if (status != 0 && result.code == 0) {
+                result = {status, "device free"};
+            }
+        }
+    }
+    input_arena_.reset();
+    output_arena_.reset();
+    arenas_ready_ = false;
     for (halide_buffer_t& buffer : buffers_) {
         if (buffer.device != 0) {
             int const status = halide_device_free(nullptr, &buffer);
@@ -541,23 +572,13 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
     auto const elapsed_ms = [](Clock::time_point start) {
         return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
     };
-    auto started = Clock::now();
-    if (cuda && timings) {
-        for (std::size_t i = 0; i < input_count; ++i) {
-            int const copied = halide_copy_to_device(nullptr, &buffers_[i], halide_cuda_device_interface());
-            if (copied != 0) {
-                fail_locked("copy to device of input '" + std::string(model_.inputs[i].name)
-                            + "' failed with Halide error code " + std::to_string(copied));
-            }
-        }
-        timings->upload_ms = elapsed_ms(started);
-        started = Clock::now();
-    }
     halide_buffer_t* const* const arguments = arguments_.data();
     int status = 0;
     bool used_graph = false;
-    if (cuda && !cuda_graph_disabled_ && cuda_runs_ >= 1 && cuda_ctx_ != nullptr) {
-        CudaContextGuard ctx_guard(cuda_ctx_);
+    bool graph_path = cuda && !cuda_graph_disabled_ && cuda_runs_ >= 1 && cuda_ctx_ != nullptr;
+    std::optional<CudaContextGuard> ctx_guard;
+    if (graph_path) {
+        ctx_guard.emplace(cuda_ctx_);
         if (!cuda_driver().loaded) {
             std::fprintf(stderr, "CUDA graph: driver not loaded\n");
             cuda_graph_disabled_ = true;
@@ -571,16 +592,23 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
                 cuda_graph_disabled_ = true;
             }
         }
-        if (!cuda_graph_disabled_ && cuda_stream_ != nullptr && cuda_graph_exec_ == nullptr) {
-            if (!timings) {
-                for (std::size_t i = 0; i < input_count; ++i) {
-                    int const copied = halide_copy_to_device(nullptr, &buffers_[i], halide_cuda_device_interface());
-                    if (copied != 0) {
-                        fail_locked("copy to device of input '" + std::string(model_.inputs[i].name)
-                                    + "' failed with Halide error code " + std::to_string(copied));
-                    }
-                }
-            }
+        graph_path = !cuda_graph_disabled_;
+    }
+    // Set up on the first run so device handles never change afterwards (the graph also bakes them in).
+    if (cuda && !arenas_ready_) {
+        setup_cuda_arenas();
+    }
+    auto started = Clock::now();
+    if (cuda) {
+        // Uploading up front (also outside the graph path) keeps copies out of the captured pipeline call.
+        upload_inputs();
+        if (timings) {
+            timings->upload_ms = elapsed_ms(started);
+            started = Clock::now();
+        }
+    }
+    if (graph_path) {
+        if (cuda_graph_exec_ == nullptr) {
             int const cap_begin = cuda_driver().cuStreamBeginCapture(cuda_stream_, 2);
             if (cap_begin == 0) {
                 try {
@@ -617,15 +645,6 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
             }
         }
         if (!cuda_graph_disabled_ && cuda_graph_exec_ != nullptr) {
-            if (!timings) {
-                for (std::size_t i = 0; i < input_count; ++i) {
-                    int const copied = halide_copy_to_device(nullptr, &buffers_[i], halide_cuda_device_interface());
-                    if (copied != 0) {
-                        fail_locked("copy to device of input '" + std::string(model_.inputs[i].name)
-                                    + "' failed with Halide error code " + std::to_string(copied));
-                    }
-                }
-            }
             if (cuda_driver().cuGraphLaunch(cuda_graph_exec_, cuda_stream_) == 0) {
                 for (std::size_t i = output_base; i < buffers_.size(); ++i) {
                     buffers_[i].set_device_dirty(true);
@@ -636,6 +655,7 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
             }
         }
     }
+    ctx_guard.reset();
     if (!used_graph) {
         try {
             status = model_.invoke(arguments, arguments + input_count, arguments + output_base);
@@ -673,13 +693,7 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
             timings->compute_ms = elapsed_ms(started);
             started = Clock::now();
         }
-        for (std::size_t i = output_base; i < buffers_.size(); ++i) {
-            int const copied = halide_copy_to_host(nullptr, &buffers_[i]);
-            if (copied != 0) {
-                fail_locked("copy to host of output '" + std::string(model_.outputs[i - output_base].name)
-                            + "' failed with Halide error code " + std::to_string(copied));
-            }
-        }
+        download_outputs(results);
         if (timings) {
             timings->download_ms = elapsed_ms(started);
         }
@@ -688,6 +702,105 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
     }
     clear_host_pointers();
     return results;
+}
+
+void Session::setup_cuda_arenas()
+{
+    // 64 floats = 256 bytes keeps every tensor at least as aligned as a standalone device allocation would be.
+    constexpr std::size_t alignment = 64;
+    auto build = [this](std::unique_ptr<CudaArena>& slot, std::size_t first, std::size_t count) {
+        slot = std::make_unique<CudaArena>();
+        CudaArena& arena = *slot;
+        arena.first = first;
+        std::size_t total = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            arena.offsets.push_back(total);
+            total += (element_counts_[first + i] + alignment - 1) / alignment * alignment;
+        }
+        arena.staging = std::make_unique<float[]>(total);
+        arena.dim = {0, static_cast<std::int32_t>(total), 1, 0};
+        arena.buffer.type = {halide_type_float, 32, 1};
+        arena.buffer.dimensions = 1;
+        arena.buffer.dim = &arena.dim;
+        arena.buffer.host = reinterpret_cast<std::uint8_t*>(arena.staging.get());
+        int const allocated = halide_device_malloc(nullptr, &arena.buffer, halide_cuda_device_interface());
+        if (allocated != 0) {
+            fail_locked("device allocation of the I/O arena failed with Halide error code " + std::to_string(allocated));
+        }
+        std::uint64_t const base = halide_cuda_get_device_ptr(nullptr, &arena.buffer);
+        for (std::size_t i = 0; i < count; ++i) {
+            halide_buffer_t& buffer = buffers_[first + i];
+            if (buffer.device != 0) {
+                int const freed = halide_device_free(nullptr, &buffer);
+                if (freed != 0) {
+                    fail_locked("device free failed with Halide error code " + std::to_string(freed));
+                }
+            }
+            int const wrapped = halide_cuda_wrap_device_ptr(nullptr, &buffer, base + arena.offsets[i] * sizeof(float));
+            if (wrapped != 0) {
+                fail_locked("wrapping an I/O arena slice failed with Halide error code " + std::to_string(wrapped));
+            }
+            arena.wrapped = i + 1;
+        }
+    };
+    std::size_t const input_count = model_.inputs.size();
+    arenas_ready_ = true;
+    build(input_arena_, 0, input_count);
+    build(output_arena_, input_count + model_.weights.size(), model_.outputs.size());
+}
+
+void Session::upload_inputs()
+{
+    std::size_t const input_count = model_.inputs.size();
+    if (!arenas_ready_) {
+        for (std::size_t i = 0; i < input_count; ++i) {
+            int const copied = halide_copy_to_device(nullptr, &buffers_[i], halide_cuda_device_interface());
+            if (copied != 0) {
+                fail_locked("copy to device of input '" + std::string(model_.inputs[i].name)
+                            + "' failed with Halide error code " + std::to_string(copied));
+            }
+        }
+        return;
+    }
+    for (std::size_t i = 0; i < input_count; ++i) {
+        std::memcpy(input_arena_->staging.get() + input_arena_->offsets[i], bound_inputs_[i],
+                    element_counts_[i] * sizeof(float));
+    }
+    input_arena_->buffer.set_host_dirty(true);
+    int const copied = halide_copy_to_device(nullptr, &input_arena_->buffer, halide_cuda_device_interface());
+    if (copied != 0) {
+        fail_locked("copy to device of the inputs failed with Halide error code " + std::to_string(copied));
+    }
+    for (std::size_t i = 0; i < input_count; ++i) {
+        buffers_[i].set_host_dirty(false);
+        buffers_[i].set_device_dirty(false);
+    }
+}
+
+void Session::download_outputs(std::vector<OwnedTensor>& results)
+{
+    std::size_t const output_base = model_.inputs.size() + model_.weights.size();
+    if (!arenas_ready_) {
+        for (std::size_t i = output_base; i < buffers_.size(); ++i) {
+            int const copied = halide_copy_to_host(nullptr, &buffers_[i]);
+            if (copied != 0) {
+                fail_locked("copy to host of output '" + std::string(model_.outputs[i - output_base].name)
+                            + "' failed with Halide error code " + std::to_string(copied));
+            }
+        }
+        return;
+    }
+    output_arena_->buffer.set_host_dirty(false);
+    output_arena_->buffer.set_device_dirty(true);
+    int const copied = halide_copy_to_host(nullptr, &output_arena_->buffer);
+    if (copied != 0) {
+        fail_locked("copy to host of the outputs failed with Halide error code " + std::to_string(copied));
+    }
+    for (std::size_t i = 0; i < results.size(); ++i) {
+        std::memcpy(results[i].storage.get(), output_arena_->staging.get() + output_arena_->offsets[i],
+                    element_counts_[output_base + i] * sizeof(float));
+        buffers_[output_base + i].set_device_dirty(false);
+    }
 }
 
 }

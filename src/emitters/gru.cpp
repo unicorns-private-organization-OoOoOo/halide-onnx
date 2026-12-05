@@ -17,6 +17,57 @@ namespace {
 
 namespace hi = Halide::Internal;
 
+// Names bound inside the loop body; a load indexed by any of them cannot move outside the loop.
+class LocalNames : public hi::IRVisitor {
+public:
+    std::vector<std::string> names;
+
+protected:
+    using hi::IRVisitor::visit;
+
+    void visit(const hi::Let* op) override {
+        names.push_back(op->name);
+        hi::IRVisitor::visit(op);
+    }
+    void visit(const hi::LetStmt* op) override {
+        names.push_back(op->name);
+        hi::IRVisitor::visit(op);
+    }
+    void visit(const hi::For* op) override {
+        names.push_back(op->name);
+        hi::IRVisitor::visit(op);
+    }
+};
+
+class HoistLoads : public hi::IRMutator {
+public:
+    HoistLoads(std::string loop, std::string weights) : loop_(std::move(loop)), weights_(std::move(weights)) {}
+    std::vector<std::pair<std::string, Halide::Expr>> lifted;
+    hi::Scope<> locals;
+
+protected:
+    using hi::IRMutator::visit;
+
+    Halide::Expr visit(const hi::Load* op) override {
+        if (op->name != weights_ || hi::expr_uses_vars(op->index, locals) || !hi::is_const_one(op->predicate)) {
+            return hi::IRMutator::visit(op);
+        }
+        const Halide::Expr load(op);
+        for (const auto& [name, value] : lifted) {
+            if (hi::equal(value, load)) {
+                return hi::Variable::make(op->type, name);
+            }
+        }
+        const std::string name = loop_ + ".w" + std::to_string(lifted.size());
+        lifted.emplace_back(name, load);
+        return hi::Variable::make(op->type, name);
+    }
+
+private:
+    std::string loop_;
+    std::string weights_;
+};
+
 // Rewrites the single-kernel GRU phase loop (one thread per lane, `lanes` threads, serial loop over phases r):
 //  * Halide does not place a barrier after a thread loop nested in a serial block-level loop when the data flows
 //    through global memory, so each phase gets an explicit barrier at its end.
@@ -117,57 +168,6 @@ private:
         return hi::Load::make(Halide::Float(32), name, index, Halide::Buffer<>(), Halide::Parameter(), hi::const_true(),
                               hi::ModulusRemainder());
     }
-
-    // Names bound inside the loop body; a load indexed by any of them cannot move outside the loop.
-    class LocalNames : public hi::IRVisitor {
-    public:
-        std::vector<std::string> names;
-
-    protected:
-        using hi::IRVisitor::visit;
-
-        void visit(const hi::Let* op) override {
-            names.push_back(op->name);
-            hi::IRVisitor::visit(op);
-        }
-        void visit(const hi::LetStmt* op) override {
-            names.push_back(op->name);
-            hi::IRVisitor::visit(op);
-        }
-        void visit(const hi::For* op) override {
-            names.push_back(op->name);
-            hi::IRVisitor::visit(op);
-        }
-    };
-
-    class HoistLoads : public hi::IRMutator {
-    public:
-        HoistLoads(std::string loop, std::string weights) : loop_(std::move(loop)), weights_(std::move(weights)) {}
-        std::vector<std::pair<std::string, Halide::Expr>> lifted;
-        hi::Scope<> locals;
-
-    protected:
-        using hi::IRMutator::visit;
-
-        Halide::Expr visit(const hi::Load* op) override {
-            if (op->name != weights_ || hi::expr_uses_vars(op->index, locals) || !hi::is_const_one(op->predicate)) {
-                return hi::IRMutator::visit(op);
-            }
-            const Halide::Expr load(op);
-            for (const auto& [name, value] : lifted) {
-                if (hi::equal(value, load)) {
-                    return hi::Variable::make(op->type, name);
-                }
-            }
-            const std::string name = loop_ + ".w" + std::to_string(lifted.size());
-            lifted.emplace_back(name, load);
-            return hi::Variable::make(op->type, name);
-        }
-
-    private:
-        std::string loop_;
-        std::string weights_;
-    };
 
     // Redirects state loads/stores of the phase loop body to the shared ring (see class comment).
     class RingAccesses : public hi::IRMutator {
@@ -279,6 +279,42 @@ private:
     std::string thread_var_;
     int thread_extent_ = -1;
     std::vector<std::pair<std::string, Halide::Expr>> outer_lets_;
+};
+
+// Lifts loads of `buffer` that do not depend on the named loop (or anything bound inside it) out of that loop, so
+// a thread looping over several outputs keeps the shared operand in registers instead of re-reading it.
+class HoistInvariantLoads : public hi::IRMutator {
+public:
+    HoistInvariantLoads(std::string loop_name, std::string buffer)
+        : loop_name_(std::move(loop_name)), buffer_(std::move(buffer)) {}
+
+protected:
+    using hi::IRMutator::visit;
+
+    hi::Stmt visit(const hi::For* op) override {
+        hi::Stmt mutated = hi::IRMutator::visit(op);
+        if (op->name != loop_name_ && op->name != loop_name_ + ".rebased") {
+            return mutated;
+        }
+        const auto* loop = mutated.as<hi::For>();
+        HoistLoads hoist(loop->name, buffer_);
+        LocalNames locals;
+        loop->body.accept(&locals);
+        hoist.locals.push(loop->name);
+        for (const auto& name : locals.names) {
+            hoist.locals.push(name);
+        }
+        hi::Stmt result = hi::For::make(loop->name, loop->min, loop->extent, loop->for_type, loop->partition_policy,
+                                         loop->device_api, hoist.mutate(loop->body));
+        for (auto it = hoist.lifted.rbegin(); it != hoist.lifted.rend(); ++it) {
+            result = hi::LetStmt::make(it->first, it->second, result);
+        }
+        return result;
+    }
+
+private:
+    std::string loop_name_;
+    std::string buffer_;
 };
 
 }
@@ -689,11 +725,17 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
                 .gpu_threads(gi);
         }
         Halide::Func xw = rec.xw;
-        Halide::Var gho("gru_gho"), ghi("gru_ghi");
+        // One thread per gate row over a chunk of time steps: its W row is loaded once (hoisted by the lowering
+        // pass) and reused across the chunk, instead of every (row, step) re-reading W through L2.
+        constexpr int xw_steps_per_thread = 10;
+        Halide::Var gho("gru_gho"), ghi("gru_ghi"), to("gru_to"), ti("gru_ti");
         xw.compute_root()
             .split(rec.gh, gho, ghi, 96, Halide::TailStrategy::GuardWithIf)
-            .gpu_blocks(gho, rec.t)
+            .split(rec.t, to, ti, xw_steps_per_thread, Halide::TailStrategy::GuardWithIf)
+            .reorder(ti, rec.b, ghi, gho, to)
+            .gpu_blocks(gho, to)
             .gpu_threads(ghi);
+        built.pipeline.add_custom_lowering_pass(new HoistInvariantLoads(xw.name() + ".s0." + ti.name(), rec.w_t.name()));
         state.compute_root();
         Halide::Func ring = rec.ring;
         Halide::Var lo("gru_lo"), li("gru_li");
