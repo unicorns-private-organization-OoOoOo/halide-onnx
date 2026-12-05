@@ -130,8 +130,24 @@ void schedule_pointwise(Builder& builder, const Node& node, Halide::Func& output
         if (args.empty()) {
             return;
         }
+        // Innermost (contiguous) axis in 8-wide AVX vectors; thread-pool dispatch costs microseconds, so only
+        // tensors big enough to amortize it get a parallel loop.
+        const auto& shape = builder.shape(node.outputs[0]);
+        std::int64_t elements = 1;
+        for (const auto extent : shape) {
+            elements *= extent;
+        }
+        constexpr int vector_width = 8;
+        if (!shape.empty() && shape.back() >= vector_width) {
+            output.vectorize(args[0], vector_width, Halide::TailStrategy::GuardWithIf);
+        }
+        constexpr std::int64_t parallel_threshold = 1 << 15;
+        if (elements < parallel_threshold) {
+            return;
+        }
         if (args.size() == 1) {
-            output.parallel(args[0]);
+            Halide::Var outer(output.name() + "_task_outer"), inner(output.name() + "_task_inner");
+            output.split(args[0], outer, inner, 4096, Halide::TailStrategy::GuardWithIf).parallel(outer);
             return;
         }
         if (args.size() == 4) {
