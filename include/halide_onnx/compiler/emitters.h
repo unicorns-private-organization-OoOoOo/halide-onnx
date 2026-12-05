@@ -97,6 +97,9 @@ std::vector<PristineGruSchedule> capture_gpu_gru(BuiltPipeline& built);
 void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>& captured);
 std::vector<PristineFuncSchedule> capture_gpu_dots(BuiltPipeline& built);
 void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedule>& captured);
+// Graph inputs/constants read through f(x) = param(x) copies: kept inline instead of autoscheduled copy kernels.
+std::vector<PristineFuncSchedule> capture_gpu_param_wrappers(BuiltPipeline& built);
+void refine_gpu_param_wrappers(BuiltPipeline& built, const std::vector<PristineFuncSchedule>& captured);
 void refine_gpu_storage(BuiltPipeline& built);
 void refine_gpu_weight_layout(BuiltPipeline& built);
 }

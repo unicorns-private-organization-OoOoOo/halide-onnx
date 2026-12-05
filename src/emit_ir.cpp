@@ -1,10 +1,13 @@
 #include "halide_onnx/compiler/emit_ir.h"
+#include "halide_onnx/compiler/emitters.h"
 
 #include "halide_onnx/detail/windows_job.h"
 
+#include <map>
 #include <mutex>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 
 namespace halide_onnx::compiler {
@@ -267,6 +270,63 @@ std::string apply_anderson(Halide::Pipeline& pipeline, const Halide::Target& tar
     }
     pipeline.add_custom_lowering_pass(new UngroupedAsserts);
     return result.schedule_source;
+}
+
+namespace {
+
+// f(x...) = param(x...): a graph input or constant read as-is (directly, or through the ImageParam's own Func).
+bool is_param_copy(const Halide::Internal::Function& function) {
+    if (function.has_update_definition() || function.values().size() != 1) {
+        return false;
+    }
+    const auto* call = function.values()[0].as<Halide::Internal::Call>();
+    if (call == nullptr || call->args.size() != function.args().size()) {
+        return false;
+    }
+    if (call->call_type == Halide::Internal::Call::Halide) {
+        if (!call->func.defined() || !is_param_copy(Halide::Internal::Function(call->func))) {
+            return false;
+        }
+    } else if (call->call_type != Halide::Internal::Call::Image) {
+        return false;
+    }
+    for (std::size_t index = 0; index < call->args.size(); ++index) {
+        const auto* variable = call->args[index].as<Halide::Internal::Variable>();
+        if (variable == nullptr || variable->name != function.args()[index]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+}
+
+std::vector<PristineFuncSchedule> capture_gpu_param_wrappers(BuiltPipeline& built) {
+    std::vector<PristineFuncSchedule> captured;
+    if (!built.target.has_gpu_feature()) {
+        return captured;
+    }
+    std::unordered_set<std::string> seen;
+    for (const auto& output : built.pipeline.outputs()) {
+        seen.insert(output.name());
+    }
+    std::map<Halide::Internal::FunctionPtr, Halide::Internal::FunctionPtr> copied;
+    for (const auto& output : built.pipeline.outputs()) {
+        for (const auto& [name, function] : Halide::Internal::find_transitive_calls(output.function())) {
+            if (seen.insert(name).second && is_param_copy(function)) {
+                captured.push_back(capture_func_schedule(Halide::Func(function), copied));
+            }
+        }
+    }
+    return captured;
+}
+
+void refine_gpu_param_wrappers(BuiltPipeline& built, const std::vector<PristineFuncSchedule>& captured) {
+    // The autoscheduler sometimes materializes these copies in kernels of their own; reading the buffer directly
+    // costs the consumer the same loads without the extra launch.
+    if (!captured.empty()) {
+        restore_func_schedules(built, captured);
+    }
 }
 
 }
