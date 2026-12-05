@@ -43,7 +43,6 @@ void install_error_handler()
 
 struct CudaDriverApi {
     bool loaded = false;
-    int(__stdcall* cuCtxGetCurrent)(void** pctx) = nullptr;
     int(__stdcall* cuCtxPushCurrent)(void* ctx) = nullptr;
     int(__stdcall* cuCtxPopCurrent)(void** pctx) = nullptr;
     int(__stdcall* cuStreamCreate)(void** phStream, unsigned int flags) = nullptr;
@@ -55,13 +54,6 @@ struct CudaDriverApi {
     int(__stdcall* cuGraphLaunch)(void* hGraphExec, void* hStream) = nullptr;
     int(__stdcall* cuGraphExecDestroy)(void* hGraphExec) = nullptr;
     int(__stdcall* cuGraphDestroy)(void* hGraph) = nullptr;
-    int(__stdcall* cuModuleLoadData)(void** module, const void* image) = nullptr;
-    int(__stdcall* cuModuleGetFunction)(void** hfunc, void* hmod, const char* name) = nullptr;
-    int(__stdcall* cuLaunchKernel)(void* f,
-                                   unsigned int gridDimX, unsigned int gridDimY, unsigned int gridDimZ,
-                                   unsigned int blockDimX, unsigned int blockDimY, unsigned int blockDimZ,
-                                   unsigned int sharedMemBytes, void* hStream,
-                                   void** kernelParams, void** extra) = nullptr;
 };
 
 const CudaDriverApi& cuda_driver() noexcept
@@ -77,7 +69,6 @@ const CudaDriverApi& cuda_driver() noexcept
             return out;
         }
         auto load = [mod](const char* name) { return reinterpret_cast<void*>(GetProcAddress(mod, name)); };
-        out.cuCtxGetCurrent = reinterpret_cast<decltype(out.cuCtxGetCurrent)>(load("cuCtxGetCurrent"));
         out.cuCtxPushCurrent = reinterpret_cast<decltype(out.cuCtxPushCurrent)>(load("cuCtxPushCurrent_v2"));
         out.cuCtxPopCurrent = reinterpret_cast<decltype(out.cuCtxPopCurrent)>(load("cuCtxPopCurrent_v2"));
         out.cuStreamCreate = reinterpret_cast<decltype(out.cuStreamCreate)>(load("cuStreamCreate"));
@@ -93,48 +84,15 @@ const CudaDriverApi& cuda_driver() noexcept
         out.cuGraphLaunch = reinterpret_cast<decltype(out.cuGraphLaunch)>(load("cuGraphLaunch"));
         out.cuGraphExecDestroy = reinterpret_cast<decltype(out.cuGraphExecDestroy)>(load("cuGraphExecDestroy"));
         out.cuGraphDestroy = reinterpret_cast<decltype(out.cuGraphDestroy)>(load("cuGraphDestroy"));
-        out.cuModuleLoadData = reinterpret_cast<decltype(out.cuModuleLoadData)>(load("cuModuleLoadData"));
-        out.cuModuleGetFunction = reinterpret_cast<decltype(out.cuModuleGetFunction)>(load("cuModuleGetFunction"));
-        out.cuLaunchKernel = reinterpret_cast<decltype(out.cuLaunchKernel)>(load("cuLaunchKernel"));
-        out.loaded = out.cuCtxGetCurrent && out.cuCtxPushCurrent && out.cuCtxPopCurrent
+        out.loaded = out.cuCtxPushCurrent && out.cuCtxPopCurrent
                   && out.cuStreamCreate && out.cuStreamDestroy
                   && out.cuStreamBeginCapture && out.cuStreamEndCapture
                   && (out.cuGraphInstantiateWithFlags || out.cuGraphInstantiate) && out.cuGraphLaunch
-                  && out.cuGraphExecDestroy && out.cuGraphDestroy
-                  && out.cuModuleLoadData && out.cuModuleGetFunction && out.cuLaunchKernel;
+                  && out.cuGraphExecDestroy && out.cuGraphDestroy;
 #endif
         return out;
     }();
     return api;
-}
-
-#include "gru_ptx.inc"
-
-void* get_gru_kernel(void* ctx)
-{
-    struct Entry {
-        void* ctx = nullptr;
-        void* mod = nullptr;
-        void* fn = nullptr;
-    };
-    static std::mutex mu;
-    static std::vector<Entry> cache;
-    std::lock_guard lock(mu);
-    for (const auto& e : cache) {
-        if (e.ctx == ctx) {
-            return e.fn;
-        }
-    }
-    void* mod = nullptr;
-    if (cuda_driver().cuModuleLoadData(&mod, kGruKernelPtx) != 0 || mod == nullptr) {
-        return nullptr;
-    }
-    void* fn = nullptr;
-    if (cuda_driver().cuModuleGetFunction(&fn, mod, "halide_onnx_gru_kernel") != 0 || fn == nullptr) {
-        return nullptr;
-    }
-    cache.push_back(Entry{ctx, mod, fn});
-    return fn;
 }
 
 thread_local void* tls_cuda_stream = nullptr;
@@ -808,93 +766,4 @@ void Session::download_outputs(std::vector<OwnedTensor>& results)
 extern "C" void halide_onnx_ensure_cuda_hook()
 {
     halide_onnx::install_cuda_stream_hook();
-}
-
-extern "C" int halide_onnx_gru_f32(
-    halide_buffer_t* xw,
-    halide_buffer_t* r,
-    halide_buffer_t* rb,
-    halide_buffer_t* h0,
-    std::int32_t has_bias,
-    std::int32_t has_h0,
-    std::int32_t seq_len,
-    std::int32_t batch_size,
-    std::int32_t hidden_size,
-    halide_buffer_t* y_out)
-{
-    if (y_out->is_bounds_query() || xw->is_bounds_query() || r->is_bounds_query()
-        || rb->is_bounds_query() || h0->is_bounds_query()) {
-        if (xw->is_bounds_query()) {
-            xw->dim[0].min = 0; xw->dim[0].extent = 3 * hidden_size;
-            xw->dim[1].min = 0; xw->dim[1].extent = batch_size;
-            xw->dim[2].min = 0; xw->dim[2].extent = seq_len;
-        }
-        if (r->is_bounds_query()) {
-            r->dim[0].min = 0; r->dim[0].extent = hidden_size;
-            r->dim[1].min = 0; r->dim[1].extent = 3 * hidden_size;
-            r->dim[2].min = 0; r->dim[2].extent = 1;
-        }
-        if (rb->is_bounds_query()) {
-            rb->dim[0].min = 0; rb->dim[0].extent = has_bias ? 6 * hidden_size : 1;
-            rb->dim[1].min = 0; rb->dim[1].extent = 1;
-        }
-        if (h0->is_bounds_query()) {
-            h0->dim[0].min = 0; h0->dim[0].extent = has_h0 ? hidden_size : 1;
-            h0->dim[1].min = 0; h0->dim[1].extent = has_h0 ? batch_size : 1;
-            h0->dim[2].min = 0; h0->dim[2].extent = 1;
-        }
-        if (y_out->is_bounds_query()) {
-            y_out->dim[0].min = 0; y_out->dim[0].extent = hidden_size;
-            y_out->dim[1].min = 0; y_out->dim[1].extent = batch_size;
-            y_out->dim[2].min = 0; y_out->dim[2].extent = 1;
-            y_out->dim[3].min = 0; y_out->dim[3].extent = seq_len;
-        }
-        return 0;
-    }
-
-    if (!halide_onnx::cuda_driver().loaded) {
-        return -1;
-    }
-    void* ctx = nullptr;
-    halide_onnx::cuda_driver().cuCtxGetCurrent(&ctx);
-    const bool need_push = (ctx == nullptr);
-    if (need_push) {
-        ctx = halide_onnx::tls_cuda_ctx;
-    }
-    if (ctx == nullptr) {
-        return -2;
-    }
-    halide_onnx::CudaContextGuard ctx_guard(need_push ? ctx : nullptr);
-    void* fn = halide_onnx::get_gru_kernel(ctx);
-    if (fn == nullptr) {
-        return -3;
-    }
-
-    std::uint64_t p_xw = halide_cuda_get_device_ptr(nullptr, xw);
-    std::uint64_t p_r = halide_cuda_get_device_ptr(nullptr, r);
-    std::uint64_t p_rb = halide_cuda_get_device_ptr(nullptr, rb);
-    std::uint64_t p_h0 = halide_cuda_get_device_ptr(nullptr, h0);
-    std::uint64_t p_y = halide_cuda_get_device_ptr(nullptr, y_out);
-    std::int32_t xw_sb = xw->dim[1].stride;
-    std::int32_t xw_st = xw->dim[2].stride;
-    std::int32_t r_sr = r->dim[1].stride;
-    std::int32_t h0_sb = h0->dim[1].stride;
-    std::int32_t y_sb = y_out->dim[1].stride;
-    std::int32_t y_st = y_out->dim[3].stride;
-
-    void* args[] = {
-        &p_xw, &p_r, &p_rb, &p_h0, &p_y,
-        &has_bias, &has_h0, &seq_len, &hidden_size,
-        &xw_sb, &xw_st, &r_sr, &h0_sb, &y_sb, &y_st
-    };
-    unsigned int const block_x = static_cast<unsigned int>(std::min<std::int32_t>(hidden_size, 256));
-    unsigned int const grid_x = static_cast<unsigned int>(batch_size);
-    unsigned int const shared_bytes = static_cast<unsigned int>(2 * hidden_size * sizeof(float));
-    int const rc = halide_onnx::cuda_driver().cuLaunchKernel(
-        fn, grid_x, 1, 1, block_x, 1, 1, shared_bytes, halide_onnx::tls_cuda_stream, args, nullptr);
-    if (rc != 0) {
-        return rc;
-    }
-    y_out->set_device_dirty(true);
-    return 0;
 }
