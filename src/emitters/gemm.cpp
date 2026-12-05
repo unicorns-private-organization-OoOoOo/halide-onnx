@@ -156,8 +156,7 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
 namespace {
 
 // compute_root, all pure dims fused into one, one GPU thread per element.
-void schedule_flat_root(Halide::Func func, const std::string& prefix) {
-    constexpr int block_threads = 64;
+Halide::Var fuse_all(Halide::Func func) {
     const auto args = func.args();
     Halide::Var fused = args[0];
     for (std::size_t index = 1; index < args.size(); ++index) {
@@ -165,6 +164,13 @@ void schedule_flat_root(Halide::Func func, const std::string& prefix) {
         func.fuse(fused, args[index], next);
         fused = next;
     }
+    return fused;
+}
+
+constexpr int block_threads = 64;
+
+void schedule_flat_root(Halide::Func func, const std::string& prefix) {
+    const Halide::Var fused = fuse_all(func);
     Halide::Var outer(prefix + "_outer"), inner(prefix + "_inner");
     func.compute_root()
         .split(fused, outer, inner, block_threads, Halide::TailStrategy::GuardWithIf)
@@ -177,6 +183,20 @@ bool inlined(const Halide::Internal::Function& func) {
     const auto& name = func.schedule().compute_level().var_name();
     return !func.has_update_definition() &&
            (name == Halide::LoopLevel::inlined().var_name() || name == Halide::LoopLevel().var_name());
+}
+
+// Non-inline funcs `func` reads, looking through inline callees except those named in `stop`.
+void collect_reads(const Halide::Internal::Function& func, const std::unordered_set<std::string>& stop,
+                   std::unordered_set<std::string>& seen, std::unordered_set<std::string>& reads) {
+    for (const auto& [name, callee] : Halide::Internal::find_direct_calls(func)) {
+        if (inlined(callee) && !stop.contains(name)) {
+            if (seen.insert(name).second) {
+                collect_reads(callee, stop, seen, reads);
+            }
+        } else {
+            reads.insert(name);
+        }
+    }
 }
 
 // Whether evaluating func inline costs transcendental calls (directly or through funcs inlined into it). Funcs named
@@ -321,6 +341,89 @@ std::vector<PristineFuncSchedule> capture_gpu_dots(BuiltPipeline& built) {
     return captured;
 }
 
+namespace {
+
+constexpr std::int64_t max_stage_threads = 256;
+
+// Element count of every emitted node output, by Func name.
+std::unordered_map<std::string, std::int64_t> func_sizes(Builder& builder) {
+    std::unordered_map<std::string, std::int64_t> sizes;
+    for (const auto index : builder.graph().live_nodes) {
+        for (const auto& output : builder.graph().nodes[index].outputs) {
+            if (output.empty() || find_initializer(builder.graph(), output) != nullptr) {
+                continue;
+            }
+            std::int64_t count = 1;
+            for (const auto extent : builder.shape(output)) {
+                count *= extent;
+            }
+            sizes.emplace(builder.func(output).name(), count);
+        }
+    }
+    return sizes;
+}
+
+// Each of these tiny layers costs a kernel launch, which dominates its work. A small root whose only reader is
+// another root is evaluated inside each block of that reader (in shared memory, one element per thread, behind a
+// barrier) instead of in a kernel of its own. Every block of the host kernel recomputes it, so only producers cheap
+// to repeat qualify. Returns the host kernel of each root (itself when it keeps its own kernel). `roots` are not
+// scheduled yet.
+std::unordered_map<std::string, std::string> staging_hosts(BuiltPipeline& built,
+                                                           const std::unordered_map<std::string, std::string>& roots,
+                                                           const std::unordered_set<std::string>& outputs,
+                                                           const std::unordered_map<std::string, std::int64_t>& sizes) {
+    constexpr std::int64_t max_recomputed = 4096; // staged elements summed over the host kernel's blocks
+    std::unordered_set<std::string> stop = outputs;
+    for (const auto& [name, prefix] : roots) {
+        stop.insert(name);
+    }
+    std::unordered_map<std::string, std::vector<std::string>> readers;
+    const auto add_reader = [&](const std::string& name, const Halide::Internal::Function& function) {
+        if (inlined(function) && !stop.contains(name)) {
+            return;
+        }
+        std::unordered_set<std::string> seen, reads;
+        collect_reads(function, stop, seen, reads);
+        for (const auto& read : reads) {
+            readers[read].push_back(name);
+        }
+    };
+    std::map<std::string, Halide::Internal::Function> funcs;
+    for (const auto& output : built.pipeline.outputs()) {
+        funcs.merge(Halide::Internal::find_transitive_calls(output.function()));
+        funcs.emplace(output.name(), output.function());
+    }
+    for (const auto& [name, function] : funcs) {
+        add_reader(name, function);
+    }
+    std::unordered_map<std::string, std::string> hosts;
+    const auto host_of = [&](const auto& self, const std::string& name) -> std::string {
+        if (const auto found = hosts.find(name); found != hosts.end()) {
+            return found->second;
+        }
+        std::string host = name;
+        const auto reader = readers.find(name);
+        const auto size = sizes.find(name);
+        if (!outputs.contains(name) && reader != readers.end() && reader->second.size() == 1 &&
+            roots.contains(reader->second.front()) && size != sizes.end() && size->second <= max_stage_threads) {
+            std::string candidate = self(self, reader->second.front());
+            const auto host_size = sizes.find(candidate);
+            if (host_size != sizes.end() &&
+                size->second * ((host_size->second + block_threads - 1) / block_threads) <= max_recomputed) {
+                host = std::move(candidate);
+            }
+        }
+        hosts.emplace(name, host);
+        return host;
+    };
+    for (const auto& [name, prefix] : roots) {
+        host_of(host_of, name);
+    }
+    return hosts;
+}
+
+}
+
 void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedule>& captured) {
     if (captured.empty() || !built.target.has_gpu_feature()) {
         return;
@@ -350,6 +453,7 @@ void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedul
         }
     }
     std::unordered_set<std::string> fused;
+    std::unordered_map<std::string, std::string> roots; // name -> loop var prefix
     for (const auto& owned : captured) {
         if (dots.contains(owned.function.name()) || !operands.contains(owned.function.name())) {
             continue;
@@ -364,12 +468,33 @@ void refine_gpu_dots(BuiltPipeline& built, const std::vector<PristineFuncSchedul
                 fused.insert(dot);
             }
         }
-        schedule_flat_root(Halide::Func(owned.function), "dotin");
+        roots.emplace(owned.function.name(), "dotin");
     }
     for (const auto& owned : captured) {
         if (dots.contains(owned.function.name()) && !fused.contains(owned.function.name())) {
-            schedule_flat_root(Halide::Func(owned.function), "dot");
+            roots.emplace(owned.function.name(), "dot");
         }
+    }
+    const auto sizes = func_sizes(*built.builder);
+    const auto hosts = staging_hosts(built, roots, outputs, sizes);
+    std::unordered_map<std::string, Halide::Internal::Function> functions;
+    for (const auto& owned : captured) {
+        functions.emplace(owned.function.name(), owned.function);
+    }
+    for (const auto& [name, prefix] : roots) {
+        Halide::Func func(functions.at(name));
+        const auto& host = hosts.at(name);
+        if (host == name) {
+            schedule_flat_root(func, prefix);
+            continue;
+        }
+        const Halide::Var fused_var = fuse_all(func);
+        const int threads = static_cast<int>((sizes.at(name) + 31) / 32 * 32);
+        Halide::Var outer("stage_outer"), inner("stage_inner");
+        func.split(fused_var, outer, inner, threads, Halide::TailStrategy::GuardWithIf)
+            .compute_at(Halide::Func(functions.at(host)), Halide::Var(roots.at(host) + "_outer"))
+            .store_in(Halide::MemoryType::GPUShared)
+            .gpu_threads(inner);
     }
 }
 
