@@ -444,7 +444,13 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         if (pack_cpu_8) {
             Halide::Var gh_out("gh_out"), gh_in("gh_in");
             xw.split(gh, gh_out, gh_in, 8).vectorize(gh_in, 8);
-            xw.update().split(gh, gh_out, gh_in, 8).vectorize(gh_in, 8);
+            // Same blocking as the recurrent product: four 8-wide accumulators per block stay in registers across
+            // the whole input-channel loop instead of a load/store of xw per channel.
+            const int block = (3 * h) % 32 == 0 ? 32 : 8;
+            xw.update().split(gh, gh_out, gh_in, block).reorder(gh_in, rk, gh_out).vectorize(gh_in, 8);
+            if (block > 8) {
+                xw.update().unroll(gh_in);
+            }
         } else if (3 * h >= 8) {
             xw.vectorize(gh, 8);
             xw.update().vectorize(gh, 8);
