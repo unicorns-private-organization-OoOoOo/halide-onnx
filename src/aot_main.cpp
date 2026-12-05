@@ -126,7 +126,8 @@ void write_func_labels(halide_onnx::compiler::BuiltPipeline& built, const std::f
     halide_onnx::compiler::NameMap<std::size_t> producers;
     for (const auto index : graph.live_nodes) {
         for (const auto& output : graph.nodes[index].outputs) {
-            if (!output.empty()) {
+            // Outputs folded to compile-time constants (Shape, INT64 Gather/Concat, ...) have no Halide Func.
+            if (!output.empty() && halide_onnx::compiler::find_initializer(graph, output) == nullptr) {
                 producers.emplace(output, index);
                 write(builder.func(output).name(), index);
             }

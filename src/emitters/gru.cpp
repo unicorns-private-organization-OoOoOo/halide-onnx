@@ -300,9 +300,11 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         if (pack_cpu_8) {
             Halide::Var rs_out("rs_out"), rs_in("rs_in");
             rh_t.split(rs, rs_out, rs_in, 8).vectorize(rs_in, 8);
-            rh_t.update().split(rs, rs_out, rs_in, 8).vectorize(rs_in, 8);
-            if (h >= 8) {
-                rh_t.update().unroll(rx, 4);
+            // Four 8-wide accumulators per block stay in registers across the whole k loop.
+            const int block = (3 * h) % 32 == 0 ? 32 : 8;
+            rh_t.update().split(rs, rs_out, rs_in, block).reorder(rs_in, rx, rs_out).vectorize(rs_in, 8);
+            if (block > 8) {
+                rh_t.update().unroll(rs_in);
             }
         } else if (3 * h >= 8) {
             rh_t.vectorize(rs, 8);
