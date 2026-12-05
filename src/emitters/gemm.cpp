@@ -67,8 +67,10 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
     const bool unrolled = builder.backend() == halide_onnx::Backend::Cuda && k_extent <= max_unrolled_dot;
     const auto* b_weights = find_initializer(builder.graph(), node.inputs[1]);
     // One GPU thread per output column: a [k, n] copy of [n, k] weights makes each k step's loads across a warp
-    // contiguous instead of one cache line per thread.
-    const bool b_transposed = unrolled && trans_b && b_weights != nullptr && b_weights->shape.size() == 2 &&
+    // contiguous instead of one cache line per thread. On the CPU the same layout lets each k step be a vector FMA
+    // over 8 output columns (several independent accumulators) instead of a k-long dot product per output.
+    const bool cpu = builder.backend() == halide_onnx::Backend::Cpu;
+    const bool b_transposed = (unrolled || cpu) && trans_b && b_weights != nullptr && b_weights->shape.size() == 2 &&
                               std::holds_alternative<std::vector<float>>(b_weights->values);
     const auto a_func = builder.func(node.inputs[0]);
     const Halide::Func b_func = b_transposed
@@ -83,9 +85,9 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
         return call(a_func, a_coords) * call(b_func, b_coords);
     };
 
-    // CPU transB: the reduction runs over the multiple-of-8 prefix (vectorized along k below); the few leftover k
-    // terms are added explicitly.
-    const bool cpu_rfactor = builder.backend() == halide_onnx::Backend::Cpu && trans_b && k_extent >= 16;
+    // CPU transB with runtime B: the reduction runs over the multiple-of-8 prefix (vectorized along k below); the
+    // few leftover k terms are added explicitly.
+    const bool cpu_rfactor = cpu && b_rows_along_k && k_extent >= 16;
     const int k_reduced = cpu_rfactor ? k_extent / 8 * 8 : k_extent;
     Halide::RDom r(0, k_reduced, "gemm_k");
     Halide::Func helper;
@@ -142,10 +144,36 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
             partial.update().reorder(lane, k_outer).vectorize(lane);
             // A row is re-read for every output column; materialize it once (it may be an inlined concat/select).
             Halide::Func(a_func).in(partial).compute_root();
-        } else if (!trans_b && columns >= 8) {
-            // B rows are contiguous along the output columns: one 8-wide FMA per k step.
-            helper.vectorize(variables[1], 8, Halide::TailStrategy::GuardWithIf);
-            helper.update().vectorize(variables[1], 8, Halide::TailStrategy::GuardWithIf);
+        } else if (!b_rows_along_k && columns >= 8) {
+            // B rows are contiguous along the output columns: blocks of 8-wide accumulators, each kept in a register
+            // across the k loop, one FMA per k step for 8 outputs.
+            int block = 32;
+            for (const int candidate : {64, 56, 48, 40, 32, 24, 16, 8}) {
+                if (candidate <= columns && columns % candidate == 0) {
+                    block = candidate;
+                    break;
+                }
+            }
+            block = std::min(block, columns / 8 * 8);
+            const Halide::Var column = variables[1];
+            Halide::Var column_outer("gemm_co"), column_inner("gemm_ci"), lane_group("gemm_cg"), lane("gemm_cl");
+            std::vector<Halide::Var> storage{column};
+            for (const auto& arg : helper.args()) {
+                if (arg.name() != column.name()) {
+                    storage.push_back(arg);
+                }
+            }
+            helper.reorder_storage(storage).vectorize(column, 8, Halide::TailStrategy::GuardWithIf);
+            helper.update()
+                .split(column, column_outer, column_inner, block, Halide::TailStrategy::GuardWithIf)
+                .split(column_inner, lane_group, lane, 8)
+                .reorder(lane, lane_group, r.x, column_outer, variables[0])
+                .vectorize(lane);
+            if (block > 8) {
+                helper.update().unroll(lane_group);
+            }
+            // A row is re-read for every column block; materialize it once (it may be an inlined concat/select).
+            Halide::Func(a_func).in(helper).compute_root();
         }
     }
     schedule_pointwise(builder, node, output);
