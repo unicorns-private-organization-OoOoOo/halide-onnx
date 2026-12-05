@@ -74,6 +74,8 @@ struct GruRecord {
     int steps = 0;
     // r_t / w_t read compile-time transposed weights directly (no transpose kernels needed).
     bool pretransposed = false;
+    // The GRU input X (the xw stage reads it once per gate row and step).
+    Halide::Func x;
 };
 
 class Builder {

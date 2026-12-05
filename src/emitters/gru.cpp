@@ -680,7 +680,7 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         state(rj, b, rt) = Halide::select(value > 3.0e38f, ring(rj + lanes_total * (rt % 2)), value);
 
         builder.record_gru(GruRecord{state, j, b, t, rj, rt, r_t, xw, w_t, ring, gv, kv, gh, lv, lanes_total,
-                                     2 * seq_len, pretransposed});
+                                     2 * seq_len, pretransposed, x_func});
 
         Halide::Func last_emitted;
         if (emit_y) {
@@ -914,7 +914,7 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
         Halide::Func xw = rec.xw;
         // One thread per gate row over a chunk of time steps: its W row is loaded once (hoisted by the lowering
         // pass) and reused across the chunk, instead of every (row, step) re-reading W through L2.
-        constexpr int xw_steps_per_thread = 10;
+        constexpr int xw_steps_per_thread = 14;
         Halide::Var gho("gru_gho"), ghi("gru_ghi"), to("gru_to"), ti("gru_ti");
         xw.compute_root()
             .split(rec.gh, gho, ghi, 96, Halide::TailStrategy::GuardWithIf)
@@ -923,6 +923,14 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
             .gpu_blocks(gho, to)
             .gpu_threads(ghi);
         built.pipeline.add_custom_lowering_pass(new HoistInvariantLoads(xw.name() + ".s0." + ti.name(), xw.name()));
+        // Each block stages its chunk of X (steps x input channels) in shared memory once; the threads then read
+        // every channel as a shared-memory broadcast instead of each issuing its own global load.
+        // X is read as x(step, batch, channel) (Halide args: channel first): one thread per channel loads the chunk.
+        Halide::Func x_shared = Halide::Func(rec.x).in(xw);
+        // The wrapper comes with explicit bounds; the staged region is the block's whole chunk, so let bounds
+        // inference size it.
+        x_shared.function().schedule().bounds().clear();
+        x_shared.compute_at(xw, gho).store_in(Halide::MemoryType::GPUShared).gpu_threads(x_shared.args()[0]);
         state.compute_root();
         Halide::Func ring = rec.ring;
         Halide::Var lo("gru_lo"), li("gru_li");
