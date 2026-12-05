@@ -10,7 +10,7 @@ target_link_libraries(halide_onnx_test_ir PRIVATE halide_onnx_test_support halid
 halide_onnx_stage_halide(halide_onnx_test_ir)
 
 add_executable(halide_onnx_test_emitters test_emitters.cpp)
-target_link_libraries(halide_onnx_test_emitters PRIVATE halide_onnx_test_support halide_onnx_compiler)
+target_link_libraries(halide_onnx_test_emitters PRIVATE halide_onnx_test_support halide_onnx_compiler halide_onnx_runtime)
 halide_onnx_stage_halide(halide_onnx_test_emitters)
 
 add_executable(halide_onnx_test_session test_session.cpp)

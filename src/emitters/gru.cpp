@@ -84,22 +84,41 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
     const auto r_func = builder.func(node.inputs[2]);
     const bool is_cpu = builder.backend() == halide_onnx::Backend::Cpu;
 
+    const bool pack_cpu_8 = is_cpu && (3 * h) % 8 == 0;
+    Halide::Func w_packed = builder.make_helper(owner, "gru_wp");
+    Halide::Func r_packed = builder.make_helper(owner, "gru_rp");
+    if (pack_cpu_8) {
+        Halide::Var in8("gru_in8"), k8("gru_k8"), out8("gru_out8");
+        w_packed(in8, k8, out8) = call(w_func, std::array<Halide::Expr, 3>{0, out8 * 8 + in8, k8});
+        r_packed(in8, k8, out8) = call(r_func, std::array<Halide::Expr, 3>{0, out8 * 8 + in8, k8});
+        w_packed.compute_root().vectorize(in8, 8);
+        r_packed.compute_root().vectorize(in8, 8);
+    }
+
     // 1) Precompute X * W^T + Wb for all time steps, batches, and 3*H gate channels.
     Halide::Var gh("gru_gh"), b("gru_b"), t("gru_t");
     auto xw = builder.make_helper(owner, "gru_xw");
     Halide::RDom rk(0, input_size, "gru_rk");
     const std::array<Halide::Expr, 3> x_coords{t, b, rk};
-    const std::array<Halide::Expr, 3> w_coords{0, gh, rk};
     if (has_bias) {
         const std::array<Halide::Expr, 2> wb_coords{0, gh};
         xw(gh, b, t) = call(builder.func(node.inputs[3]), wb_coords);
     } else {
         xw(gh, b, t) = 0.0f;
     }
-    xw(gh, b, t) += call(x_func, x_coords) * call(w_func, w_coords);
+    if (pack_cpu_8) {
+        xw(gh, b, t) += call(x_func, x_coords) * w_packed(gh % 8, rk, gh / 8);
+    } else {
+        const std::array<Halide::Expr, 3> w_coords{0, gh, rk};
+        xw(gh, b, t) += call(x_func, x_coords) * call(w_func, w_coords);
+    }
     if (is_cpu) {
         xw.compute_root();
-        if (3 * h >= 8) {
+        if (pack_cpu_8) {
+            Halide::Var gh_out("gh_out"), gh_in("gh_in");
+            xw.split(gh, gh_out, gh_in, 8).vectorize(gh_in, 8);
+            xw.update().split(gh, gh_out, gh_in, 8).vectorize(gh_in, 8);
+        } else if (3 * h >= 8) {
             xw.vectorize(gh, 8);
             xw.update().vectorize(gh, 8);
         }
@@ -109,20 +128,77 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         }
     }
 
-    // 2) Initial hidden state h_prev(j, b)
     Halide::Var j("gru_j"), rs("gru_rs");
+    const auto sigmoid = [](const Halide::Expr& v) { return 1.0f / (1.0f + Halide::exp(-v)); };
+    const bool emit_y = !node.outputs.empty() && !node.outputs[0].empty();
+    const bool emit_yh = node.outputs.size() >= 2 && !node.outputs[1].empty();
+
+    if (!is_cpu) {
+        auto state = builder.make_helper(owner, "gru_state");
+        const std::array<Halide::Expr, 3> h0_coords{0, b, j};
+        const Halide::Expr h0_expr = has_h0 ? call(builder.func(node.inputs[5]), h0_coords) : Halide::Expr(0.0f);
+        Halide::Expr rb_z = 0.0f, rb_r = 0.0f, rb_n = 0.0f;
+        if (has_bias) {
+            const auto rb_func = builder.func(node.inputs[3]);
+            rb_z = call(rb_func, std::array<Halide::Expr, 2>{0, 3 * h + j});
+            rb_r = call(rb_func, std::array<Halide::Expr, 2>{0, 4 * h + j});
+            rb_n = call(rb_func, std::array<Halide::Expr, 2>{0, 5 * h + j});
+        }
+        state(j, b, t) = Halide::Tuple(Halide::select(t == 0, h0_expr, 0.0f), rb_z, rb_r, rb_n);
+
+        Halide::RDom r(0, h + 1, 0, h, 1, seq_len, "gru_r");
+        const Halide::RVar rx = r.x;
+        const Halide::RVar rj = r.y;
+        const Halide::RVar rt = r.z;
+        const Halide::Expr is_dot = (rx < h);
+        const Halide::Expr rx_c = Halide::min(rx, h - 1);
+        const Halide::Expr h_prev_rx = state(rx_c, b, rt - 1)[0];
+        const Halide::Expr acc_z = state(rj, b, rt)[1] + h_prev_rx * call(r_func, std::array<Halide::Expr, 3>{0, rj, rx_c});
+        const Halide::Expr acc_r = state(rj, b, rt)[2] + h_prev_rx * call(r_func, std::array<Halide::Expr, 3>{0, h + rj, rx_c});
+        const Halide::Expr acc_n = state(rj, b, rt)[3] + h_prev_rx * call(r_func, std::array<Halide::Expr, 3>{0, 2 * h + rj, rx_c});
+
+        const Halide::Expr z_gate = sigmoid(xw(rj, b, rt - 1) + state(rj, b, rt)[1]);
+        const Halide::Expr r_gate = sigmoid(xw(h + rj, b, rt - 1) + state(rj, b, rt)[2]);
+        const Halide::Expr n_gate = Halide::tanh(xw(2 * h + rj, b, rt - 1) + r_gate * state(rj, b, rt)[3]);
+        const Halide::Expr new_h = (1.0f - z_gate) * n_gate + z_gate * state(rj, b, rt - 1)[0];
+
+        state(rj, b, rt) = Halide::Tuple(
+            Halide::select(is_dot, state(rj, b, rt)[0], new_h),
+            Halide::select(is_dot, acc_z, state(rj, b, rt)[1]),
+            Halide::select(is_dot, acc_r, state(rj, b, rt)[2]),
+            Halide::select(is_dot, acc_n, state(rj, b, rt)[3]));
+
+        builder.record_gru(GruRecord{state, j, b, t, rj, rx, rt, h, seq_len});
+
+        Halide::Func last_emitted;
+        if (emit_y) {
+            const auto& y_name = node.outputs[0];
+            auto y_func = builder.make_func(y_name);
+            const auto y_vars = builder.vars(y_name);
+            define(y_func, y_vars, state(y_vars[3], y_vars[2], y_vars[0] + 1)[0]);
+            builder.set_func(y_name, y_func);
+            last_emitted = y_func;
+        }
+        if (emit_yh) {
+            const auto& yh_name = node.outputs[1];
+            auto yh_func = builder.make_func(yh_name);
+            const auto yh_vars = builder.vars(yh_name);
+            define(yh_func, yh_vars, state(yh_vars[2], yh_vars[1], seq_len)[0]);
+            builder.set_func(yh_name, yh_func);
+            last_emitted = yh_func;
+        }
+        return last_emitted;
+    }
+
+    // 2) Initial hidden state h_prev(j, b)
     auto h_prev = builder.make_helper(owner, "gru_h0");
     const std::array<Halide::Expr, 3> h0_coords{0, b, j};
     h_prev(j, b) = has_h0 ? call(builder.func(node.inputs[5]), h0_coords) : Halide::Expr(0.0f);
-    if (is_cpu) {
-        h_prev.compute_root();
-        if (h >= 8) {
-            h_prev.vectorize(j, 8);
-        }
+    h_prev.compute_root();
+    if (h >= 8) {
+        h_prev.vectorize(j, 8);
     }
 
-    const auto sigmoid = [](const Halide::Expr& v) { return 1.0f / (1.0f + Halide::exp(-v)); };
-    const bool emit_y = !node.outputs.empty() && !node.outputs[0].empty();
     std::vector<Halide::Func> y_steps;
     if (emit_y) {
         y_steps.reserve(static_cast<std::size_t>(seq_len));
@@ -133,14 +209,18 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         const std::string tag = "t" + std::to_string(step);
         auto rh_t = builder.make_helper(owner, "gru_rh_" + tag);
         Halide::RDom rx(0, h, "gru_rx_" + tag);
-        const std::array<Halide::Expr, 3> r_coords{0, rs, rx};
         if (has_bias) {
             const std::array<Halide::Expr, 2> rb_coords{0, 3 * h + rs};
             rh_t(rs, b) = call(builder.func(node.inputs[3]), rb_coords);
         } else {
             rh_t(rs, b) = 0.0f;
         }
-        rh_t(rs, b) += h_prev(rx, b) * call(r_func, r_coords);
+        if (pack_cpu_8) {
+            rh_t(rs, b) += h_prev(rx, b) * r_packed(rs % 8, rx, rs / 8);
+        } else {
+            const std::array<Halide::Expr, 3> r_coords{0, rs, rx};
+            rh_t(rs, b) += h_prev(rx, b) * call(r_func, r_coords);
+        }
 
         auto h_curr = builder.make_helper(owner, "gru_h_" + tag);
         const Halide::Expr z_gate = sigmoid(xw(j, b, step) + rh_t(j, b));
@@ -148,16 +228,21 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         const Halide::Expr n_gate = Halide::tanh(xw(2 * h + j, b, step) + r_gate * rh_t(2 * h + j, b));
         h_curr(j, b) = (1.0f - z_gate) * n_gate + z_gate * h_prev(j, b);
 
-        if (is_cpu) {
-            rh_t.compute_root();
-            if (3 * h >= 8) {
-                rh_t.vectorize(rs, 8);
-                rh_t.update().vectorize(rs, 8);
-            }
-            h_curr.compute_root();
+        rh_t.compute_root();
+        if (pack_cpu_8) {
+            Halide::Var rs_out("rs_out"), rs_in("rs_in");
+            rh_t.split(rs, rs_out, rs_in, 8).vectorize(rs_in, 8);
+            rh_t.update().split(rs, rs_out, rs_in, 8).vectorize(rs_in, 8);
             if (h >= 8) {
-                h_curr.vectorize(j, 8);
+                rh_t.update().unroll(rx, 4);
             }
+        } else if (3 * h >= 8) {
+            rh_t.vectorize(rs, 8);
+            rh_t.update().vectorize(rs, 8);
+        }
+        h_curr.compute_root();
+        if (h >= 8) {
+            h_curr.vectorize(j, 8);
         }
         if (emit_y) {
             y_steps.push_back(h_curr);
@@ -179,7 +264,7 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         builder.set_func(y_name, y_func);
         last_emitted = y_func;
     }
-    if (node.outputs.size() >= 2 && !node.outputs[1].empty()) {
+    if (emit_yh) {
         const auto& yh_name = node.outputs[1];
         auto yh_func = builder.make_func(yh_name);
         const auto yh_vars = builder.vars(yh_name);
@@ -190,6 +275,96 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
     }
     (void)batch_size;
     return last_emitted;
+}
+
+std::vector<PristineGruSchedule> capture_gpu_gru(BuiltPipeline& built) {
+    std::vector<PristineGruSchedule> captured;
+    if (!built.target.has_gpu_feature() || !built.builder) {
+        return captured;
+    }
+    for (const auto& record : built.builder->grus()) {
+        std::map<Halide::Internal::FunctionPtr, Halide::Internal::FunctionPtr> copied;
+        auto state = record.state.function();
+        captured.push_back(PristineGruSchedule{
+            &record,
+            state.schedule().deep_copy(copied),
+            state.definition().schedule().get_copy(),
+            state.update(0).schedule().get_copy(),
+        });
+    }
+    return captured;
+}
+
+void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>& captured) {
+    if (captured.empty() || !built.target.has_gpu_feature()) {
+        return;
+    }
+    std::unordered_map<std::string, Halide::Internal::Function> all_funcs;
+    for (const auto& out : built.pipeline.outputs()) {
+        for (const auto& [name, fn] : Halide::Internal::find_transitive_calls(out.function())) {
+            all_funcs.emplace(name, fn);
+        }
+    }
+    std::vector<Halide::Internal::Function> wrapper_funcs;
+    for (const auto& [name, fn] : all_funcs) {
+        for (const auto& [wname, wfn] : fn.schedule().wrappers()) {
+            wrapper_funcs.emplace_back(wfn);
+        }
+    }
+    for (const auto& wfn : wrapper_funcs) {
+        all_funcs.emplace(wfn.name(), wfn);
+    }
+    for (const auto& pristine : captured) {
+        const auto& rec = *pristine.record;
+        Halide::Func state = rec.state;
+        auto state_fn = state.function();
+        auto is_placed_in_state = [&](const Halide::LoopLevel& level) {
+            if (level.var_name() == Halide::LoopLevel::inlined().var_name() ||
+                level.var_name() == Halide::LoopLevel::root().var_name() ||
+                level.var_name() == Halide::LoopLevel().var_name()) {
+                return false;
+            }
+            return level.func_name() == state_fn.name();
+        };
+        for (auto& [name, fn] : all_funcs) {
+            if (name == state_fn.name()) {
+                continue;
+            }
+            const auto& cl = fn.schedule().compute_level();
+            const auto& sl = fn.schedule().store_level();
+            if (is_placed_in_state(cl) || is_placed_in_state(sl)) {
+                for (auto& d : fn.definition().schedule().dims()) {
+                    if (d.for_type == Halide::Internal::ForType::Unrolled ||
+                        d.for_type == Halide::Internal::ForType::Vectorized ||
+                        d.for_type == Halide::Internal::ForType::GPUBlock ||
+                        d.for_type == Halide::Internal::ForType::GPUThread) {
+                        d.for_type = Halide::Internal::ForType::Serial;
+                    }
+                }
+                if (!fn.has_update_definition()) {
+                    fn.schedule().store_level() = Halide::LoopLevel::inlined();
+                    fn.schedule().compute_level() = Halide::LoopLevel::inlined();
+                } else {
+                    Halide::Func(fn).compute_root();
+                }
+            }
+        }
+        state_fn.schedule() = pristine.state;
+        state_fn.definition().schedule() = pristine.state_stage;
+        state_fn.update(0).schedule() = pristine.state_update;
+
+        const int block_threads = std::min(rec.hidden_size, 256);
+        state.compute_root();
+        if (block_threads < rec.hidden_size) {
+            Halide::Var j_out("gru_j_out"), j_in("gru_j_in");
+            state.split(rec.j, j_out, j_in, block_threads).gpu_blocks(rec.b).gpu_threads(j_in);
+            Halide::RVar rju_out("gru_rju_out"), rju_in("gru_rju_in");
+            state.update(0).allow_race_conditions().reorder(rec.rx, rec.rj, rec.b, rec.rt).split(rec.rj, rju_out, rju_in, block_threads).gpu_blocks(rec.b).gpu_threads(rju_in);
+        } else {
+            state.gpu_blocks(rec.b).gpu_threads(rec.j);
+            state.update(0).allow_race_conditions().reorder(rec.rx, rec.rj, rec.b, rec.rt).gpu_blocks(rec.b).gpu_threads(rec.rj);
+        }
+    }
 }
 
 }

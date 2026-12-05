@@ -321,6 +321,14 @@ void Builder::record_reduction(const Node& node, const Halide::Func& output, con
     reductions_.push_back(std::move(record));
 }
 
+void Builder::record_gru(GruRecord record) {
+    grus_.push_back(std::move(record));
+}
+
+const std::vector<GruRecord>& Builder::grus() const {
+    return grus_;
+}
+
 std::size_t Builder::consumers(std::string_view name) const {
     const auto found = consumers_.find(name);
     return found == consumers_.end() ? 0 : found->second;

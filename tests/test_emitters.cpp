@@ -24,6 +24,11 @@
 #include <utility>
 #include <vector>
 
+extern "C" void halide_onnx_ensure_cuda_hook();
+extern "C" int halide_onnx_gru_f32(halide_buffer_t*, halide_buffer_t*, halide_buffer_t*, halide_buffer_t*,
+                                     std::int32_t, std::int32_t, std::int32_t, std::int32_t, std::int32_t,
+                                     halide_buffer_t*);
+
 namespace {
 
 using halide_onnx::Backend;
@@ -610,6 +615,10 @@ struct DeviceRelease {
 
 std::vector<float> realize_one(BuiltPipeline& built, Halide::Buffer<float>& destination, const Shape& shape, bool cuda) {
     DeviceRelease release{destination};
+    if (cuda) {
+        halide_onnx_ensure_cuda_hook();
+        built.pipeline.set_jit_externs({{"halide_onnx_gru_f32", Halide::JITExtern(halide_onnx_gru_f32)}});
+    }
     built.pipeline.realize(destination, built.target);
     if (!cuda) {
         release.done = true;

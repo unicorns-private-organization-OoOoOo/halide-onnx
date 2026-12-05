@@ -73,10 +73,18 @@ struct PristineSchedule {
     Halide::Internal::StageSchedule helper_update;
 };
 
+struct PristineGruSchedule {
+    const GruRecord* record = nullptr;
+    Halide::Internal::FuncSchedule state;
+    Halide::Internal::StageSchedule state_stage;
+    Halide::Internal::StageSchedule state_update;
+};
+
 void refine_gpu_depthwise_schedule(BuiltPipeline& built);
 std::vector<PristineSchedule> capture_gpu_convolutions(BuiltPipeline& built);
 void refine_gpu_convolutions(BuiltPipeline& built, const std::vector<PristineSchedule>& captured);
+std::vector<PristineGruSchedule> capture_gpu_gru(BuiltPipeline& built);
+void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>& captured);
 void refine_gpu_storage(BuiltPipeline& built);
 void refine_gpu_weight_layout(BuiltPipeline& built);
-
 }

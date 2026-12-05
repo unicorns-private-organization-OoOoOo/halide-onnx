@@ -52,6 +52,18 @@ struct ReductionRecord {
     ReductionEligibility eligibility;
 };
 
+struct GruRecord {
+    Halide::Func state;
+    Halide::Var j;
+    Halide::Var b;
+    Halide::Var t;
+    Halide::RVar rj;
+    Halide::RVar rx;
+    Halide::RVar rt;
+    int hidden_size = 0;
+    int seq_len = 0;
+};
+
 class Builder {
 public:
     Builder(Graph graph, halide_onnx::Backend backend);
@@ -80,9 +92,10 @@ public:
     std::vector<WeightBinding>& weight_bindings();
     const std::vector<WeightBinding>& weight_bindings() const;
     const std::vector<ReductionRecord>& reductions() const;
+    void record_gru(GruRecord record);
+    const std::vector<GruRecord>& grus() const;
     const std::vector<Halide::Func>& helpers() const;
     const std::vector<std::string>& helper_owners() const;
-
 private:
     Graph graph_;
     halide_onnx::Backend backend_;
@@ -96,8 +109,8 @@ private:
     std::vector<Halide::Func> helpers_;
     std::vector<std::string> helper_owners_;
     std::vector<ReductionRecord> reductions_;
+    std::vector<GruRecord> grus_;
     std::unordered_set<std::string, NameHash, std::equal_to<>> outputs_;
-
     std::size_t tensor_id(std::string_view name);
     Halide::Func constant_func(std::string_view name);
 };

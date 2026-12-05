@@ -195,7 +195,7 @@ int main() {
             {"hazard", halide_onnx::models::abcurve_hazard_cpu, halide_onnx::models::abcurve_hazard_cuda, 50, 1000},
             {"brake", halide_onnx::models::abcurve_brake_cpu, halide_onnx::models::abcurve_brake_cuda, 50, 1000},
             {"choice_split", halide_onnx::models::abcurve_choice_split_cpu, halide_onnx::models::abcurve_choice_split_cuda, 50, 1000},
-            {"motor", halide_onnx::models::abcurve_motor_cpu, halide_onnx::models::abcurve_motor_cuda, 5, 20},
+            {"motor", halide_onnx::models::abcurve_motor_cpu, halide_onnx::models::abcurve_motor_cuda, 50, 200},
         };
 
         std::printf("abcurve benchmark (all times in microseconds [us]):\n");

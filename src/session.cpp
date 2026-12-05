@@ -15,6 +15,10 @@
 #include <limits>
 #include <stdexcept>
 
+#ifdef _WIN32
+#include <Windows.h>
+#endif
+
 namespace halide_onnx {
 namespace {
 
@@ -34,6 +38,159 @@ void install_error_handler()
     std::call_once(once, [] { halide_set_error_handler(report_halide_error); });
 }
 
+struct CudaDriverApi {
+    bool loaded = false;
+    int(__stdcall* cuCtxGetCurrent)(void** pctx) = nullptr;
+    int(__stdcall* cuCtxPushCurrent)(void* ctx) = nullptr;
+    int(__stdcall* cuCtxPopCurrent)(void** pctx) = nullptr;
+    int(__stdcall* cuStreamCreate)(void** phStream, unsigned int flags) = nullptr;
+    int(__stdcall* cuStreamDestroy)(void* hStream) = nullptr;
+    int(__stdcall* cuStreamBeginCapture)(void* hStream, int mode) = nullptr;
+    int(__stdcall* cuStreamEndCapture)(void* hStream, void** phGraph) = nullptr;
+    int(__stdcall* cuGraphInstantiateWithFlags)(void** phGraphExec, void* hGraph, unsigned long long flags) = nullptr;
+    int(__stdcall* cuGraphInstantiate)(void** phGraphExec, void* hGraph, void*, char*, std::size_t) = nullptr;
+    int(__stdcall* cuGraphLaunch)(void* hGraphExec, void* hStream) = nullptr;
+    int(__stdcall* cuGraphExecDestroy)(void* hGraphExec) = nullptr;
+    int(__stdcall* cuGraphDestroy)(void* hGraph) = nullptr;
+    int(__stdcall* cuModuleLoadData)(void** module, const void* image) = nullptr;
+    int(__stdcall* cuModuleGetFunction)(void** hfunc, void* hmod, const char* name) = nullptr;
+    int(__stdcall* cuLaunchKernel)(void* f,
+                                   unsigned int gridDimX, unsigned int gridDimY, unsigned int gridDimZ,
+                                   unsigned int blockDimX, unsigned int blockDimY, unsigned int blockDimZ,
+                                   unsigned int sharedMemBytes, void* hStream,
+                                   void** kernelParams, void** extra) = nullptr;
+};
+
+const CudaDriverApi& cuda_driver() noexcept
+{
+    static CudaDriverApi api = [] {
+        CudaDriverApi out;
+#ifdef _WIN32
+        HMODULE mod = GetModuleHandleW(L"nvcuda.dll");
+        if (!mod) {
+            mod = LoadLibraryW(L"nvcuda.dll");
+        }
+        if (!mod) {
+            return out;
+        }
+        auto load = [mod](const char* name) { return reinterpret_cast<void*>(GetProcAddress(mod, name)); };
+        out.cuCtxGetCurrent = reinterpret_cast<decltype(out.cuCtxGetCurrent)>(load("cuCtxGetCurrent"));
+        out.cuCtxPushCurrent = reinterpret_cast<decltype(out.cuCtxPushCurrent)>(load("cuCtxPushCurrent_v2"));
+        out.cuCtxPopCurrent = reinterpret_cast<decltype(out.cuCtxPopCurrent)>(load("cuCtxPopCurrent_v2"));
+        out.cuStreamCreate = reinterpret_cast<decltype(out.cuStreamCreate)>(load("cuStreamCreate"));
+        out.cuStreamDestroy = reinterpret_cast<decltype(out.cuStreamDestroy)>(load("cuStreamDestroy_v2"));
+        out.cuStreamBeginCapture = reinterpret_cast<decltype(out.cuStreamBeginCapture)>(load("cuStreamBeginCapture_v2"));
+        out.cuStreamEndCapture = reinterpret_cast<decltype(out.cuStreamEndCapture)>(load("cuStreamEndCapture"));
+        out.cuGraphInstantiateWithFlags =
+            reinterpret_cast<decltype(out.cuGraphInstantiateWithFlags)>(load("cuGraphInstantiateWithFlags"));
+        out.cuGraphInstantiate = reinterpret_cast<decltype(out.cuGraphInstantiate)>(load("cuGraphInstantiate_v2"));
+        if (!out.cuGraphInstantiate) {
+            out.cuGraphInstantiate = reinterpret_cast<decltype(out.cuGraphInstantiate)>(load("cuGraphInstantiate"));
+        }
+        out.cuGraphLaunch = reinterpret_cast<decltype(out.cuGraphLaunch)>(load("cuGraphLaunch"));
+        out.cuGraphExecDestroy = reinterpret_cast<decltype(out.cuGraphExecDestroy)>(load("cuGraphExecDestroy"));
+        out.cuGraphDestroy = reinterpret_cast<decltype(out.cuGraphDestroy)>(load("cuGraphDestroy"));
+        out.cuModuleLoadData = reinterpret_cast<decltype(out.cuModuleLoadData)>(load("cuModuleLoadData"));
+        out.cuModuleGetFunction = reinterpret_cast<decltype(out.cuModuleGetFunction)>(load("cuModuleGetFunction"));
+        out.cuLaunchKernel = reinterpret_cast<decltype(out.cuLaunchKernel)>(load("cuLaunchKernel"));
+        out.loaded = out.cuCtxGetCurrent && out.cuCtxPushCurrent && out.cuCtxPopCurrent
+                  && out.cuStreamCreate && out.cuStreamDestroy
+                  && out.cuStreamBeginCapture && out.cuStreamEndCapture
+                  && (out.cuGraphInstantiateWithFlags || out.cuGraphInstantiate) && out.cuGraphLaunch
+                  && out.cuGraphExecDestroy && out.cuGraphDestroy
+                  && out.cuModuleLoadData && out.cuModuleGetFunction && out.cuLaunchKernel;
+#endif
+        return out;
+    }();
+    return api;
+}
+
+#include "gru_ptx.inc"
+
+void* get_gru_kernel(void* ctx)
+{
+    struct Entry {
+        void* ctx = nullptr;
+        void* mod = nullptr;
+        void* fn = nullptr;
+    };
+    static std::mutex mu;
+    static std::vector<Entry> cache;
+    std::lock_guard lock(mu);
+    for (const auto& e : cache) {
+        if (e.ctx == ctx) {
+            return e.fn;
+        }
+    }
+    void* mod = nullptr;
+    if (cuda_driver().cuModuleLoadData(&mod, kGruKernelPtx) != 0 || mod == nullptr) {
+        return nullptr;
+    }
+    void* fn = nullptr;
+    if (cuda_driver().cuModuleGetFunction(&fn, mod, "halide_onnx_gru_kernel") != 0 || fn == nullptr) {
+        return nullptr;
+    }
+    cache.push_back(Entry{ctx, mod, fn});
+    return fn;
+}
+
+thread_local void* tls_cuda_stream = nullptr;
+thread_local void* tls_cuda_ctx = nullptr;
+halide_cuda_get_stream_t prev_cuda_get_stream = nullptr;
+
+int session_cuda_get_stream(void* user_context, void* ctx, void** stream)
+{
+    if (ctx != nullptr) {
+        tls_cuda_ctx = ctx;
+    }
+    if (tls_cuda_stream != nullptr) {
+        *stream = tls_cuda_stream;
+        return 0;
+    }
+    if (prev_cuda_get_stream != nullptr) {
+        return prev_cuda_get_stream(user_context, ctx, stream);
+    }
+    *stream = nullptr;
+    return 0;
+}
+
+void install_cuda_stream_hook()
+{
+    static std::once_flag once;
+    std::call_once(once, [] {
+        prev_cuda_get_stream = halide_set_cuda_get_stream(session_cuda_get_stream);
+        halide_reuse_device_allocations(nullptr, true);
+    });
+}
+
+struct ActiveStreamGuard {
+    void* prev_stream = nullptr;
+    void* prev_ctx = nullptr;
+    explicit ActiveStreamGuard(void* stream) noexcept
+        : prev_stream(tls_cuda_stream), prev_ctx(tls_cuda_ctx) {
+        tls_cuda_stream = stream;
+        tls_cuda_ctx = nullptr;
+    }
+    ~ActiveStreamGuard() {
+        tls_cuda_stream = prev_stream;
+        tls_cuda_ctx = prev_ctx;
+    }
+};
+
+struct CudaContextGuard {
+    bool pushed = false;
+    explicit CudaContextGuard(void* ctx) noexcept {
+        if (ctx != nullptr && cuda_driver().loaded) {
+            pushed = (cuda_driver().cuCtxPushCurrent(ctx) == 0);
+        }
+    }
+    ~CudaContextGuard() {
+        if (pushed) {
+            void* popped = nullptr;
+            cuda_driver().cuCtxPopCurrent(&popped);
+        }
+    }
+};
 std::mutex gpu_lease_mutex;
 int gpu_lease_users = 0;
 
@@ -47,6 +204,7 @@ void release_gpu_lease() noexcept
 {
     std::lock_guard lock(gpu_lease_mutex);
     if (--gpu_lease_users == 0) {
+        halide_cuda_release_unused_device_allocations(nullptr);
         halide_device_release(nullptr, halide_cuda_device_interface());
     }
 }
@@ -197,6 +355,7 @@ Session::Session(const CompiledModel& model, const std::filesystem::path& weight
     }
 
     if (model.backend == Backend::Cuda) {
+        install_cuda_stream_hook();
         acquire_gpu_lease();
         gpu_leased_ = true;
         int major = 0;
@@ -252,6 +411,23 @@ Session::CloseStatus Session::close_locked() noexcept
         return result;
     }
     open_ = false;
+    {
+        CudaContextGuard ctx_guard(cuda_ctx_);
+        if (cuda_graph_exec_ != nullptr && cuda_driver().cuGraphExecDestroy) {
+            cuda_driver().cuGraphExecDestroy(cuda_graph_exec_);
+            cuda_graph_exec_ = nullptr;
+        }
+        if (cuda_graph_ != nullptr && cuda_driver().cuGraphDestroy) {
+            cuda_driver().cuGraphDestroy(cuda_graph_);
+            cuda_graph_ = nullptr;
+        }
+        if (cuda_stream_ != nullptr && cuda_driver().cuStreamDestroy) {
+            cuda_driver().cuStreamDestroy(cuda_stream_);
+            cuda_stream_ = nullptr;
+        }
+    }
+    cuda_ctx_ = nullptr;
+    cuda_runs_ = 0;
     clear_host_pointers();
     for (halide_buffer_t& buffer : buffers_) {
         if (buffer.device != 0) {
@@ -346,6 +522,7 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
         buffer.set_device_dirty(false);
     }
 
+    ActiveStreamGuard stream_guard(cuda ? cuda_stream_ : nullptr);
     using Clock = std::chrono::steady_clock;
     auto const elapsed_ms = [](Clock::time_point start) {
         return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
@@ -364,16 +541,105 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
     }
     halide_buffer_t* const* const arguments = arguments_.data();
     int status = 0;
-    try {
-        status = model_.invoke(arguments, arguments + input_count, arguments + output_base);
-    } catch (...) {
-        CloseStatus const cleanup = close_locked();
-        std::string message = context(model_) + ": invoke threw an exception";
-        if (cleanup.code != 0) {
-            message += "; cleanup " + std::string(cleanup.stage) + " failed with Halide error code "
-                     + std::to_string(cleanup.code);
+    bool used_graph = false;
+    if (cuda && !cuda_graph_disabled_ && cuda_runs_ >= 1 && cuda_ctx_ != nullptr) {
+        CudaContextGuard ctx_guard(cuda_ctx_);
+        if (!cuda_driver().loaded) {
+            std::fprintf(stderr, "CUDA graph: driver not loaded\n");
+            cuda_graph_disabled_ = true;
+        } else if (cuda_stream_ == nullptr) {
+            int const stream_rc = cuda_driver().cuStreamCreate(&cuda_stream_, 1);
+            if (stream_rc == 0 && cuda_stream_ != nullptr) {
+                tls_cuda_stream = cuda_stream_;
+            } else {
+                std::fprintf(stderr, "CUDA graph: cuStreamCreate failed: %d\n", stream_rc);
+                cuda_stream_ = nullptr;
+                cuda_graph_disabled_ = true;
+            }
         }
-        std::throw_with_nested(std::runtime_error(message));
+        if (!cuda_graph_disabled_ && cuda_stream_ != nullptr && cuda_graph_exec_ == nullptr) {
+            if (!timings) {
+                for (std::size_t i = 0; i < input_count; ++i) {
+                    int const copied = halide_copy_to_device(nullptr, &buffers_[i], halide_cuda_device_interface());
+                    if (copied != 0) {
+                        fail_locked("copy to device of input '" + std::string(model_.inputs[i].name)
+                                    + "' failed with Halide error code " + std::to_string(copied));
+                    }
+                }
+            }
+            int const cap_begin = cuda_driver().cuStreamBeginCapture(cuda_stream_, 2);
+            if (cap_begin == 0) {
+                try {
+                    status = model_.invoke(arguments, arguments + input_count, arguments + output_base);
+                } catch (...) {
+                    void* discarded = nullptr;
+                    cuda_driver().cuStreamEndCapture(cuda_stream_, &discarded);
+                    if (discarded) cuda_driver().cuGraphDestroy(discarded);
+                    throw;
+                }
+                int const cap_end = cuda_driver().cuStreamEndCapture(cuda_stream_, &cuda_graph_);
+                if (cap_end == 0 && status == 0 && cuda_graph_ != nullptr) {
+                    int inst = cuda_driver().cuGraphInstantiateWithFlags
+                                   ? cuda_driver().cuGraphInstantiateWithFlags(&cuda_graph_exec_, cuda_graph_, 0)
+                                   : cuda_driver().cuGraphInstantiate(&cuda_graph_exec_, cuda_graph_, nullptr, nullptr, 0);
+                    if (inst != 0 || cuda_graph_exec_ == nullptr) {
+                        std::fprintf(stderr, "CUDA graph instantiate failed: %d\n", inst);
+                        cuda_driver().cuGraphDestroy(cuda_graph_);
+                        cuda_graph_ = nullptr;
+                        cuda_graph_exec_ = nullptr;
+                        cuda_graph_disabled_ = true;
+                    }
+                } else {
+                    std::fprintf(stderr, "CUDA graph end capture failed: cap_end=%d status=%d\n", cap_end, status);
+                    if (cuda_graph_ != nullptr) {
+                        cuda_driver().cuGraphDestroy(cuda_graph_);
+                        cuda_graph_ = nullptr;
+                    }
+                    cuda_graph_disabled_ = true;
+                }
+            } else {
+                std::fprintf(stderr, "CUDA graph begin capture failed: %d\n", cap_begin);
+                cuda_graph_disabled_ = true;
+            }
+        }
+        if (!cuda_graph_disabled_ && cuda_graph_exec_ != nullptr) {
+            if (!timings) {
+                for (std::size_t i = 0; i < input_count; ++i) {
+                    int const copied = halide_copy_to_device(nullptr, &buffers_[i], halide_cuda_device_interface());
+                    if (copied != 0) {
+                        fail_locked("copy to device of input '" + std::string(model_.inputs[i].name)
+                                    + "' failed with Halide error code " + std::to_string(copied));
+                    }
+                }
+            }
+            if (cuda_driver().cuGraphLaunch(cuda_graph_exec_, cuda_stream_) == 0) {
+                for (std::size_t i = output_base; i < buffers_.size(); ++i) {
+                    buffers_[i].set_device_dirty(true);
+                }
+                used_graph = true;
+            } else {
+                cuda_graph_disabled_ = true;
+            }
+        }
+    }
+    if (!used_graph) {
+        try {
+            status = model_.invoke(arguments, arguments + input_count, arguments + output_base);
+        } catch (...) {
+            CloseStatus const cleanup = close_locked();
+            std::string message = context(model_) + ": invoke threw an exception";
+            if (cleanup.code != 0) {
+                message += "; cleanup " + std::string(cleanup.stage) + " failed with Halide error code "
+                         + std::to_string(cleanup.code);
+            }
+            std::throw_with_nested(std::runtime_error(message));
+        }
+    }
+    if (cuda) {
+        if (cuda_ctx_ == nullptr && tls_cuda_ctx != nullptr) {
+            cuda_ctx_ = tls_cuda_ctx;
+        }
+        ++cuda_runs_;
     }
     if (status != 0) {
         fail_locked("invoke failed with Halide error code " + std::to_string(status));
@@ -410,4 +676,98 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
     return results;
 }
 
+}
+
+extern "C" void halide_onnx_ensure_cuda_hook()
+{
+    halide_onnx::install_cuda_stream_hook();
+}
+
+extern "C" int halide_onnx_gru_f32(
+    halide_buffer_t* xw,
+    halide_buffer_t* r,
+    halide_buffer_t* rb,
+    halide_buffer_t* h0,
+    std::int32_t has_bias,
+    std::int32_t has_h0,
+    std::int32_t seq_len,
+    std::int32_t batch_size,
+    std::int32_t hidden_size,
+    halide_buffer_t* y_out)
+{
+    if (y_out->is_bounds_query() || xw->is_bounds_query() || r->is_bounds_query()
+        || rb->is_bounds_query() || h0->is_bounds_query()) {
+        if (xw->is_bounds_query()) {
+            xw->dim[0].min = 0; xw->dim[0].extent = 3 * hidden_size;
+            xw->dim[1].min = 0; xw->dim[1].extent = batch_size;
+            xw->dim[2].min = 0; xw->dim[2].extent = seq_len;
+        }
+        if (r->is_bounds_query()) {
+            r->dim[0].min = 0; r->dim[0].extent = hidden_size;
+            r->dim[1].min = 0; r->dim[1].extent = 3 * hidden_size;
+            r->dim[2].min = 0; r->dim[2].extent = 1;
+        }
+        if (rb->is_bounds_query()) {
+            rb->dim[0].min = 0; rb->dim[0].extent = has_bias ? 6 * hidden_size : 1;
+            rb->dim[1].min = 0; rb->dim[1].extent = 1;
+        }
+        if (h0->is_bounds_query()) {
+            h0->dim[0].min = 0; h0->dim[0].extent = has_h0 ? hidden_size : 1;
+            h0->dim[1].min = 0; h0->dim[1].extent = has_h0 ? batch_size : 1;
+            h0->dim[2].min = 0; h0->dim[2].extent = 1;
+        }
+        if (y_out->is_bounds_query()) {
+            y_out->dim[0].min = 0; y_out->dim[0].extent = hidden_size;
+            y_out->dim[1].min = 0; y_out->dim[1].extent = batch_size;
+            y_out->dim[2].min = 0; y_out->dim[2].extent = 1;
+            y_out->dim[3].min = 0; y_out->dim[3].extent = seq_len;
+        }
+        return 0;
+    }
+
+    if (!halide_onnx::cuda_driver().loaded) {
+        return -1;
+    }
+    void* ctx = nullptr;
+    halide_onnx::cuda_driver().cuCtxGetCurrent(&ctx);
+    const bool need_push = (ctx == nullptr);
+    if (need_push) {
+        ctx = halide_onnx::tls_cuda_ctx;
+    }
+    if (ctx == nullptr) {
+        return -2;
+    }
+    halide_onnx::CudaContextGuard ctx_guard(need_push ? ctx : nullptr);
+    void* fn = halide_onnx::get_gru_kernel(ctx);
+    if (fn == nullptr) {
+        return -3;
+    }
+
+    std::uint64_t p_xw = halide_cuda_get_device_ptr(nullptr, xw);
+    std::uint64_t p_r = halide_cuda_get_device_ptr(nullptr, r);
+    std::uint64_t p_rb = halide_cuda_get_device_ptr(nullptr, rb);
+    std::uint64_t p_h0 = halide_cuda_get_device_ptr(nullptr, h0);
+    std::uint64_t p_y = halide_cuda_get_device_ptr(nullptr, y_out);
+    std::int32_t xw_sb = xw->dim[1].stride;
+    std::int32_t xw_st = xw->dim[2].stride;
+    std::int32_t r_sr = r->dim[1].stride;
+    std::int32_t h0_sb = h0->dim[1].stride;
+    std::int32_t y_sb = y_out->dim[1].stride;
+    std::int32_t y_st = y_out->dim[3].stride;
+
+    void* args[] = {
+        &p_xw, &p_r, &p_rb, &p_h0, &p_y,
+        &has_bias, &has_h0, &seq_len, &hidden_size,
+        &xw_sb, &xw_st, &r_sr, &h0_sb, &y_sb, &y_st
+    };
+    unsigned int const block_x = static_cast<unsigned int>(std::min<std::int32_t>(hidden_size, 256));
+    unsigned int const grid_x = static_cast<unsigned int>(batch_size);
+    unsigned int const shared_bytes = static_cast<unsigned int>(2 * hidden_size * sizeof(float));
+    int const rc = halide_onnx::cuda_driver().cuLaunchKernel(
+        fn, grid_x, 1, 1, block_x, 1, 1, shared_bytes, halide_onnx::tls_cuda_stream, args, nullptr);
+    if (rc != 0) {
+        return rc;
+    }
+    y_out->set_device_dirty(true);
+    return 0;
 }

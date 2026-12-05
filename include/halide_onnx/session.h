@@ -65,6 +65,12 @@ private:
     std::vector<const float*> bound_inputs_;
     bool open_ = false;
     bool gpu_leased_ = false;
+    void* cuda_ctx_ = nullptr;
+    void* cuda_stream_ = nullptr;
+    void* cuda_graph_ = nullptr;
+    void* cuda_graph_exec_ = nullptr;
+    std::size_t cuda_runs_ = 0;
+    bool cuda_graph_disabled_ = false;
 };
 
 }

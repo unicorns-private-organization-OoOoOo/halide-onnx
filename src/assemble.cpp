@@ -141,9 +141,11 @@ BuiltPipeline assemble(Graph graph, const BuildOptions& options) {
     }
     if (options.backend == halide_onnx::Backend::Cuda) {
         const auto convolutions = capture_gpu_convolutions(built);
+        const auto grus = capture_gpu_gru(built);
         built.schedule_text = apply_anderson(built.pipeline, built.target, options.autoscheduler_plugin);
         refine_gpu_depthwise_schedule(built);
         refine_gpu_convolutions(built, convolutions);
+        refine_gpu_gru(built, grus);
         refine_gpu_storage(built);
         refine_gpu_weight_layout(built);
     }
