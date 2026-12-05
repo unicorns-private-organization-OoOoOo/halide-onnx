@@ -82,6 +82,31 @@ Halide::Func emit_matmul(Builder& builder, const Node& node) {
         define(output, variables, Halide::sum(r, product(r), helper));
         if (builder.backend() == halide_onnx::Backend::Cpu) {
             helper.compute_root();
+            const int columns = right_shape.back();
+            if (columns >= 8) {
+                // Columns are contiguous in B: up to four independent 8-wide accumulators per row, each kept in a
+                // register across the k loop (instead of a scalar k-long chain per output).
+                const int block = std::min(32, columns / 8 * 8);
+                const Halide::Var column = variables[out_rank - 1];
+                Halide::Var column_outer("mm_co"), column_inner("mm_ci"), lane_group("mm_cg"), lane("mm_cl");
+                // The helper's dimensions follow the order its free vars appear in the product (row first); store
+                // the vectorized column innermost.
+                std::vector<Halide::Var> storage{column};
+                for (const auto& arg : helper.args()) {
+                    if (arg.name() != column.name()) {
+                        storage.push_back(arg);
+                    }
+                }
+                helper.reorder_storage(storage).vectorize(column, 8, Halide::TailStrategy::GuardWithIf);
+                helper.update()
+                    .split(column, column_outer, column_inner, block, Halide::TailStrategy::GuardWithIf)
+                    .split(column_inner, lane_group, lane, 8)
+                    .reorder(lane, lane_group, r.x, column_outer)
+                    .vectorize(lane);
+                if (block > 8) {
+                    helper.update().unroll(lane_group);
+                }
+            }
         }
     }
     schedule_pointwise(builder, node, output);

@@ -81,7 +81,11 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
         return call(a_func, a_coords) * call(b_func, b_coords);
     };
 
-    Halide::RDom r(0, k_extent, "gemm_k");
+    // CPU transB: the reduction runs over the multiple-of-8 prefix (vectorized along k below); the few leftover k
+    // terms are added explicitly.
+    const bool cpu_rfactor = builder.backend() == halide_onnx::Backend::Cpu && trans_b && k_extent >= 16;
+    const int k_reduced = cpu_rfactor ? k_extent / 8 * 8 : k_extent;
+    Halide::RDom r(0, k_reduced, "gemm_k");
     Halide::Func helper;
     Halide::Expr acc;
     if (unrolled) {
@@ -89,6 +93,9 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
     } else {
         helper = builder.make_helper(output_name, "gemm");
         acc = Halide::sum(r, product(r), helper);
+        for (int k = k_reduced; k < k_extent; ++k) {
+            acc += product(k);
+        }
     }
     if (alpha != 1.0f) {
         acc = alpha * acc;
@@ -115,13 +122,21 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
     if (builder.backend() == halide_onnx::Backend::Cpu) {
         helper.compute_root();
         const auto columns = builder.shape(output_name).back();
-        if (trans_b && k_extent % 8 == 0 && k_extent >= 16) {
+        if (cpu_rfactor) {
             // B rows are contiguous along k: accumulate 8-wide partial sums along k (rfactor) and reduce the lanes
             // at the end, instead of a scalar k-long dependency chain per output.
             Halide::RVar k_outer("gemm_ko"), k_inner("gemm_ki");
             Halide::Var lane("gemm_lane");
             Halide::Func partial = helper.update().split(r.x, k_outer, k_inner, 8).rfactor(k_inner, lane);
-            partial.compute_root().vectorize(lane);
+            // rfactor appends the lane dimension outermost; store it innermost so the vector stores and the final
+            // lane reduction are contiguous.
+            std::vector<Halide::Var> storage{lane};
+            for (const auto& arg : partial.args()) {
+                if (arg.name() != lane.name()) {
+                    storage.push_back(arg);
+                }
+            }
+            partial.compute_root().reorder_storage(storage).vectorize(lane);
             partial.update().reorder(lane, k_outer).vectorize(lane);
         } else if (!trans_b && columns >= 8) {
             // B rows are contiguous along the output columns: one 8-wide FMA per k step.
