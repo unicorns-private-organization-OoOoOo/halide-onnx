@@ -524,12 +524,23 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
                 dot += part;
             }
         }
+        // CUDA approximate intrinsics (ex2.approx, rcp-based divide; a few ulp): the gate phase is a serial latency
+        // chain between two barriers, and libdevice's precise expf/tanhf/division are several times longer.
+        const auto gpu_fast = [](const char* name, std::vector<Halide::Expr> args) {
+            return Halide::Internal::Call::make(Halide::Float(32), name, args, Halide::Internal::Call::PureExtern);
+        };
+        const auto gpu_sigmoid = [&](const Halide::Expr& v) {
+            return gpu_fast("__nv_fast_fdividef", {1.0f, 1.0f + gpu_fast("__nv_fast_expf", {-v})});
+        };
+        const auto gpu_tanh = [&](const Halide::Expr& v) {
+            return 1.0f - gpu_fast("__nv_fast_fdividef", {2.0f, 1.0f + gpu_fast("__nv_fast_expf", {2.0f * v})});
+        };
         // Clamped so the (discarded) gate branch of a dot-phase lane stays inside xw/state bounds.
         const Halide::Expr unit = Halide::min(rj, h - 1);
         const Halide::Expr step = Halide::max(rt / 2 - 1, 0);
-        const Halide::Expr z_gate = sigmoid(xw(unit, b, step) + state(unit, b, rt - 1));
-        const Halide::Expr r_gate = sigmoid(xw(h + unit, b, step) + state(h + unit, b, rt - 1));
-        const Halide::Expr n_gate = Halide::tanh(xw(2 * h + unit, b, step) + r_gate * state(2 * h + unit, b, rt - 1));
+        const Halide::Expr z_gate = gpu_sigmoid(xw(unit, b, step) + state(unit, b, rt - 1));
+        const Halide::Expr r_gate = gpu_sigmoid(xw(h + unit, b, step) + state(h + unit, b, rt - 1));
+        const Halide::Expr n_gate = gpu_tanh(xw(2 * h + unit, b, step) + r_gate * state(2 * h + unit, b, rt - 1));
         // Not clamped: a linear index keeps this read eligible for the shared ring (state then also covers t = -1).
         const Halide::Expr new_h = (1.0f - z_gate) * n_gate + z_gate * state(unit, b, rt - 2);
         // Uniform per phase, so a real branch (not a select) skips the unused half of the work.
