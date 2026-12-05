@@ -294,6 +294,13 @@ struct Session::CudaArena {
     std::size_t wrapped = 0; // tensors currently pointing into this arena
 };
 
+constexpr std::align_val_t weights_alignment{64};
+
+void Session::AlignedFree::operator()(float* data) const noexcept
+{
+    ::operator delete[](data, weights_alignment);
+}
+
 Session::Session(const CompiledModel& model, const std::filesystem::path& weights_path, const ModelKeys& keys)
     : model_(model)
 {
@@ -353,7 +360,7 @@ Session::Session(const CompiledModel& model, const std::filesystem::path& weight
         if (!file.read(reinterpret_cast<char*>(bytes.data()), size) || file.peek() != std::ifstream::traits_type::eof()) {
             invalid(model, "failed to read weights file '" + weights_path.string() + "' exactly");
         }
-        weights_ = std::make_unique_for_overwrite<float[]>(model.weight_bytes / sizeof(float));
+        weights_.reset(static_cast<float*>(::operator new[](model.weight_bytes, weights_alignment)));
         const std::span<std::byte> plain(reinterpret_cast<std::byte*>(weights_.get()), model.weight_bytes);
         if (bytes.size() == model.weight_bytes) {
             std::copy(bytes.begin(), bytes.end(), plain.begin());

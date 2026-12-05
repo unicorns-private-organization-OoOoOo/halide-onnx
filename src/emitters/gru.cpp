@@ -438,6 +438,54 @@ int cpu_accumulator_block(int rows) {
     return 8;
 }
 
+// Inlines `x` and, transitively, the producers that feed nothing but it (an input layer computed element for
+// element), so the one reader computes them where it stages X instead of separate kernels writing X first.
+// Stops at funcs with updates, recorded dots, pipeline outputs and funcs something else is placed inside.
+void inline_private_producers(BuiltPipeline& built, const hi::Function& x, const std::string& reader) {
+    std::map<std::string, hi::Function> funcs;
+    std::unordered_set<std::string> outputs;
+    for (const auto& output : built.pipeline.outputs()) {
+        funcs.merge(hi::find_transitive_calls(output.function()));
+        outputs.insert(output.name());
+    }
+    std::unordered_map<std::string, std::unordered_set<std::string>> callers;
+    std::unordered_set<std::string> hosting;
+    for (const auto& [name, function] : funcs) {
+        for (const auto& [callee, unused] : hi::find_direct_calls(function)) {
+            callers[callee].insert(name);
+        }
+        hosting.insert(function.schedule().compute_level().func_name());
+        hosting.insert(function.schedule().store_level().func_name());
+    }
+    std::unordered_set<std::string> blocked = outputs;
+    for (const auto& dot : built.builder->dots()) {
+        blocked.insert(dot.name());
+    }
+    std::unordered_set<std::string> absorbed{reader};
+    std::vector<hi::Function> pending{x};
+    while (!pending.empty()) {
+        hi::Function function = pending.back();
+        pending.pop_back();
+        const auto& name = function.name();
+        if (absorbed.contains(name) || blocked.contains(name) || hosting.contains(name) ||
+            function.has_update_definition() ||
+            !std::ranges::all_of(callers[name], [&](const std::string& caller) { return absorbed.contains(caller); })) {
+            continue;
+        }
+        absorbed.insert(name);
+        for (auto& dim : function.definition().schedule().dims()) {
+            dim.for_type = hi::ForType::Serial;
+        }
+        function.schedule().store_level() = Halide::LoopLevel::inlined();
+        function.schedule().compute_level() = Halide::LoopLevel::inlined();
+        for (auto [callee, callee_function] : hi::find_direct_calls(function)) {
+            // A wrapper the autoscheduler made for this reader would be placed inside loops that no longer exist.
+            callee_function.schedule().wrappers().erase(name);
+            pending.push_back(callee_function);
+        }
+    }
+}
+
 }
 
 void infer_gru(Graph& graph, Node& node) {
@@ -946,11 +994,16 @@ void refine_gpu_gru(BuiltPipeline& built, const std::vector<PristineGruSchedule>
         // Each block stages its chunk of X (steps x input channels) in shared memory once; the threads then read
         // every channel as a shared-memory broadcast instead of each issuing its own global load.
         // X is read as x(step, batch, channel) (Halide args: channel first): one thread per channel loads the chunk.
+        inline_private_producers(built, rec.x.function(), xw.name());
         Halide::Func x_shared = Halide::Func(rec.x).in(xw);
         // The wrapper comes with explicit bounds; the staged region is the block's whole chunk, so let bounds
         // inference size it.
         x_shared.function().schedule().bounds().clear();
-        x_shared.compute_at(xw, gho).store_in(Halide::MemoryType::GPUShared).gpu_threads(x_shared.args()[0]);
+        Halide::Var so("gru_xso"), si("gru_xsi");
+        x_shared.compute_at(xw, gho)
+            .store_in(Halide::MemoryType::GPUShared)
+            .split(x_shared.args()[2], so, si, 4, Halide::TailStrategy::GuardWithIf)
+            .gpu_threads(x_shared.args()[0], si);
         state.compute_root();
         Halide::Func ring = rec.ring;
         Halide::Var lo("gru_lo"), li("gru_li");

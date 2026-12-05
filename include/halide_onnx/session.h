@@ -66,7 +66,12 @@ private:
 
     const CompiledModel& model_;
     std::mutex mutex_;
-    std::unique_ptr<float[]> weights_;
+    // Cache-line aligned: tensor offsets in the weights file are multiples of 64 bytes, so every weight tensor starts
+    // on a cache line and vector loads never split one (with new[]'s 16-byte alignment, run time varied by heap state).
+    struct AlignedFree {
+        void operator()(float* data) const noexcept;
+    };
+    std::unique_ptr<float[], AlignedFree> weights_;
     std::vector<halide_dimension_t> dimensions_;
     std::vector<halide_buffer_t> buffers_;
     std::vector<halide_buffer_t*> arguments_;
