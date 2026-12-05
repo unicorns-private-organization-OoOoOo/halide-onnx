@@ -56,9 +56,9 @@ session.close();
 
 - **`CompiledModel`** (`compiled_model.h`): a static descriptor generated per model and backend. It holds the name, `Backend`, CUDA capability, target string, input/output `TensorSpec`s in ONNX row-major order, the weight table, SHA-256 hashes, and the `invoke` entry point.
 - **`Session`**:
-  - Loads and SHA-256-checks the weight blob once.
+  - Loads and SHA-256-checks the weight blob once, from a file or, with `Session(model, std::span<const std::byte>)`, from memory (e.g. embedded in a binary).
   - Binds inputs by name in any order. Shapes must match exactly; FP32 contiguous only.
-  - Returns freshly owned outputs on every `run`.
+  - Returns freshly owned outputs on every `run`. `run_into(inputs, outputs)` is the positional, allocation-free variant: input pointers and caller-owned output buffers, in model order.
   - On CUDA it requires device-write evidence on every output, then copies back. It never falls back to CPU.
   - A failed input check leaves the session usable. A native Halide failure closes it.
   - `close()` is idempotent; the last CUDA session to close releases the device.
@@ -88,6 +88,37 @@ Annotated out = detector.annotate(*frame);   // frame: your decoded AVFrame
 ```
 
 The demo `halide_onnx_demo [--image P] [--output P] [--backend cpu|cuda] [--score-threshold V]` wires all of this together.
+
+## abcurve DLL package (Windows)
+
+The build also produces `bin/abcurve.dll`: hazard, brake, choice_split and motor for the CPU and CUDA behind a C ABI (`halide_onnx/abcurve.h`), with a header-only C++20 wrapper (`halide_onnx/abcurve.hpp`). The weights are embedded in the DLL, and only plain C crosses its boundary, so Debug (`/MDd`) and Release consumers link the same binary. It needs the MSVC 2026 runtime (`MSVCP140.dll` 14.51 or newer) and, for CUDA, an NVIDIA driver.
+
+```
+cmake --build cmake-build-release --target halide_onnx_abcurve
+cpack --config cmake-build-release/CPackConfig.cmake -B dist     # dist/halide_onnx-0.1.0-win64.zip
+```
+
+Install and `cpack` do not build anything themselves, so build `halide_onnx_abcurve` first.
+
+In the consuming project, with the extracted zip on `CMAKE_PREFIX_PATH` (or `halide_onnx_ROOT`):
+
+```cmake
+find_package(halide_onnx 0.1 CONFIG REQUIRED)
+target_link_libraries(app PRIVATE halide_onnx::abcurve)
+add_custom_command(TARGET app POST_BUILD COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    $<TARGET_RUNTIME_DLLS:app> $<TARGET_FILE_DIR:app> COMMAND_EXPAND_LISTS)
+```
+
+```cpp
+#include <halide_onnx/abcurve.hpp>
+
+abcurve::Session motor(abcurve::Model::Motor, abcurve::Backend::Cuda);   // throws abcurve::Error
+abcurve::Buffers io(motor);                                              // sized from the model
+// fill io.input(0..2): coarse [1,70,9], fine [1,54], dynamics [1,8]
+motor.run(io);                                                           // io.output(0..1): encoded, coefficients
+```
+
+`examples/abcurve` (also in the zip under `share/halide_onnx/examples/abcurve`) is a complete consumer: `abcurve_models.h` is a typed front end with fixed-size storage that checks every size against the DLL at startup and feeds motor's `encoded` straight into choice_split. Its CMakeLists can also take the zip directly: `-DHALIDE_ONNX_PACKAGE=<path or URL of the zip>`.
 
 ## Tests
 

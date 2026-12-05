@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <string_view>
 #include <vector>
 
 struct halide_dimension_t;
@@ -37,12 +38,19 @@ class Session {
 public:
     Session(const CompiledModel& model, const std::filesystem::path& weights_path,
             const ModelKeys& keys = embedded_keys());
+    // Weights already in memory (e.g. embedded in a binary), in the same format as the weights file (plain or
+    // .hxm); copied once into the session.
+    Session(const CompiledModel& model, std::span<const std::byte> weights, const ModelKeys& keys = embedded_keys());
     ~Session() noexcept;
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
     Session(Session&&) = delete;
     Session& operator=(Session&&) = delete;
     std::vector<OwnedTensor> run(std::span<const TensorView> inputs, RunTimings* timings = nullptr);
+    // Positional and allocation-free: inputs[i] holds model.inputs[i] and outputs[i] receives model.outputs[i], each
+    // exactly that tensor's element count of contiguous FP32. Outputs must not overlap inputs.
+    void run_into(std::span<const float* const> inputs, std::span<float* const> outputs,
+                  RunTimings* timings = nullptr);
     void close();
 
 private:
@@ -51,14 +59,18 @@ private:
         const char* stage;
     };
 
+    Session(const CompiledModel& model, std::span<const std::byte> weights, std::string_view source,
+            const ModelKeys& keys);
     CloseStatus close_locked() noexcept;
     [[noreturn]] void fail_locked(const std::string& message);
     void clear_host_pointers() noexcept;
+    // Runs the pipeline with inputs in bound_inputs_ and output hosts already set on buffers_.
+    void execute_locked(RunTimings* timings);
     void setup_cuda_arenas();
     void setup_mapped_io() noexcept;
     void release_mapped_io() noexcept;
     void upload_inputs();
-    void download_outputs(std::vector<OwnedTensor>& results);
+    void download_outputs();
 
     // One device allocation (and one host staging block) for all inputs, and one for all outputs, so each run
     // moves its inputs and outputs with a single copy each instead of one per tensor.

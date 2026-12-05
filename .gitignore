@@ -1,6 +1,7 @@
 cmake-build-*/
 build/
 /out/
+/dist/
 .idea/
 .vs/
 .omp/

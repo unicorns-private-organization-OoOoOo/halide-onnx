@@ -169,6 +169,11 @@ target_compile_definitions(halide_onnx_demo PRIVATE
 
 halide_onnx_stage_ffmpeg(halide_onnx_demo)
 
+halide_onnx_add_model(NAME abcurve_hazard MODEL models/abcurve/hazard.onnx)
+halide_onnx_add_model(NAME abcurve_brake MODEL models/abcurve/brake.onnx)
+halide_onnx_add_model(NAME abcurve_choice_split MODEL models/abcurve/choice_split.onnx)
+halide_onnx_add_model(NAME abcurve_motor MODEL models/abcurve/motor.onnx)
+
 add_subdirectory(benchmark)
 endif()
 
@@ -177,7 +182,9 @@ if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
-if(NOT WIN32)
+if(WIN32)
+    include(cmake/WindowsPackage.cmake)
+else()
     find_package(Threads REQUIRED)
     include(cmake/LinuxPackage.cmake)
 endif()

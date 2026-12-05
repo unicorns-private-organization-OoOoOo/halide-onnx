@@ -94,5 +94,6 @@ function(halide_onnx_add_model)
         target_include_directories(${stem}_model PUBLIC "${directory}")
         target_link_libraries(${stem}_model PUBLIC
             halide_onnx_options Halide::Runtime ${stem}_aot halide_onnx_aot_runtime)
+        set_property(TARGET ${stem}_model PROPERTY HALIDE_ONNX_WEIGHTS "${directory}/${weights}")
     endforeach()
 endfunction()

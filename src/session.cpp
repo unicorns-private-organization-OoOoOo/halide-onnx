@@ -276,6 +276,33 @@ std::size_t checked_count(const CompiledModel& model, std::string_view name, std
     return static_cast<std::size_t>(count);
 }
 
+bool weights_length_ok(const CompiledModel& model, std::uintmax_t size) noexcept
+{
+    return size == model.weight_bytes
+        || size == detail::hxm_header_bytes + model.weight_bytes + detail::hxm_tag_bytes;
+}
+
+std::vector<std::byte> read_weights_file(const CompiledModel& model, const std::filesystem::path& weights_path)
+{
+    if (model.weight_bytes == 0) {
+        return {};
+    }
+    std::ifstream file(weights_path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        invalid(model, "cannot open weights file '" + weights_path.string() + "'");
+    }
+    std::streamoff const size = file.tellg();
+    if (size < 0 || !weights_length_ok(model, static_cast<std::uintmax_t>(size))) {
+        invalid(model, "weights file '" + weights_path.string() + "' has the wrong length");
+    }
+    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), size) || file.peek() != std::ifstream::traits_type::eof()) {
+        invalid(model, "failed to read weights file '" + weights_path.string() + "' exactly");
+    }
+    return bytes;
+}
+
 }
 
 TensorView OwnedTensor::view() const noexcept
@@ -302,6 +329,17 @@ void Session::AlignedFree::operator()(float* data) const noexcept
 }
 
 Session::Session(const CompiledModel& model, const std::filesystem::path& weights_path, const ModelKeys& keys)
+    : Session(model, read_weights_file(model, weights_path), "weights file '" + weights_path.string() + "'", keys)
+{
+}
+
+Session::Session(const CompiledModel& model, std::span<const std::byte> weights, const ModelKeys& keys)
+    : Session(model, weights, "in-memory weight blob", keys)
+{
+}
+
+Session::Session(const CompiledModel& model, std::span<const std::byte> weights, std::string_view source,
+                 const ModelKeys& keys)
     : model_(model)
 {
     install_error_handler();
@@ -346,33 +384,22 @@ Session::Session(const CompiledModel& model, const std::filesystem::path& weight
     }
 
     if (model.weight_bytes != 0) {
-        std::ifstream file(weights_path, std::ios::binary | std::ios::ate);
-        if (!file) {
-            invalid(model, "cannot open weights file '" + weights_path.string() + "'");
-        }
-        std::streamoff const size = file.tellg();
-        std::uintmax_t const sealed = detail::hxm_header_bytes + model.weight_bytes + detail::hxm_tag_bytes;
-        if (size < 0 || (static_cast<std::uintmax_t>(size) != model.weight_bytes && static_cast<std::uintmax_t>(size) != sealed)) {
-            invalid(model, "weights file '" + weights_path.string() + "' has the wrong length");
-        }
-        std::vector<std::byte> bytes(static_cast<std::size_t>(size));
-        file.seekg(0);
-        if (!file.read(reinterpret_cast<char*>(bytes.data()), size) || file.peek() != std::ifstream::traits_type::eof()) {
-            invalid(model, "failed to read weights file '" + weights_path.string() + "' exactly");
+        if (!weights_length_ok(model, weights.size())) {
+            invalid(model, std::string(source) + " has the wrong length");
         }
         weights_.reset(static_cast<float*>(::operator new[](model.weight_bytes, weights_alignment)));
         const std::span<std::byte> plain(reinterpret_cast<std::byte*>(weights_.get()), model.weight_bytes);
-        if (bytes.size() == model.weight_bytes) {
-            std::copy(bytes.begin(), bytes.end(), plain.begin());
+        if (weights.size() == model.weight_bytes) {
+            std::ranges::copy(weights, plain.begin());
         } else {
             try {
-                detail::hxm_open(bytes, model.model_sha256, keys, plain);
+                detail::hxm_open(weights, model.model_sha256, keys, plain);
             } catch (const std::exception& error) {
-                invalid(model, "weights file '" + weights_path.string() + "': " + error.what());
+                invalid(model, std::string(source) + ": " + error.what());
             }
         }
         if (detail::sha256(plain) != model.weights_sha256) {
-            invalid(model, "weights file '" + weights_path.string() + "' does not match the descriptor hash");
+            invalid(model, std::string(source) + " does not match the descriptor hash");
         }
     }
 
@@ -550,7 +577,6 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
     }
     std::size_t const input_count = model_.inputs.size();
     std::size_t const output_base = input_count + model_.weights.size();
-    bool const cuda = model_.backend == Backend::Cuda;
     std::vector<OwnedTensor> results;
     try {
         if (inputs.size() != input_count) {
@@ -576,12 +602,53 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
         for (std::size_t i = 0; i < model_.outputs.size(); ++i) {
             std::size_t const count = element_counts_[output_base + i];
             results.push_back({model_.outputs[i], std::make_unique_for_overwrite<float[]>(count), count});
+            buffers_[output_base + i].host = reinterpret_cast<std::uint8_t*>(results.back().storage.get());
         }
     } catch (...) {
         clear_host_pointers();
         throw;
     }
+    execute_locked(timings);
+    return results;
+}
 
+void Session::run_into(std::span<const float* const> inputs, std::span<float* const> outputs, RunTimings* timings)
+{
+    std::lock_guard lock(mutex_);
+    if (!open_) {
+        throw std::logic_error(context(model_) + ": session is closed");
+    }
+    std::size_t const input_count = model_.inputs.size();
+    std::size_t const output_base = input_count + model_.weights.size();
+    if (inputs.size() != input_count) {
+        invalid(model_, "expected " + std::to_string(input_count) + " inputs, received " + std::to_string(inputs.size()));
+    }
+    if (outputs.size() != model_.outputs.size()) {
+        invalid(model_, "expected " + std::to_string(model_.outputs.size()) + " outputs, received "
+                            + std::to_string(outputs.size()));
+    }
+    for (std::size_t i = 0; i < input_count; ++i) {
+        if (inputs[i] == nullptr) {
+            invalid(model_, "input '" + std::string(model_.inputs[i].name) + "' is null");
+        }
+    }
+    for (std::size_t i = 0; i < outputs.size(); ++i) {
+        if (outputs[i] == nullptr) {
+            invalid(model_, "output '" + std::string(model_.outputs[i].name) + "' is null");
+        }
+    }
+    std::ranges::copy(inputs, bound_inputs_.begin());
+    for (std::size_t i = 0; i < outputs.size(); ++i) {
+        buffers_[output_base + i].host = reinterpret_cast<std::uint8_t*>(outputs[i]);
+    }
+    execute_locked(timings);
+}
+
+void Session::execute_locked(RunTimings* timings)
+{
+    std::size_t const input_count = model_.inputs.size();
+    std::size_t const output_base = input_count + model_.weights.size();
+    bool const cuda = model_.backend == Backend::Cuda;
     for (std::size_t i = 0; i < input_count; ++i) {
         halide_buffer_t& buffer = buffers_[i];
         buffer.host = reinterpret_cast<std::uint8_t*>(const_cast<float*>(bound_inputs_[i]));
@@ -590,11 +657,9 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
             buffer.set_host_dirty(true);
         }
     }
-    for (std::size_t i = 0; i < results.size(); ++i) {
-        halide_buffer_t& buffer = buffers_[output_base + i];
-        buffer.host = reinterpret_cast<std::uint8_t*>(results[i].storage.get());
-        buffer.set_host_dirty(false);
-        buffer.set_device_dirty(false);
+    for (std::size_t i = output_base; i < buffers_.size(); ++i) {
+        buffers_[i].set_host_dirty(false);
+        buffers_[i].set_device_dirty(false);
     }
 
     ActiveStreamGuard stream_guard(cuda ? cuda_stream_ : nullptr);
@@ -767,13 +832,13 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
             if (synced != 0) {
                 fail_locked("stream synchronization failed with CUDA error " + std::to_string(synced));
             }
-            for (std::size_t i = 0; i < results.size(); ++i) {
-                std::memcpy(results[i].storage.get(), output_arena_->mapped + output_arena_->offsets[i],
-                            element_counts_[output_base + i] * sizeof(float));
-                buffers_[output_base + i].set_device_dirty(false);
+            for (std::size_t i = output_base; i < buffers_.size(); ++i) {
+                std::memcpy(buffers_[i].host, output_arena_->mapped + output_arena_->offsets[i - output_base],
+                            element_counts_[i] * sizeof(float));
+                buffers_[i].set_device_dirty(false);
             }
         } else {
-            download_outputs(results);
+            download_outputs();
         }
         if (timings) {
             timings->download_ms = elapsed_ms(started);
@@ -782,7 +847,6 @@ std::vector<OwnedTensor> Session::run(std::span<const TensorView> inputs, RunTim
         timings->compute_ms = elapsed_ms(started);
     }
     clear_host_pointers();
-    return results;
 }
 
 void Session::setup_cuda_arenas()
@@ -907,7 +971,7 @@ void Session::upload_inputs()
     }
 }
 
-void Session::download_outputs(std::vector<OwnedTensor>& results)
+void Session::download_outputs()
 {
     std::size_t const output_base = model_.inputs.size() + model_.weights.size();
     if (!arenas_ready_) {
@@ -926,10 +990,10 @@ void Session::download_outputs(std::vector<OwnedTensor>& results)
     if (copied != 0) {
         fail_locked("copy to host of the outputs failed with Halide error code " + std::to_string(copied));
     }
-    for (std::size_t i = 0; i < results.size(); ++i) {
-        std::memcpy(results[i].storage.get(), output_arena_->staging.get() + output_arena_->offsets[i],
-                    element_counts_[output_base + i] * sizeof(float));
-        buffers_[output_base + i].set_device_dirty(false);
+    for (std::size_t i = output_base; i < buffers_.size(); ++i) {
+        std::memcpy(buffers_[i].host, output_arena_->staging.get() + output_arena_->offsets[i - output_base],
+                    element_counts_[i] * sizeof(float));
+        buffers_[i].set_device_dirty(false);
     }
 }
 
