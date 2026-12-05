@@ -61,19 +61,25 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
 
     const auto& a_shape = builder.shape(node.inputs[0]);
     const int k_extent = trans_a ? a_shape[0] : a_shape[1];
-    Halide::RDom r(0, k_extent, "gemm_k");
-
     const auto a_func = builder.func(node.inputs[0]);
     const auto b_func = builder.func(node.inputs[1]);
-    const std::array<Halide::Expr, 2> a_coords =
-        trans_a ? std::array<Halide::Expr, 2>{r, variables[0]} : std::array<Halide::Expr, 2>{variables[0], r};
-    const std::array<Halide::Expr, 2> b_coords =
-        trans_b ? std::array<Halide::Expr, 2>{variables[1], r} : std::array<Halide::Expr, 2>{r, variables[1]};
-    const auto a_val = call(a_func, a_coords);
-    const auto b_val = call(b_func, b_coords);
+    const auto product = [&](const Halide::Expr& k) {
+        const std::array<Halide::Expr, 2> a_coords =
+            trans_a ? std::array<Halide::Expr, 2>{k, variables[0]} : std::array<Halide::Expr, 2>{variables[0], k};
+        const std::array<Halide::Expr, 2> b_coords =
+            trans_b ? std::array<Halide::Expr, 2>{variables[1], k} : std::array<Halide::Expr, 2>{k, variables[1]};
+        return call(a_func, a_coords) * call(b_func, b_coords);
+    };
 
-    auto helper = builder.make_helper(output_name, "gemm");
-    Halide::Expr acc = Halide::sum(r, a_val * b_val, helper);
+    Halide::RDom r(0, k_extent, "gemm_k");
+    Halide::Func helper;
+    Halide::Expr acc;
+    if (builder.backend() == halide_onnx::Backend::Cuda && k_extent <= max_unrolled_dot) {
+        acc = unrolled_dot(k_extent, [&](int k) { return product(k); });
+    } else {
+        helper = builder.make_helper(output_name, "gemm");
+        acc = Halide::sum(r, product(r), helper);
+    }
     if (alpha != 1.0f) {
         acc = alpha * acc;
     }

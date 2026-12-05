@@ -64,20 +64,24 @@ Halide::Func emit_matmul(Builder& builder, const Node& node) {
         return coords;
     };
 
-    auto left_coords = batch_coords(left_shape);
-    left_coords.push_back(variables[out_rank - 2]);
-    left_coords.push_back(r);
+    const auto product = [&](const Halide::Expr& k) {
+        auto left_coords = batch_coords(left_shape);
+        left_coords.push_back(variables[out_rank - 2]);
+        left_coords.push_back(k);
+        auto right_coords = batch_coords(right_shape);
+        right_coords.push_back(k);
+        right_coords.push_back(variables[out_rank - 1]);
+        return call(builder.func(node.inputs[0]), left_coords) * call(builder.func(node.inputs[1]), right_coords);
+    };
 
-    auto right_coords = batch_coords(right_shape);
-    right_coords.push_back(r);
-    right_coords.push_back(variables[out_rank - 1]);
-
-    auto helper = builder.make_helper(output_name, "matmul");
-    const auto prod = call(builder.func(node.inputs[0]), left_coords) *
-                      call(builder.func(node.inputs[1]), right_coords);
-    define(output, variables, Halide::sum(r, prod, helper));
-    if (builder.backend() == halide_onnx::Backend::Cpu) {
-        helper.compute_root();
+    if (builder.backend() == halide_onnx::Backend::Cuda && k_extent <= max_unrolled_dot) {
+        define(output, variables, unrolled_dot(k_extent, [&](int k) { return product(k); }));
+    } else {
+        auto helper = builder.make_helper(output_name, "matmul");
+        define(output, variables, Halide::sum(r, product(r), helper));
+        if (builder.backend() == halide_onnx::Backend::Cpu) {
+            helper.compute_root();
+        }
     }
     schedule_pointwise(builder, node, output);
     builder.set_func(output_name, output);
