@@ -24,10 +24,6 @@ template<class T>
 using NameMap = std::unordered_map<std::string, T, NameHash, std::equal_to<>>;
 using Shape = std::vector<std::int32_t>;
 using DeclaredShape = std::vector<std::optional<std::int64_t>>;
-using Attribute = std::variant<std::int64_t, float, std::string,
-                               std::vector<std::int64_t>, std::vector<float>,
-                               std::vector<std::string>>;
-
 struct TensorInfo {
     std::int32_t element_type = 0;
     std::optional<DeclaredShape> declared_shape;
@@ -39,6 +35,10 @@ struct Initializer {
     Shape shape;
     std::variant<std::vector<float>, std::vector<std::int64_t>> values;
 };
+
+using Attribute = std::variant<std::int64_t, float, std::string,
+                               std::vector<std::int64_t>, std::vector<float>,
+                               std::vector<std::string>, Initializer>;
 
 struct Node {
     std::size_t index = 0;
@@ -74,6 +74,9 @@ std::size_t checked_element_count(std::span<const std::int32_t> shape,
                                   std::string_view context, bool allow_empty = false);
 void validate_data_shape(std::span<const std::int32_t> shape, std::string_view context);
 void set_output_shape(Graph& graph, const Node& node, std::size_t output_index, Shape shape);
+void set_output_info(Graph& graph, const Node& node, std::size_t output_index, Shape shape,
+                     std::int32_t element_type);
+void register_constant(Graph& graph, const Node& node, Initializer initializer);
 [[noreturn]] void node_error(const Node& node, std::string_view message);
 
 }

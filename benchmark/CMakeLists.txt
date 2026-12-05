@@ -30,3 +30,17 @@ if(BENCHMARK_DEPTH GREATER_EQUAL 5)
 endif()
 
 halide_onnx_stage_ffmpeg(halide_onnx_benchmark)
+
+halide_onnx_add_model(NAME abcurve_hazard MODEL "${PROJECT_SOURCE_DIR}/models/abcurve/hazard.onnx")
+halide_onnx_add_model(NAME abcurve_brake MODEL "${PROJECT_SOURCE_DIR}/models/abcurve/brake.onnx")
+halide_onnx_add_model(NAME abcurve_choice_split MODEL "${PROJECT_SOURCE_DIR}/models/abcurve/choice_split.onnx")
+halide_onnx_add_model(NAME abcurve_motor MODEL "${PROJECT_SOURCE_DIR}/models/abcurve/motor.onnx")
+
+add_executable(halide_onnx_abcurve_benchmark abcurve_benchmark.cpp)
+target_link_libraries(halide_onnx_abcurve_benchmark PRIVATE
+    halide_onnx_runtime
+    abcurve_hazard_cpu_model abcurve_hazard_cuda_model
+    abcurve_brake_cpu_model abcurve_brake_cuda_model
+    abcurve_choice_split_cpu_model abcurve_choice_split_cuda_model
+    abcurve_motor_cpu_model abcurve_motor_cuda_model)
+halide_onnx_stage_halide(halide_onnx_abcurve_benchmark)

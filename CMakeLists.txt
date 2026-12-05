@@ -119,11 +119,22 @@ add_library(halide_onnx_compiler STATIC
     src/emitters/inference.cpp
     src/emitters/activation.cpp
     src/emitters/add.cpp
+    src/emitters/concat.cpp
+    src/emitters/constant.cpp
     src/emitters/conv.cpp
+    src/emitters/expand.cpp
+    src/emitters/gemm.cpp
+    src/emitters/gather.cpp
+    src/emitters/gru.cpp
+    src/emitters/matmul.cpp
     src/emitters/maxpool.cpp
+    src/emitters/mul.cpp
+    src/emitters/slice.cpp
     src/emitters/reshape.cpp
     src/emitters/resize.cpp
-    src/emitters/transpose.cpp)
+    src/emitters/shape.cpp
+    src/emitters/transpose.cpp
+    src/emitters/unsqueeze.cpp)
 target_link_libraries(halide_onnx_compiler
     PUBLIC halide_onnx_options Halide::Halide
     PRIVATE halide_onnx_windows_job halide_onnx_sha256 halide_onnx_hxm)

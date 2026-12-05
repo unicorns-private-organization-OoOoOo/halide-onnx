@@ -452,6 +452,8 @@ struct NamedAttribute {
     std::size_t offset;
 };
 
+Initializer parse_tensor(ProtoReader reader, bool require_name);
+
 NamedAttribute parse_attribute(ProtoReader reader) {
     const auto start = reader.offset();
     std::string name;
@@ -462,6 +464,7 @@ NamedAttribute parse_attribute(ProtoReader reader) {
     std::vector<float> floats;
     std::vector<std::int64_t> ints;
     std::vector<std::string> strings;
+    std::optional<Initializer> tensor_value;
     unsigned payloads = 0;
     std::optional<std::size_t> unsupported_offset;
     std::string_view unsupported;
@@ -487,6 +490,11 @@ NamedAttribute parse_attribute(ProtoReader reader) {
             scalar_string = reader.string();
             payloads |= 4;
             break;
+        case 5:
+            reader.require(field, ProtoWire::Bytes);
+            tensor_value = parse_tensor(reader.submessage(), false);
+            payloads |= 64;
+            break;
         case 7:
             read_floats(reader, field, floats);
             payloads |= 8;
@@ -510,7 +518,6 @@ NamedAttribute parse_attribute(ProtoReader reader) {
             unsupported_offset = field.offset;
             unsupported = "ref_attr_name is unsupported";
             break;
-        case 5:
         case 6:
         case 10:
         case 11:
@@ -521,7 +528,7 @@ NamedAttribute parse_attribute(ProtoReader reader) {
             reader.require(field, ProtoWire::Bytes);
             skip_message(reader.submessage());
             unsupported_offset = field.offset;
-            unsupported = "tensor, graph, sparse-tensor and type-valued attributes are unsupported";
+            unsupported = "graph, sparse-tensor and type-valued attributes are unsupported";
             break;
         default:
             reader.skip(field);
@@ -543,6 +550,7 @@ NamedAttribute parse_attribute(ProtoReader reader) {
     case 1: expected = 1; break;
     case 2: expected = 2; break;
     case 3: expected = 4; break;
+    case 4: expected = 64; break;
     case 6: expected = 8; break;
     case 7: expected = 16; break;
     case 8: expected = 32; break;
@@ -552,13 +560,14 @@ NamedAttribute parse_attribute(ProtoReader reader) {
     if ((payloads & ~expected) != 0) {
         ProtoReader::fail_at(start, prefix + "payload fields conflict with its type discriminator");
     }
-    if (expected <= 4 && (payloads & expected) == 0) {
+    if ((expected <= 4 || expected == 64) && (payloads & expected) == 0) {
         ProtoReader::fail_at(start, prefix + "missing scalar payload");
     }
     switch (*type) {
     case 1: return {std::move(name), scalar_float, start};
     case 2: return {std::move(name), scalar_int, start};
     case 3: return {std::move(name), std::move(scalar_string), start};
+    case 4: return {std::move(name), std::move(*tensor_value), start};
     case 6: return {std::move(name), std::move(floats), start};
     case 7: return {std::move(name), std::move(ints), start};
     case 8: return {std::move(name), std::move(strings), start};
@@ -566,7 +575,7 @@ NamedAttribute parse_attribute(ProtoReader reader) {
     ProtoReader::fail_at(start, prefix + "unsupported type discriminator");
 }
 
-Initializer parse_initializer(ProtoReader reader) {
+Initializer parse_tensor(ProtoReader reader, bool require_name) {
     const auto start = reader.offset();
     Initializer initializer;
     std::optional<std::int32_t> data_type;
@@ -651,8 +660,8 @@ Initializer parse_initializer(ProtoReader reader) {
             break;
         }
     }
-    const auto prefix = "initializer '" + initializer.name + "': ";
-    if (initializer.name.empty()) {
+    const auto prefix = require_name ? ("initializer '" + initializer.name + "': ") : std::string("tensor attribute: ");
+    if (require_name && initializer.name.empty()) {
         ProtoReader::fail_at(start, "TensorProto initializer has no nonempty name");
     }
     if (unsupported_offset) {
@@ -706,6 +715,10 @@ Initializer parse_initializer(ProtoReader reader) {
         initializer.values = std::move(ints);
     }
     return initializer;
+}
+
+Initializer parse_initializer(ProtoReader reader) {
+    return parse_tensor(reader, true);
 }
 
 std::string node_prefix(const Node& node) {

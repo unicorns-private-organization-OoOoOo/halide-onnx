@@ -1074,6 +1074,136 @@ void test_other_math(TestSuite& suite, const RunOptions& options) {
 
     run_resize(suite, options, Shape{1, 2, 4, 5}, 2, 2, false, false, false, 34);
     run_resize(suite, options, Shape{1, 2, 3, 1}, 2, 3, true, true, true, 35);
+    run_case(suite, "gemm transB alpha beta", [&] {
+        Draft draft;
+        draft.input("A", Shape{1, 3}, {1.0f, -2.0f, 3.0f});
+        draft.f32("B", Shape{2, 3}, {0.5f, 1.0f, -1.0f, 2.0f, 0.0f, 1.5f});
+        draft.f32("C", Shape{2}, {0.25f, -0.5f});
+        draft.op("Gemm", {"A", "B", "C"}, {"Y"},
+                 {{"transB", std::int64_t{1}}, {"alpha", 2.0f}, {"beta", 0.5f}}, "gemm");
+        draft.output("Y");
+        auto evaluation = prepare(draft, options);
+        check_outputs("gemm transB alpha beta", evaluation,
+                      {ExpectedOutput{"Y", Shape{1, 2}, {-8.875f, 12.75f}}}, true,
+                      options.backend == Backend::Cuda);
+    });
+
+    run_case(suite, "mul clip exp", [&] {
+        Draft draft;
+        draft.input("X", Shape{1, 4}, {-2.0f, 0.0f, 0.5f, 3.0f});
+        draft.f32("S", Shape{1}, {2.0f});
+        draft.op("Constant", {}, {"LO"}, {{"value", Initializer{"LO", Shape{}, std::vector<float>{-1.0f}}}}, "c_lo");
+        draft.op("Constant", {}, {"HI"}, {{"value", Initializer{"HI", Shape{}, std::vector<float>{1.0f}}}}, "c_hi");
+        draft.op("Clip", {"X", "LO", "HI"}, {"C"}, {}, "clip");
+        draft.op("Mul", {"C", "S"}, {"M"}, {}, "mul");
+        draft.op("Exp", {"M"}, {"Y"}, {}, "exp");
+        draft.output("Y");
+        auto evaluation = prepare(draft, options);
+        check_outputs("mul clip exp", evaluation,
+                      {ExpectedOutput{"Y", Shape{1, 4},
+                                      {std::exp(-2.0f), 1.0f, std::exp(1.0f), std::exp(2.0f)}}},
+                      false, options.backend == Backend::Cuda);
+    });
+
+    run_case(suite, "matmul 3d broadcast", [&] {
+        Draft draft;
+        draft.input("A", Shape{1, 2, 3}, {1.0f, 2.0f, 3.0f, -1.0f, 0.5f, 2.0f});
+        draft.f32("B", Shape{3, 2}, {1.0f, 0.0f, 0.5f, 2.0f, -1.0f, 1.0f});
+        draft.op("MatMul", {"A", "B"}, {"Y"}, {}, "matmul");
+        draft.output("Y");
+        auto evaluation = prepare(draft, options);
+        check_outputs("matmul 3d broadcast", evaluation,
+                      {ExpectedOutput{"Y", Shape{1, 2, 2}, {-1.0f, 7.0f, -2.75f, 3.0f}}}, true,
+                      options.backend == Backend::Cuda);
+    });
+
+    run_case(suite, "slice gather unsqueeze concat expand", [&] {
+        Draft draft;
+        draft.graph.opset = 17;
+        draft.input("X", Shape{2, 4}, {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f});
+        draft.i64("starts", Shape{1}, {1});
+        draft.i64("ends", Shape{1}, {3});
+        draft.i64("axes", Shape{1}, {1});
+        draft.i64("steps", Shape{1}, {1});
+        draft.op("Slice", {"X", "starts", "ends", "axes", "steps"}, {"S"}, {}, "slice");
+        draft.i64("idx", Shape{}, {1});
+        draft.op("Gather", {"S", "idx"}, {"G"}, {{"axis", std::int64_t{0}}}, "gather");
+        draft.i64("u_axes", Shape{1}, {0});
+        draft.op("Unsqueeze", {"G", "u_axes"}, {"U"}, {}, "unsqueeze");
+        draft.i64("e_shape", Shape{2}, {2, 2});
+        draft.op("Expand", {"U", "e_shape"}, {"E"}, {}, "expand");
+        draft.op("Concat", {"S", "E"}, {"Y"}, {{"axis", std::int64_t{1}}}, "concat");
+        draft.output("Y");
+        auto evaluation = prepare(draft, options);
+        check_outputs("slice gather unsqueeze concat expand", evaluation,
+                      {ExpectedOutput{"Y", Shape{2, 4}, {2.0f, 3.0f, 6.0f, 7.0f, 6.0f, 7.0f, 6.0f, 7.0f}}},
+                      true, options.backend == Backend::Cuda);
+    });
+
+    run_case(suite, "shape constant fold", [&] {
+        Draft draft;
+        draft.graph.opset = 17;
+        draft.input("X", Shape{2, 3, 4}, fill_dyadic(Shape{2, 3, 4}, 50));
+        draft.op("Shape", {"X"}, {"S"}, {}, "shape");
+        draft.i64("idx", Shape{}, {1});
+        draft.op("Gather", {"S", "idx"}, {"G"}, {{"axis", std::int64_t{0}}}, "gather");
+        draft.i64("u_axes", Shape{1}, {0});
+        draft.op("Unsqueeze", {"G", "u_axes"}, {"U"}, {}, "unsqueeze");
+        draft.i64("tail", Shape{1}, {8});
+        draft.op("Concat", {"U", "tail"}, {"T"}, {{"axis", std::int64_t{0}}}, "concat");
+        draft.op("Reshape", {"X", "T"}, {"Y"}, {}, "reshape");
+        draft.output("Y");
+        auto evaluation = prepare(draft, options);
+        check_outputs("shape constant fold", evaluation,
+                      {ExpectedOutput{"Y", Shape{3, 8}, fill_dyadic(Shape{2, 3, 4}, 50)}},
+                      true, options.backend == Backend::Cuda);
+    });
+
+    run_case(suite, "gru forward lbr1", [&] {
+        Draft draft;
+        draft.input("X", Shape{2, 1, 2}, {0.5f, -0.5f, 1.0f, 0.25f});
+        draft.f32("W", Shape{1, 6, 2}, {
+            0.1f, 0.2f, -0.3f, 0.4f,
+            0.5f, -0.1f, 0.2f, 0.3f,
+            -0.2f, 0.6f, 0.4f, -0.5f
+        });
+        draft.f32("R", Shape{1, 6, 2}, {
+            0.2f, -0.1f, 0.3f, 0.2f,
+            -0.4f, 0.5f, 0.1f, -0.2f,
+            0.3f, 0.1f, -0.2f, 0.4f
+        });
+        draft.f32("B", Shape{1, 12}, {
+            0.1f, -0.1f, 0.05f, 0.0f, -0.05f, 0.1f,
+            0.0f, 0.05f, -0.05f, 0.1f, 0.02f, -0.02f
+        });
+        draft.op("GRU", {"X", "W", "R", "B"}, {"Y", "Yh"},
+                 {{"hidden_size", std::int64_t{2}}, {"linear_before_reset", std::int64_t{1}}}, "gru");
+        draft.output("Yh");
+        auto evaluation = prepare(draft, options);
+        const float x[2][2] = {{0.5f, -0.5f}, {1.0f, 0.25f}};
+        const float W[6][2] = {{0.1f, 0.2f}, {-0.3f, 0.4f}, {0.5f, -0.1f}, {0.2f, 0.3f}, {-0.2f, 0.6f}, {0.4f, -0.5f}};
+        const float R[6][2] = {{0.2f, -0.1f}, {0.3f, 0.2f}, {-0.4f, 0.5f}, {0.1f, -0.2f}, {0.3f, 0.1f}, {-0.2f, 0.4f}};
+        const float Wb[6] = {0.1f, -0.1f, 0.05f, 0.0f, -0.05f, 0.1f};
+        const float Rb[6] = {0.0f, 0.05f, -0.05f, 0.1f, 0.02f, -0.02f};
+        float h[2] = {0.0f, 0.0f};
+        auto sig = [](float v) { return 1.0f / (1.0f + std::exp(-v)); };
+        for (int t = 0; t < 2; ++t) {
+            float xw[6]{}, hr[6]{};
+            for (int i = 0; i < 6; ++i) {
+                xw[i] = Wb[i] + x[t][0] * W[i][0] + x[t][1] * W[i][1];
+                hr[i] = Rb[i] + h[0] * R[i][0] + h[1] * R[i][1];
+            }
+            for (int j = 0; j < 2; ++j) {
+                float z = sig(xw[j] + hr[j]);
+                float r = sig(xw[2 + j] + hr[2 + j]);
+                float n = std::tanh(xw[4 + j] + r * hr[4 + j]);
+                h[j] = (1.0f - z) * n + z * h[j];
+            }
+        }
+        check_outputs("gru forward lbr1", evaluation,
+                      {ExpectedOutput{"Yh", Shape{1, 1, 2}, {h[0], h[1]}}},
+                      true, options.backend == Backend::Cuda);
+    });
 }
 
 void test_shared_initializer(TestSuite& suite, const RunOptions& options) {

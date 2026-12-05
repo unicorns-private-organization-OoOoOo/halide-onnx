@@ -995,7 +995,7 @@ void test_model_rejection(FixtureTests& tests) {
     feature = activation();
     feature.nodes[0].text(8, "");
     tests.accept("empty Node overload remains a default operator", feature);
-    for (const auto op : {"Identity", "MatMul", "Constant", "If"}) {
+    for (const auto op : {"Identity", "Loop", "Scan", "If"}) {
         auto fixture = activation(op);
         tests.reject("unsupported operator " + std::string(op), fixture, op);
     }

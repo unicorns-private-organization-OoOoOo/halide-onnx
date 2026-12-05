@@ -11,7 +11,7 @@
 namespace halide_onnx::compiler {
 namespace {
 
-constexpr std::array<Operator, 8> operators{{
+constexpr std::array<Operator, 21> operators{{
     {"Relu", infer_relu, emit_relu},
     {"Sigmoid", infer_sigmoid, emit_sigmoid},
     {"Add", infer_add, emit_add},
@@ -20,9 +20,22 @@ constexpr std::array<Operator, 8> operators{{
     {"Reshape", infer_reshape, emit_reshape},
     {"Resize", infer_resize, emit_resize},
     {"Transpose", infer_transpose, emit_transpose},
+    {"Constant", infer_constant, emit_constant},
+    {"Gemm", infer_gemm, emit_gemm},
+    {"Mul", infer_mul, emit_mul},
+    {"Exp", infer_exp, emit_exp},
+    {"Clip", infer_clip, emit_clip},
+    {"Gather", infer_gather, emit_gather},
+    {"Slice", infer_slice, emit_slice},
+    {"MatMul", infer_matmul, emit_matmul},
+    {"Unsqueeze", infer_unsqueeze, emit_unsqueeze},
+    {"Shape", infer_shape, emit_shape},
+    {"Concat", infer_concat, emit_concat},
+    {"Expand", infer_expand, emit_expand},
+    {"GRU", infer_gru, emit_gru},
 }};
 
-using NameSet = std::unordered_set<std::string_view, NameHash, std::equal_to<>>;
+using NameSet = std::unordered_set<std::string, NameHash, std::equal_to<>>;
 
 [[noreturn]] void fail(std::string_view context, std::string_view message) {
     throw std::runtime_error(std::string(context) + ": " + std::string(message));
@@ -264,20 +277,44 @@ void validate_data_shape(std::span<const std::int32_t> shape, std::string_view c
     }
 }
 
-void set_output_shape(Graph& graph, const Node& node, std::size_t output_index, Shape shape) {
+void set_output_info(Graph& graph, const Node& node, std::size_t output_index, Shape shape,
+                     std::int32_t element_type) {
     if (output_index >= node.outputs.size() || node.outputs[output_index].empty()) {
         node_error(node, "cannot infer an omitted output[" + std::to_string(output_index) + "]");
     }
     const auto& name = node.outputs[output_index];
     try {
-        validate_data_shape(shape, name);
+        if (shape.size() > 255) {
+            fail(name, "tensor rank exceeds the limit of 255");
+        }
+        if (checked_element_count(shape, name, true) >
+            static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max())) {
+            fail(name, "tensor element count exceeds int32 indexing");
+        }
         auto& info = graph.tensors[name];
-        check_metadata(info, name, 1, shape);
-        info.element_type = 1;
+        check_metadata(info, name, element_type, shape);
+        info.element_type = element_type;
         info.shape = std::move(shape);
     } catch (const std::runtime_error& error) {
         node_error(node, error.what());
     }
+}
+
+void set_output_shape(Graph& graph, const Node& node, std::size_t output_index, Shape shape) {
+    set_output_info(graph, node, output_index, std::move(shape), 1);
+}
+
+void register_constant(Graph& graph, const Node& node, Initializer initializer) {
+    const auto& name = initializer.name;
+    if (name.empty()) {
+        node_error(node, "cannot register constant with empty name");
+    }
+    const std::int32_t element_type = std::holds_alternative<std::vector<float>>(initializer.values) ? 1 : 7;
+    auto shape = initializer.shape;
+    set_output_info(graph, node, 0, std::move(shape), element_type);
+    const auto index = graph.initializers.size();
+    graph.initializer_indices.emplace(name, index);
+    graph.initializers.push_back(std::move(initializer));
 }
 
 [[noreturn]] void node_error(const Node& node, std::string_view message) {
