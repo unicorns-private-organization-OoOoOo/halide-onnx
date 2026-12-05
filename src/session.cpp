@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <fstream>
 #include <limits>
@@ -160,6 +161,19 @@ void install_cuda_stream_hook()
     std::call_once(once, [] {
         prev_cuda_get_stream = halide_set_cuda_get_stream(session_cuda_get_stream);
         halide_reuse_device_allocations(nullptr, true);
+        // Halide's CUDA runtime JIT-compiles every kernel with a 64-register cap unless this is set; the
+        // compiler's register-resident schedules (e.g. the GRU recurrence) spill badly under that cap. Lift it to
+        // the hardware limit so ptxas allocates naturally, but respect an explicit user setting.
+#ifdef _WIN32
+        char* existing = nullptr;
+        std::size_t length = 0;
+        if (_dupenv_s(&existing, &length, "HL_CUDA_JIT_MAX_REGISTERS") == 0 && existing == nullptr) {
+            _putenv_s("HL_CUDA_JIT_MAX_REGISTERS", "255");
+        }
+        std::free(existing);
+#else
+        setenv("HL_CUDA_JIT_MAX_REGISTERS", "255", 0);
+#endif
     });
 }
 
