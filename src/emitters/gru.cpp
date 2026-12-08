@@ -441,6 +441,25 @@ int cpu_accumulator_block(int rows) {
     return 8;
 }
 
+// Constant weights reach the pipeline dense in their physical layout (the session binds them that way, and so does
+// the compiler's own backing). Stating the extents and strides lets LLVM address rows with constant displacements
+// instead of carrying runtime strides through the inner loops.
+Halide::ImageParam dense_initializer(Builder& builder, const std::string& name, WeightLayout layout) {
+    Halide::ImageParam param = builder.initializer_param(name, layout);
+    for (const auto& binding : builder.weight_bindings()) {
+        if (binding.parameter.name() != param.name()) {
+            continue;
+        }
+        int stride = 1;
+        for (int d = 0; d < param.dimensions(); ++d) {
+            const int extent = binding.shape[binding.shape.size() - 1 - static_cast<std::size_t>(d)];
+            param.dim(d).set_bounds(0, extent).set_stride(stride);
+            stride *= extent;
+        }
+    }
+    return param;
+}
+
 // Inlines `x` and, transitively, the producers that feed nothing but it (an input layer computed element for
 // element), so the one reader computes them where it stages X instead of separate kernels writing X first.
 // Stops at funcs with updates, recorded dots, pipeline outputs and funcs something else is placed inside.
@@ -564,16 +583,20 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
     const auto r_func = builder.func(node.inputs[2]);
     const bool is_cpu = builder.backend() == halide_onnx::Backend::Cpu;
 
+    const auto is_constant_weight = [&](const std::string& name) {
+        const auto* weights = find_initializer(builder.graph(), name);
+        return weights != nullptr && weights->shape.size() == 3 && weights->shape[0] == 1 &&
+               std::holds_alternative<std::vector<float>>(weights->values);
+    };
+
     const bool pack_cpu_8 = is_cpu && (3 * h) % 8 == 0;
     Halide::Func w_packed;
     Halide::Func r_packed;
     if (pack_cpu_8) {
         const auto packed = [&](const std::string& name, const Halide::Func& raw, std::string_view role) {
-            const auto* weights = find_initializer(builder.graph(), name);
-            if (weights != nullptr && weights->shape.size() == 3 && weights->shape[0] == 1 &&
-                std::holds_alternative<std::vector<float>>(weights->values)) {
+            if (is_constant_weight(name)) {
                 // Constant weights: interleaved once at compile time instead of on every run.
-                return Halide::Func(builder.initializer_param(name, WeightLayout::PackedRows8));
+                return Halide::Func(dense_initializer(builder, name, WeightLayout::PackedRows8));
             }
             Halide::Func runtime = builder.make_helper(owner, role);
             Halide::Var in8("gru_in8"), k8("gru_k8"), out8("gru_out8");
@@ -593,11 +616,6 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
     Halide::Func w_t;
     // Gate-row-major view of a [1, G, K] weight: constant weights are transposed at compile time ([K, G]);
     // otherwise the schedule materializes the transposed copy.
-    const auto is_constant_weight = [&](const std::string& name) {
-        const auto* weights = find_initializer(builder.graph(), name);
-        return weights != nullptr && weights->shape.size() == 3 && weights->shape[0] == 1 &&
-               std::holds_alternative<std::vector<float>>(weights->values);
-    };
     const bool pretransposed = !is_cpu && is_constant_weight(node.inputs[1]) && is_constant_weight(node.inputs[2]);
     const auto gate_major = [&](const std::string& name, const Halide::Func& raw) {
         if (pretransposed) {
@@ -641,23 +659,33 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
             if (pack_cpu_8) {
                 Halide::Var gh_out("gh_out"), gh_in("gh_in");
                 part.split(gh, gh_out, gh_in, 8).vectorize(gh_in, 8);
-                // Each task owns a block of gate rows for a chunk of time steps: its W block (rows x input channels)
-                // stays in L1 across the chunk, and its 8-wide accumulators stay in registers across the channel
-                // loop. Many small tasks let the calling thread start at once and the pool's threads join as they
-                // wake. The zero fill is not worth a parallel loop.
+                // Each task owns a block of gate rows for a chunk of time steps, so its W block (rows x input channels)
+                // stays in L1 across the chunk. Many small tasks let the calling thread start at once and the pool's
+                // threads join as they wake. The zero fill is not worth a parallel loop.
                 const int block = (3 * h) % 48 == 0 ? 48 : cpu_accumulator_block(3 * h);
                 constexpr int steps_per_task = 10;
                 Halide::Var t_out("t_out"), t_in("t_in"), task("gru_task");
-                part.update()
-                    .split(gh, gh_out, gh_in, block)
-                    .split(t, t_out, t_in, steps_per_task, Halide::TailStrategy::GuardWithIf)
-                    .reorder(gh_in, rk, t_in, b, gh_out, t_out)
-                    .fuse(gh_out, t_out, task)
-                    .vectorize(gh_in, 8)
-                    .parallel(task);
-                if (block > 8) {
-                    part.update().unroll(gh_in);
+                auto update = part.update();
+                update.split(gh, gh_out, gh_in, block)
+                    .split(t, t_out, t_in, steps_per_task, Halide::TailStrategy::GuardWithIf);
+                if (block % 16 == 0) {
+                    // Register tile of 16 rows x 5 steps: ten accumulators, and each channel loads two W vectors and
+                    // five X values for ten FMAs, so the FMA ports rather than the loads set the pace.
+                    Halide::Var gh_mid("gh_mid"), gh_reg("gh_reg"), t_mid("t_mid"), t_reg("t_reg");
+                    update.split(gh_in, gh_mid, gh_reg, 16)
+                        .split(t_in, t_mid, t_reg, 5)
+                        .reorder(gh_reg, t_reg, rk, gh_mid, t_mid, b, gh_out, t_out)
+                        .vectorize(gh_reg, 8)
+                        .unroll(gh_reg)
+                        .unroll(t_reg);
+                } else {
+                    // A block of 8-wide accumulators stays in registers across the channel loop.
+                    update.reorder(gh_in, rk, t_in, b, gh_out, t_out).vectorize(gh_in, 8);
+                    if (block > 8) {
+                        update.unroll(gh_in);
+                    }
                 }
+                update.fuse(gh_out, t_out, task).parallel(task);
             } else {
                 if (3 * h >= 8) {
                     part.vectorize(gh, 8);
@@ -863,7 +891,9 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         h_curr(j, b) = ort::add(ort::mul(ort::sub(1.0f, z_gate), n_gate), ort::mul(z_gate, h_prev(j, b)));
         h_curr.compute_root();
         if (h >= 8) {
-            h_curr.vectorize(j, 8);
+            // Each vector of gates is one long dependent chain (logistic, then two rational tanh); 48 lanes hand the
+            // core six independent chains to overlap instead of one.
+            h_curr.vectorize(j, h >= 48 ? 48 : h >= 32 ? 32 : h >= 16 ? 16 : 8);
         }
         if (emit_y) {
             y_steps.push_back(h_curr);
