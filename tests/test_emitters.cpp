@@ -340,6 +340,80 @@ std::vector<float> unary_oracle(const std::vector<float>& input, bool sigmoid) {
     return output;
 }
 
+// Multiples of 1/32 in [-15/32, 15/32] repeating every 31 elements (fill_dyadic repeats every 8, so a matrix with
+// rows a multiple of 8 long would have identical rows). Products are multiples of 1/1024, so dot products of thousands
+// of terms are exact in float in any summation order.
+std::vector<float> fill_varied(const Shape& shape, int salt, float scale = 1.0f) {
+    std::vector<float> values(element_count(shape));
+    for (std::size_t index = 0; index < values.size(); ++index) {
+        const auto mixed = (index * 7 + static_cast<std::size_t>(salt) * 13) % 31;
+        values[index] = scale * static_cast<float>(static_cast<int>(mixed) - 15) / 32.0f;
+    }
+    return values;
+}
+
+// alpha * A B + beta * C in double for A [M, K], B [K, N] (or [N, K] with trans_b), C broadcast from [N] or [M, N].
+std::vector<float> gemm_oracle(const std::vector<float>& a, const std::vector<float>& b, const std::vector<float>* c,
+                               int m, int k, int n, bool trans_b, float alpha, float beta) {
+    std::vector<float> output(static_cast<std::size_t>(m) * static_cast<std::size_t>(n));
+    for (int row = 0; row < m; ++row) {
+        for (int column = 0; column < n; ++column) {
+            double sum = 0.0;
+            for (int index = 0; index < k; ++index) {
+                const int b_index = trans_b ? column * k + index : index * n + column;
+                sum += static_cast<double>(a[static_cast<std::size_t>(row * k + index)]) *
+                       b[static_cast<std::size_t>(b_index)];
+            }
+            double value = alpha * sum;
+            if (c != nullptr) {
+                const int c_index = c->size() == static_cast<std::size_t>(n) ? column : row * n + column;
+                value += static_cast<double>(beta) * (*c)[static_cast<std::size_t>(c_index)];
+            }
+            output[static_cast<std::size_t>(row * n + column)] = static_cast<float>(value);
+        }
+    }
+    return output;
+}
+
+// ONNX GRU in double: forward, linear_before_reset = 1, sigmoid/tanh, batch 1. Returns Y as [seq, 1, 1, hidden].
+std::vector<float> gru_oracle(const std::vector<float>& x, const std::vector<float>& w, const std::vector<float>& r,
+                              const std::vector<float>* bias, const std::vector<float>* h0, int seq, int input,
+                              int hidden) {
+    const auto size = [](int value) { return static_cast<std::size_t>(value); };
+    const auto b = [&](int index) { return bias != nullptr ? static_cast<double>((*bias)[size(index)]) : 0.0; };
+    const auto sigmoid = [](double v) { return 1.0 / (1.0 + std::exp(-v)); };
+    std::vector<double> h(size(hidden), 0.0);
+    if (h0 != nullptr) {
+        h.assign(h0->begin(), h0->end());
+    }
+    std::vector<double> xw(size(3 * hidden)), hr(size(3 * hidden)), next(size(hidden));
+    std::vector<float> y;
+    y.reserve(size(seq * hidden));
+    for (int t = 0; t < seq; ++t) {
+        for (int g = 0; g < 3 * hidden; ++g) {
+            xw[size(g)] = b(g);
+            for (int i = 0; i < input; ++i) {
+                xw[size(g)] += static_cast<double>(x[size(t * input + i)]) * w[size(g * input + i)];
+            }
+            hr[size(g)] = b(3 * hidden + g);
+            for (int i = 0; i < hidden; ++i) {
+                hr[size(g)] += h[size(i)] * r[size(g * hidden + i)];
+            }
+        }
+        for (int j = 0; j < hidden; ++j) {
+            const double z = sigmoid(xw[size(j)] + hr[size(j)]);
+            const double reset = sigmoid(xw[size(hidden + j)] + hr[size(hidden + j)]);
+            const double candidate = std::tanh(xw[size(2 * hidden + j)] + reset * hr[size(2 * hidden + j)]);
+            next[size(j)] = (1.0 - z) * candidate + z * h[size(j)];
+        }
+        h = next;
+        for (const double value : h) {
+            y.push_back(static_cast<float>(value));
+        }
+    }
+    return y;
+}
+
 Shape broadcast_shape(const Shape& left, const Shape& right) {
     const auto rank = std::max(left.size(), right.size());
     Shape output(rank);
@@ -1213,6 +1287,130 @@ void test_other_math(TestSuite& suite, const RunOptions& options) {
     });
 }
 
+// Gemm, MatMul and GRU through each backend's distinct paths. CUDA: unrolled dots with constant or runtime B (recorded
+// for refine_gpu_dots once k >= 16), RDom reductions past max_unrolled_dot, the GRU with compile-time transposed or
+// runtime weights. CPU: one or several 256-wide k blocks, column-blocked and row-vectorized (narrow) outputs, packed
+// constant or runtime GRU weights. The Gemm/MatMul operands keep every summation order exact.
+void test_dots_and_gru(TestSuite& suite, const RunOptions& options) {
+    struct GemmCase {
+        const char* name;
+        int m;
+        int k;
+        int n;
+        bool trans_b;
+        bool runtime_b;
+        bool full_bias;
+        float alpha;
+        float beta;
+    };
+    const GemmCase gemms[] = {
+        {"gemm transB bias k96", 1, 96, 64, true, false, false, 1.0f, 1.0f},
+        {"gemm alpha beta k300", 3, 300, 40, false, false, true, 2.0f, 0.5f},
+        {"gemm runtime transB", 2, 20, 16, true, true, false, 1.0f, 1.0f},
+        {"gemm narrow n2", 9, 32, 2, true, false, false, 1.0f, 1.0f},
+    };
+    int salt = 100;
+    for (const auto& item : gemms) {
+        const Shape a_shape{item.m, item.k};
+        const Shape b_shape = item.trans_b ? Shape{item.n, item.k} : Shape{item.k, item.n};
+        const Shape c_shape = item.full_bias ? Shape{item.m, item.n} : Shape{item.n};
+        const auto a = fill_varied(a_shape, salt);
+        const auto b = fill_varied(b_shape, salt + 1);
+        const auto c = fill_varied(c_shape, salt + 2);
+        salt += 3;
+        Draft draft;
+        draft.input("A", a_shape, a);
+        if (item.runtime_b) {
+            draft.input("B", b_shape, b);
+        } else {
+            draft.f32("B", b_shape, b);
+        }
+        draft.f32("C", c_shape, c);
+        draft.op("Gemm", {"A", "B", "C"}, {"Y"},
+                 {{"transB", std::int64_t{item.trans_b ? 1 : 0}}, {"alpha", item.alpha}, {"beta", item.beta}}, "gemm");
+        draft.output("Y");
+        check_model(suite, item.name, std::move(draft), options,
+                    {ExpectedOutput{"Y", Shape{item.m, item.n},
+                                    gemm_oracle(a, b, &c, item.m, item.k, item.n, item.trans_b, item.alpha, item.beta)}},
+                    true);
+    }
+
+    struct MatMulCase {
+        const char* name;
+        Shape a_shape;
+        int n;
+    };
+    const MatMulCase matmuls[] = {
+        {"matmul k9 n96 rows70", Shape{1, 70, 9}, 96},
+        {"matmul k64 n1 rows16", Shape{1, 16, 64}, 1},
+        {"matmul k300 batch2", Shape{2, 5, 300}, 12},
+    };
+    for (const auto& item : matmuls) {
+        const int k = item.a_shape.back();
+        const int rows = static_cast<int>(element_count(item.a_shape)) / k;
+        const Shape b_shape{k, item.n};
+        Shape y_shape = item.a_shape;
+        y_shape.back() = item.n;
+        const auto a = fill_varied(item.a_shape, salt);
+        const auto b = fill_varied(b_shape, salt + 1);
+        salt += 2;
+        Draft draft;
+        draft.input("A", item.a_shape, a);
+        draft.f32("B", b_shape, b);
+        draft.op("MatMul", {"A", "B"}, {"Y"}, {}, "matmul");
+        draft.output("Y");
+        check_model(suite, item.name, std::move(draft), options,
+                    {ExpectedOutput{"Y", y_shape, gemm_oracle(a, b, nullptr, rows, k, item.n, false, 1.0f, 0.0f)}},
+                    true);
+    }
+
+    // One graph output per case (the CUDA harness realizes a single caller-owned output): Y, or Yh alone.
+    const auto gru_case = [&](const std::string& name, int seq, int input, int hidden, bool runtime_weights,
+                              bool bias_and_h0, bool yh_only, int gru_salt) {
+        run_case(suite, name, [&] {
+            const Shape x_shape{seq, 1, input};
+            const Shape w_shape{1, 3 * hidden, input};
+            const Shape r_shape{1, 3 * hidden, hidden};
+            const Shape b_shape{1, 6 * hidden};
+            const Shape h_shape{1, 1, hidden};
+            const auto x = fill_varied(x_shape, gru_salt, 2.0f);
+            const auto w = fill_varied(w_shape, gru_salt + 1, 0.5f);
+            const auto r = fill_varied(r_shape, gru_salt + 2, 0.25f);
+            const auto bias = fill_varied(b_shape, gru_salt + 3, 0.25f);
+            const auto h0 = fill_varied(h_shape, gru_salt + 4);
+            Draft draft;
+            draft.input("X", x_shape, x);
+            if (runtime_weights) {
+                draft.input("W", w_shape, w);
+                draft.input("R", r_shape, r);
+            } else {
+                draft.f32("W", w_shape, w);
+                draft.f32("R", r_shape, r);
+            }
+            std::vector<std::string> inputs{"X", "W", "R"};
+            if (bias_and_h0) {
+                draft.f32("B", b_shape, bias);
+                draft.input("H0", h_shape, h0);
+                inputs = {"X", "W", "R", "B", "", "H0"};
+            }
+            draft.op("GRU", inputs, yh_only ? std::vector<std::string>{"Y", "Yh"} : std::vector<std::string>{"Y"},
+                     {{"hidden_size", std::int64_t{hidden}}, {"linear_before_reset", std::int64_t{1}}}, "gru");
+            draft.output(yh_only ? "Yh" : "Y");
+            const auto y = gru_oracle(x, w, r, bias_and_h0 ? &bias : nullptr, bias_and_h0 ? &h0 : nullptr, seq, input,
+                                      hidden);
+            auto evaluation = prepare(draft, options);
+            // Tolerance: the CUDA gates use approximate intrinsics, the CPU gates ONNX Runtime's rational
+            // approximations.
+            check_outputs(name, evaluation,
+                          {yh_only ? ExpectedOutput{"Yh", h_shape, std::vector<float>(y.end() - hidden, y.end())}
+                                   : ExpectedOutput{"Y", Shape{seq, 1, 1, hidden}, y}},
+                          false, options.backend == Backend::Cuda);
+        });
+    };
+    gru_case("gru h32 seq12 bias h0", 12, 10, 32, false, true, false, 130);
+    gru_case("gru h8 seq5 runtime weights yh", 5, 6, 8, true, false, true, 140);
+}
+
 void test_shared_initializer(TestSuite& suite, const RunOptions& options) {
     run_case(suite, "shared raw and packed initializer", [&] {
         const Shape input_shape{1, 4, 8, 8};
@@ -1717,11 +1915,13 @@ int main(int argc, char** argv) {
         if (options.backend == Backend::Cpu) {
             test_conv_suite(suite, options);
             test_other_math(suite, options);
+            test_dots_and_gru(suite, options);
             test_shared_initializer(suite, options);
             test_invalid(suite);
         } else {
             test_cuda_rejections(suite, options);
             test_cuda_emitters(suite, options);
+            test_dots_and_gru(suite, options);
             test_cuda_depthwise(suite, options);
             test_cuda_weight_layout(suite, options);
             test_cuda_conv_chain(suite, options);
