@@ -102,7 +102,7 @@ cmake --build cmake-build-release --target halide_onnx_abcurve
 cpack --config cmake-build-release/CPackConfig.cmake -B dist     # dist/halide_onnx-0.1.0-win64.zip
 ```
 
-Install and `cpack` do not build anything themselves, so build `halide_onnx_abcurve` first.
+Install and `cpack` do not build anything themselves, so build `halide_onnx_abcurve` first. The zip is a self-contained SDK: `README.md` at its root (from `cmake/abcurve_sdk_README.md`) covers requirements, CMake and non-CMake integration and the API; `docs/abcurve-models.md` documents every model's inputs and outputs; `examples/` holds the examples.
 
 In the consuming project, with the extracted zip on `CMAKE_PREFIX_PATH` (or `halide_onnx_ROOT`):
 
@@ -122,7 +122,7 @@ abcurve::Buffers io(motor);                                              // size
 motor.run(io);                                                           // io.output(0..1): encoded, coefficients
 ```
 
-`examples/abcurve` (also in the zip under `share/halide_onnx/examples/abcurve`) is a complete consumer: `abcurve_models.h` is a typed front end with fixed-size storage that checks every size against the DLL at startup and feeds motor's `encoded` straight into choice_split. Its CMakeLists can also take the zip directly: `-DHALIDE_ONNX_PACKAGE=<path or URL of the zip>`.
+`examples/abcurve` (also in the zip under `examples/abcurve`) is a complete consumer: `abcurve_models.h` is a typed front end with fixed-size storage that checks every size against the DLL at startup and feeds motor's `encoded` straight into choice_split. Inside the extracted zip it finds the SDK by itself; elsewhere its CMakeLists takes `CMAKE_PREFIX_PATH` or the zip directly: `-DHALIDE_ONNX_PACKAGE=<path or URL of the zip>`.
 
 ## Tests
 

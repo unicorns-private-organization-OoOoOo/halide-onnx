@@ -4,7 +4,8 @@ project(abcurve_example LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Find the package either way:
+# Find the package any of these ways:
+#   inside the extracted SDK (examples/abcurve): found automatically
 #   -DCMAKE_PREFIX_PATH=<extracted halide_onnx-0.1.0-win64>   (or -Dhalide_onnx_ROOT=...)
 #   -DHALIDE_ONNX_PACKAGE=<path or URL of halide_onnx-0.1.0-win64.zip>   (extracted into this build tree)
 set(HALIDE_ONNX_PACKAGE "" CACHE STRING "halide_onnx package zip (path or URL); empty searches CMAKE_PREFIX_PATH")
@@ -14,7 +15,8 @@ if(HALIDE_ONNX_PACKAGE)
     FetchContent_MakeAvailable(halide_onnx_package)
     find_package(halide_onnx 0.1 CONFIG REQUIRED PATHS "${halide_onnx_package_SOURCE_DIR}" NO_DEFAULT_PATH)
 else()
-    find_package(halide_onnx 0.1 CONFIG REQUIRED)
+    # In the extracted SDK this directory is examples/abcurve, two levels below the package root.
+    find_package(halide_onnx 0.1 CONFIG REQUIRED HINTS "${CMAKE_CURRENT_LIST_DIR}/../..")
 endif()
 
 add_executable(abcurve_example main.cpp)

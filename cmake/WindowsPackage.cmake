@@ -32,7 +32,10 @@ install(TARGETS halide_onnx_abcurve EXPORT halide_onnx_targets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES include/halide_onnx/abcurve.h include/halide_onnx/abcurve.hpp
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/halide_onnx)
-install(DIRECTORY examples/abcurve/ DESTINATION ${CMAKE_INSTALL_DATADIR}/halide_onnx/examples/abcurve)
+# The zip is an SDK: README.md and docs/ at its root, and every example under examples/.
+install(FILES cmake/abcurve_sdk_README.md DESTINATION . RENAME README.md)
+install(FILES docs/abcurve-models.md DESTINATION docs)
+install(DIRECTORY examples/ DESTINATION examples)
 install(FILES "${HalideSDK_SOURCE_DIR}/share/doc/Halide/LICENSE.txt"
     DESTINATION ${CMAKE_INSTALL_DATADIR}/halide_onnx/licenses RENAME Halide-LICENSE.txt)
 install(EXPORT halide_onnx_targets NAMESPACE halide_onnx:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/halide_onnx)
