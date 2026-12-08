@@ -95,6 +95,8 @@ The build also produces `bin/abcurve.dll`: hazard, brake, choice_split and motor
 
 On an x86-64 CPU with AVX2 and FMA, the four models' CPU outputs are bit-identical to ONNX Runtime 1.30's CPU execution provider. The CPU backend repeats ONNX Runtime's arithmetic op by op: MLAS's FMA3 logistic and exp kernels, its GEMM summation order for constant weights (fused multiply-adds in 256-wide K blocks, bias first), and the GRU's gate helpers. Other ONNX Runtime versions or CPUs may round differently. CUDA results are not bit-identical to the CPU.
 
+`tools/abcurve/stress.py` checks this bit for bit and exits 1 on any difference. `tools/abcurve/compare.py` measures both backends and ONNX Runtime against a float64 ONNX Runtime reference. Both take `--dll <path to abcurve.dll>` and need numpy and onnxruntime; `compare.py` also needs onnx.
+
 ```
 cmake --build cmake-build-release --target halide_onnx_abcurve
 cpack --config cmake-build-release/CPackConfig.cmake -B dist     # dist/halide_onnx-0.1.0-win64.zip
