@@ -2,9 +2,12 @@
 #include "inference.h"
 #include "halide_onnx/compiler/builder.h"
 #include "halide_onnx/compiler/emit_ir.h"
+#include "ort_math.h"
 #include <Halide.h>
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -582,15 +585,12 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         r_packed = packed(node.inputs[2], r_func, "gru_rp");
     }
 
-    // 1) Precompute X * W^T + Wb for all time steps, batches, and 3*H gate channels.
+    // 1) X * W^T for all time steps, batches, and 3*H gate channels. The GPU folds Wb in; the CPU sums each block of
+    //    input channels from zero, as ONNX Runtime does (its biases are added after the recurrent sums).
     Halide::Var gh("gru_gh"), b("gru_b"), t("gru_t");
     Halide::Var gv("gru_g"), kv("gru_k");
     auto xw = builder.make_helper(owner, "gru_xw");
     Halide::Func w_t;
-    Halide::RDom rk(0, input_size, "gru_rk");
-    const std::array<Halide::Expr, 3> x_coords{t, b, rk};
-    const Halide::Expr xw_bias = has_bias ? call(builder.func(node.inputs[3]), std::array<Halide::Expr, 2>{0, gh})
-                                          : Halide::Expr(0.0f);
     // Gate-row-major view of a [1, G, K] weight: constant weights are transposed at compile time ([K, G]);
     // otherwise the schedule materializes the transposed copy.
     const auto is_constant_weight = [&](const std::string& name) {
@@ -605,6 +605,7 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         }
         return call(raw, std::array<Halide::Expr, 3>{0, gv, kv});
     };
+    std::vector<Halide::Func> xw_parts;
     if (!is_cpu) {
         // Gate-row-innermost copy of W so threads over gh read consecutive addresses; the input dot product is spelled
         // out with four partial sums so each output accumulates in registers.
@@ -616,7 +617,8 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
             auto& part = parts[k % parts.size()];
             part = part.defined() ? part + term : term;
         }
-        Halide::Expr total = xw_bias;
+        Halide::Expr total = has_bias ? call(builder.func(node.inputs[3]), std::array<Halide::Expr, 2>{0, gh})
+                                      : Halide::Expr(0.0f);
         for (const auto& part : parts) {
             if (part.defined()) {
                 total += part;
@@ -624,50 +626,53 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         }
         xw(gh, b, t) = total;
     } else {
-        xw(gh, b, t) = xw_bias;
-        if (pack_cpu_8) {
-            xw(gh, b, t) += call(x_func, x_coords) * w_packed(gh % 8, rk, gh / 8);
-        } else {
-            const std::array<Halide::Expr, 3> w_coords{0, gh, rk};
-            xw(gh, b, t) += call(x_func, x_coords) * call(w_func, w_coords);
-        }
-    }
-    if (is_cpu) {
-        xw.compute_root();
-        if (pack_cpu_8) {
-            Halide::Var gh_out("gh_out"), gh_in("gh_in");
-            xw.split(gh, gh_out, gh_in, 8).vectorize(gh_in, 8);
-            // Each task owns a block of gate rows for a chunk of time steps: its W block (rows x input channels)
-            // stays in L1 across the chunk, and its 8-wide accumulators stay in registers across the channel loop.
-            // Many small tasks let the calling thread start at once and the pool's threads join as they wake. The
-            // bias initialization is a trivial fill, not worth a parallel loop.
-            const int block = (3 * h) % 48 == 0 ? 48 : cpu_accumulator_block(3 * h);
-            constexpr int steps_per_task = 10;
-            Halide::Var t_out("t_out"), t_in("t_in"), task("gru_task");
-            xw.update()
-                .split(gh, gh_out, gh_in, block)
-                .split(t, t_out, t_in, steps_per_task, Halide::TailStrategy::GuardWithIf)
-                .reorder(gh_in, rk, t_in, b, gh_out, t_out)
-                .fuse(gh_out, t_out, task)
-                .vectorize(gh_in, 8)
-                .parallel(task);
-            if (block > 8) {
-                xw.update().unroll(gh_in);
+        for (int k0 = 0; k0 < input_size; k0 += ort::gemm_k_block) {
+            auto part = xw_parts.empty() ? xw : builder.make_helper(owner, "gru_xw");
+            const Halide::RDom rk(k0, std::min(ort::gemm_k_block, input_size - k0), "gru_rk");
+            const std::array<Halide::Expr, 3> x_coords{t, b, rk};
+            part(gh, b, t) = 0.0f;
+            if (pack_cpu_8) {
+                part(gh, b, t) += call(x_func, x_coords) * w_packed(gh % 8, rk, gh / 8);
+            } else {
+                const std::array<Halide::Expr, 3> w_coords{0, gh, rk};
+                part(gh, b, t) += call(x_func, x_coords) * call(w_func, w_coords);
             }
-        } else {
-            if (3 * h >= 8) {
-                xw.vectorize(gh, 8);
-                xw.update().vectorize(gh, 8);
+            part.compute_root();
+            if (pack_cpu_8) {
+                Halide::Var gh_out("gh_out"), gh_in("gh_in");
+                part.split(gh, gh_out, gh_in, 8).vectorize(gh_in, 8);
+                // Each task owns a block of gate rows for a chunk of time steps: its W block (rows x input channels)
+                // stays in L1 across the chunk, and its 8-wide accumulators stay in registers across the channel
+                // loop. Many small tasks let the calling thread start at once and the pool's threads join as they
+                // wake. The zero fill is not worth a parallel loop.
+                const int block = (3 * h) % 48 == 0 ? 48 : cpu_accumulator_block(3 * h);
+                constexpr int steps_per_task = 10;
+                Halide::Var t_out("t_out"), t_in("t_in"), task("gru_task");
+                part.update()
+                    .split(gh, gh_out, gh_in, block)
+                    .split(t, t_out, t_in, steps_per_task, Halide::TailStrategy::GuardWithIf)
+                    .reorder(gh_in, rk, t_in, b, gh_out, t_out)
+                    .fuse(gh_out, t_out, task)
+                    .vectorize(gh_in, 8)
+                    .parallel(task);
+                if (block > 8) {
+                    part.update().unroll(gh_in);
+                }
+            } else {
+                if (3 * h >= 8) {
+                    part.vectorize(gh, 8);
+                    part.update().vectorize(gh, 8);
+                }
+                if (seq_len >= 4) {
+                    part.parallel(t);
+                    part.update().parallel(t);
+                }
             }
-            if (seq_len >= 4) {
-                xw.parallel(t);
-                xw.update().parallel(t);
-            }
+            xw_parts.push_back(part);
         }
     }
 
     Halide::Var j("gru_j"), rs("gru_rs");
-    const auto sigmoid = [](const Halide::Expr& v) { return 1.0f / (1.0f + Halide::exp(-v)); };
     const bool emit_y = !node.outputs.empty() && !node.outputs[0].empty();
     const bool emit_yh = node.outputs.size() >= 2 && !node.outputs[1].empty();
 
@@ -769,62 +774,93 @@ Halide::Func emit_gru(Builder& builder, const Node& node) {
         y_steps.reserve(static_cast<std::size_t>(seq_len));
     }
 
-    // Gates use precise exp/tanh (scalar libm calls per lane on x86). fast_exp and tanh as 1 - 2/(1 + e^2x) were
-    // vectorizable but drifted 2-4x further from a float64 reference than ONNX Runtime over the recurrence.
+    // Gates in ONNX Runtime's arithmetic (ort_math.h): the update gate through MLAS's logistic, the reset gate as
+    // 0.5 (1 + tanh(x / 2)) and the candidate through rnn_helpers' rational tanh. Wb + Rb is pre-added for z and r;
+    // the candidate takes Rb onto its recurrent sum and Wb after the reset product.
+    const auto bias_at = [&](const Halide::Expr& index) {
+        return call(builder.func(node.inputs[3]), std::array<Halide::Expr, 2>{0, index});
+    };
+    Halide::Expr z_bias, r_bias, n_input_bias, n_recurrent_bias;
+    if (has_bias) {
+        z_bias = ort::add(bias_at(j), bias_at(3 * h + j));
+        r_bias = ort::add(bias_at(h + j), bias_at(4 * h + j));
+        n_input_bias = bias_at(2 * h + j);
+        n_recurrent_bias = bias_at(5 * h + j);
+    }
+    const auto biased = [&](const Halide::Expr& value, const Halide::Expr& bias) {
+        return has_bias ? ort::rnn_add_bias(value, bias) : ort::rnn_clip_no_bias(value);
+    };
+    const auto input_sum = [&](const Halide::Expr& row, int step) {
+        Halide::Expr total;
+        for (const auto& part : xw_parts) {
+            const Halide::Expr value = part(row, b, step);
+            total = total.defined() ? ort::add(total, value) : value;
+        }
+        return total;
+    };
 
-    // 3) Unrolled per-timestep recurrence: rh_t = h_prev @ R^T + Rb, h_curr = GRU(xw_t, rh_t, h_prev)
+    // 3) Unrolled per-timestep recurrence: rh_t = h_prev @ R^T (each block of k from zero), h_curr = GRU(...)
     for (int step = 0; step < seq_len; ++step) {
         const std::string tag = "t" + std::to_string(step);
-        auto rh_t = builder.make_helper(owner, "gru_rh_" + tag);
-        Halide::RDom rx(0, h, "gru_rx_" + tag);
-        if (has_bias) {
-            const std::array<Halide::Expr, 2> rb_coords{0, 3 * h + rs};
-            rh_t(rs, b) = call(builder.func(node.inputs[3]), rb_coords);
-        } else {
-            rh_t(rs, b) = 0.0f;
-        }
         const int block = pack_cpu_8 ? cpu_accumulator_block(3 * h) : 0;
-        // Odd steps walk R backwards (last row block first, k descending), so they start on the part of R the
-        // previous step touched last, which is still in L1; every step re-streams all of R otherwise.
+        // Odd steps walk the row blocks backwards (last first), so they start on the R rows the previous step touched
+        // last, which are still in L1; every step re-streams all of R otherwise. k always ascends.
         const bool reversed = pack_cpu_8 && step % 2 == 1 && (3 * h) % block == 0;
-        Halide::RDom rrev(0, block > 0 ? block : 1, 0, h, 0, block > 0 ? 3 * h / block : 1, "gru_rrev_" + tag);
-        if (reversed) {
-            const int blocks = 3 * h / block;
-            const Halide::Expr row = (blocks - 1 - rrev.z) * block + rrev.x;
-            const Halide::Expr k = h - 1 - rrev.y;
-            rh_t(row, b) += h_prev(k, b) * r_packed(row % 8, k, row / 8);
-        } else if (pack_cpu_8) {
-            rh_t(rs, b) += h_prev(rx, b) * r_packed(rs % 8, rx, rs / 8);
-        } else {
-            const std::array<Halide::Expr, 3> r_coords{0, rs, rx};
-            rh_t(rs, b) += h_prev(rx, b) * call(r_func, r_coords);
+        std::vector<Halide::Func> rh_parts;
+        for (int k0 = 0; k0 < h; k0 += ort::gemm_k_block) {
+            const int extent = std::min(ort::gemm_k_block, h - k0);
+            auto rh_t = builder.make_helper(owner, "gru_rh_" + tag);
+            Halide::RDom rx(k0, extent, "gru_rx_" + tag);
+            rh_t(rs, b) = 0.0f;
+            Halide::RDom rrev(0, block > 0 ? block : 1, k0, extent, 0, block > 0 ? 3 * h / block : 1,
+                              "gru_rrev_" + tag);
+            if (reversed) {
+                const int blocks = 3 * h / block;
+                const Halide::Expr row = (blocks - 1 - rrev.z) * block + rrev.x;
+                rh_t(row, b) += h_prev(rrev.y, b) * r_packed(row % 8, rrev.y, row / 8);
+            } else if (pack_cpu_8) {
+                rh_t(rs, b) += h_prev(rx, b) * r_packed(rs % 8, rx, rs / 8);
+            } else {
+                const std::array<Halide::Expr, 3> r_coords{0, rs, rx};
+                rh_t(rs, b) += h_prev(rx, b) * call(r_func, r_coords);
+            }
+            rh_t.compute_root();
+            if (reversed) {
+                Halide::Var rs_out("rs_out"), rs_in("rs_in");
+                rh_t.split(rs, rs_out, rs_in, 8).vectorize(rs_in, 8);
+                Halide::RVar ri_out("gru_ri_out"), ri_in("gru_ri_in");
+                // Lanes write distinct consecutive rows of the block (Halide does not prove it through the reversal).
+                rh_t.update().allow_race_conditions().split(rrev.x, ri_out, ri_in, 8).vectorize(ri_in).unroll(ri_out);
+            } else if (pack_cpu_8) {
+                Halide::Var rs_out("rs_out"), rs_in("rs_in");
+                rh_t.split(rs, rs_out, rs_in, 8).vectorize(rs_in, 8);
+                // A block of 8-wide accumulators stays in registers across the whole k loop.
+                rh_t.update().split(rs, rs_out, rs_in, block).reorder(rs_in, rx, rs_out).vectorize(rs_in, 8);
+                if (block > 8) {
+                    rh_t.update().unroll(rs_in);
+                }
+            } else if (3 * h >= 8) {
+                rh_t.vectorize(rs, 8);
+                rh_t.update().vectorize(rs, 8);
+            }
+            rh_parts.push_back(rh_t);
         }
+        // ONNX Runtime adds each block's recurrent sum onto the gate's running value (X W^T, or Rb for the candidate).
+        const auto recurrent_sum = [&](Halide::Expr total, const Halide::Expr& row) {
+            for (const auto& part : rh_parts) {
+                total = total.defined() ? ort::add(total, part(row, b)) : part(row, b);
+            }
+            return total;
+        };
 
         auto h_curr = builder.make_helper(owner, "gru_h_" + tag);
-        const Halide::Expr z_gate = sigmoid(xw(j, b, step) + rh_t(j, b));
-        const Halide::Expr r_gate = sigmoid(xw(h + j, b, step) + rh_t(h + j, b));
-        const Halide::Expr n_gate = Halide::tanh(xw(2 * h + j, b, step) + r_gate * rh_t(2 * h + j, b));
-        h_curr(j, b) = (1.0f - z_gate) * n_gate + z_gate * h_prev(j, b);
-
-        rh_t.compute_root();
-        if (reversed) {
-            Halide::Var rs_out("rs_out"), rs_in("rs_in");
-            rh_t.split(rs, rs_out, rs_in, 8).vectorize(rs_in, 8);
-            Halide::RVar ri_out("gru_ri_out"), ri_in("gru_ri_in");
-            // Lanes write distinct consecutive rows of the block (Halide does not prove it through the reversal).
-            rh_t.update().allow_race_conditions().split(rrev.x, ri_out, ri_in, 8).vectorize(ri_in).unroll(ri_out);
-        } else if (pack_cpu_8) {
-            Halide::Var rs_out("rs_out"), rs_in("rs_in");
-            rh_t.split(rs, rs_out, rs_in, 8).vectorize(rs_in, 8);
-            // A block of 8-wide accumulators stays in registers across the whole k loop.
-            rh_t.update().split(rs, rs_out, rs_in, block).reorder(rs_in, rx, rs_out).vectorize(rs_in, 8);
-            if (block > 8) {
-                rh_t.update().unroll(rs_in);
-            }
-        } else if (3 * h >= 8) {
-            rh_t.vectorize(rs, 8);
-            rh_t.update().vectorize(rs, 8);
-        }
+        const Halide::Expr z_gate = ort::logistic(biased(recurrent_sum(input_sum(j, step), j), z_bias));
+        const Halide::Expr r_input = ort::rnn_clip(biased(recurrent_sum(input_sum(h + j, step), h + j), r_bias), 20.0f);
+        const Halide::Expr r_gate = ort::mul(0.5f, ort::add(1.0f, ort::rnn_tanh(ort::mul(0.5f, r_input))));
+        const Halide::Expr n_linear = ort::mul(recurrent_sum(n_recurrent_bias, 2 * h + j), r_gate);
+        const Halide::Expr n_input = biased(ort::add(input_sum(2 * h + j, step), n_linear), n_input_bias);
+        const Halide::Expr n_gate = ort::rnn_tanh(ort::rnn_clip(n_input, 10.0f));
+        h_curr(j, b) = ort::add(ort::mul(ort::sub(1.0f, z_gate), n_gate), ort::mul(z_gate, h_prev(j, b)));
         h_curr.compute_root();
         if (h >= 8) {
             h_curr.vectorize(j, 8);

@@ -2,6 +2,7 @@
 #include "inference.h"
 #include "halide_onnx/compiler/builder.h"
 #include "halide_onnx/compiler/emit_ir.h"
+#include "ort_math.h"
 #include <Halide.h>
 
 #include <algorithm>
@@ -50,7 +51,6 @@ Halide::Func emit_matmul(Builder& builder, const Node& node) {
     const auto& right_shape = builder.shape(node.inputs[1]);
     const int k_extent = left_shape[left_shape.size() - 1];
 
-    Halide::RDom r(0, k_extent, "matmul_k");
     const std::size_t batch_rank = out_rank - 2;
 
     const auto batch_coords = [&](const Shape& op_shape) {
@@ -80,23 +80,32 @@ Halide::Func emit_matmul(Builder& builder, const Node& node) {
         if (k_extent >= 16) {
             builder.record_dot(output);
         }
+    } else if (builder.backend() == halide_onnx::Backend::Cuda) {
+        const Halide::RDom r(0, k_extent, "matmul_k");
+        define(output, variables, Halide::sum(r, product(r), builder.make_helper(output_name, "matmul")));
     } else {
-        auto helper = builder.make_helper(output_name, "matmul");
-        define(output, variables, Halide::sum(r, product(r), helper));
-        if (builder.backend() == halide_onnx::Backend::Cpu) {
+        // ONNX Runtime's arithmetic (prepacked-B MLAS SGEMM, FMA3 kernel): each block of ort::gemm_k_block k terms
+        // sums from zero with one fused multiply-add per k, ascending, and is added onto the blocks before it.
+        const int columns = right_shape.back();
+        const int rows = left_shape[left_shape.size() - 2];
+        Halide::Expr total;
+        for (int k0 = 0; k0 < k_extent; k0 += ort::gemm_k_block) {
+            auto helper = builder.make_helper(output_name, "matmul");
+            const Halide::RDom r(k0, std::min(ort::gemm_k_block, k_extent - k0), "matmul_k");
+            const Halide::Expr block = Halide::sum(r, product(r), helper);
+            total = total.defined() ? ort::add(total, block) : block;
             helper.compute_root();
-            const int columns = right_shape.back();
             if (columns >= 8) {
                 // Columns are contiguous in B: up to eight independent 8-wide accumulators per row, each kept in a
                 // register across the k loop (instead of a scalar k-long chain per output).
-                int block = 32;
+                int block_columns = 32;
                 for (const int candidate : {64, 56, 48, 40, 32, 24, 16, 8}) {
                     if (candidate <= columns && columns % candidate == 0) {
-                        block = candidate;
+                        block_columns = candidate;
                         break;
                     }
                 }
-                block = std::min(block, columns / 8 * 8);
+                block_columns = std::min(block_columns, columns / 8 * 8);
                 const Halide::Var column = variables[out_rank - 1];
                 Halide::Var column_outer("mm_co"), column_inner("mm_ci"), lane_group("mm_cg"), lane("mm_cl");
                 // The helper's dimensions follow the order its free vars appear in the product (row first); store
@@ -116,30 +125,26 @@ Halide::Func emit_matmul(Builder& builder, const Node& node) {
                     }
                 }
                 helper.update()
-                    .split(column, column_outer, column_inner, block, Halide::TailStrategy::GuardWithIf)
+                    .split(column, column_outer, column_inner, block_columns, Halide::TailStrategy::GuardWithIf)
                     .split(column_inner, lane_group, lane, 8)
                     .reorder(order)
                     .vectorize(lane);
-                if (block > 8) {
+                if (block_columns > 8) {
                     helper.update().unroll(lane_group);
                 }
-            } else if (k_extent >= 16 && k_extent % 8 == 0) {
-                // Too few columns to vectorize across: accumulate 8-wide partial sums along k (rfactor) and reduce
-                // the lanes at the end. The A operand (often an inlined activation) is then evaluated 8 lanes at a
-                // time along k instead of one scalar element per step of a k-long chain.
-                Halide::RVar k_outer("mm_ko"), k_inner("mm_ki");
-                Halide::Var lane("mm_lane");
-                Halide::Func partial = helper.update().split(r.x, k_outer, k_inner, 8).rfactor(k_inner, lane);
-                std::vector<Halide::Var> storage{lane};
-                for (const auto& arg : partial.args()) {
-                    if (arg.name() != lane.name()) {
-                        storage.push_back(arg);
-                    }
-                }
-                partial.compute_root().reorder_storage(storage).vectorize(lane);
-                partial.update().reorder(lane, k_outer).vectorize(lane);
+            } else if (rows >= 8) {
+                // Too few columns to vectorize across: 8 rows at a time (rows are the helper's innermost dimension),
+                // each row's accumulator in its own lane.
+                const Halide::Var row = variables[out_rank - 2];
+                Halide::Var row_outer("mm_ro"), row_inner("mm_ri");
+                helper.vectorize(row, 8, Halide::TailStrategy::GuardWithIf);
+                helper.update()
+                    .split(row, row_outer, row_inner, 8, Halide::TailStrategy::GuardWithIf)
+                    .reorder(row_inner, r.x, row_outer)
+                    .vectorize(row_inner);
             }
         }
+        define(output, variables, total);
     }
     schedule_pointwise(builder, node, output);
     builder.set_func(output_name, output);

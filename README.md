@@ -93,6 +93,8 @@ The demo `halide_onnx_demo [--image P] [--output P] [--backend cpu|cuda] [--scor
 
 The build also produces `bin/abcurve.dll`: hazard, brake, choice_split and motor for the CPU and CUDA behind a C ABI (`halide_onnx/abcurve.h`), with a header-only C++20 wrapper (`halide_onnx/abcurve.hpp`). The weights are embedded in the DLL, and only plain C crosses its boundary, so Debug (`/MDd`) and Release consumers link the same binary. It needs the MSVC 2026 runtime (`MSVCP140.dll` 14.51 or newer) and, for CUDA, an NVIDIA driver.
 
+On an x86-64 CPU with AVX2 and FMA, the four models' CPU outputs are bit-identical to ONNX Runtime 1.30's CPU execution provider. The CPU backend repeats ONNX Runtime's arithmetic op by op: MLAS's FMA3 logistic and exp kernels, its GEMM summation order for constant weights (fused multiply-adds in 256-wide K blocks, bias first), and the GRU's gate helpers. Other ONNX Runtime versions or CPUs may round differently. CUDA results are not bit-identical to the CPU.
+
 ```
 cmake --build cmake-build-release --target halide_onnx_abcurve
 cpack --config cmake-build-release/CPackConfig.cmake -B dist     # dist/halide_onnx-0.1.0-win64.zip

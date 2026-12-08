@@ -2,6 +2,7 @@
 #include "inference.h"
 #include "halide_onnx/compiler/builder.h"
 #include "halide_onnx/compiler/emit_ir.h"
+#include "ort_math.h"
 #include <Halide.h>
 
 #include <algorithm>
@@ -48,7 +49,8 @@ Halide::Func emit_mul(Builder& builder, const Node& node) {
     };
     const auto left = call(builder.func(node.inputs[0]), coordinates(node.inputs[0]));
     const auto right = call(builder.func(node.inputs[1]), coordinates(node.inputs[1]));
-    define(output, variables, left * right);
+    // CPU: an IEEE multiply that fast-math cannot contract into a consumer's add (ONNX Runtime rounds each op).
+    define(output, variables, builder.backend() == halide_onnx::Backend::Cpu ? ort::mul(left, right) : left * right);
     schedule_pointwise(builder, node, output);
     builder.set_func(output_name, output);
     return output;

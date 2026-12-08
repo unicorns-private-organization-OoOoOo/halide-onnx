@@ -2,6 +2,7 @@
 #include "inference.h"
 #include "halide_onnx/compiler/builder.h"
 #include "halide_onnx/compiler/emit_ir.h"
+#include "ort_math.h"
 #include <Halide.h>
 
 #include <algorithm>
@@ -85,25 +86,7 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
         return call(a_func, a_coords) * call(b_func, b_coords);
     };
 
-    // CPU transB with runtime B: the reduction runs over the multiple-of-8 prefix (vectorized along k below); the
-    // few leftover k terms are added explicitly.
-    const bool cpu_rfactor = cpu && b_rows_along_k && k_extent >= 16;
-    const int k_reduced = cpu_rfactor ? k_extent / 8 * 8 : k_extent;
-    Halide::RDom r(0, k_reduced, "gemm_k");
-    Halide::Func helper;
-    Halide::Expr acc;
-    if (unrolled) {
-        acc = unrolled_dot(k_extent, [&](int k) { return product(k); });
-    } else {
-        helper = builder.make_helper(output_name, "gemm");
-        acc = Halide::sum(r, product(r), helper);
-        for (int k = k_reduced; k < k_extent; ++k) {
-            acc += product(k);
-        }
-    }
-    if (alpha != 1.0f) {
-        acc = alpha * acc;
-    }
+    Halide::Expr bias;
     if (node.inputs.size() == 3 && !node.inputs[2].empty() && beta != 0.0f) {
         const auto& c_name = node.inputs[2];
         const auto& c_shape = builder.shape(c_name);
@@ -113,48 +96,62 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
         for (std::size_t axis = 0; axis < c_shape.size(); ++axis) {
             c_coords.push_back(c_shape[axis] == 1 ? Halide::Expr(0) : Halide::Expr(variables[leading + axis]));
         }
-        Halide::Expr c_val = call(builder.func(c_name), c_coords);
+        bias = call(builder.func(c_name), c_coords);
         if (beta != 1.0f) {
-            c_val = beta * c_val;
+            bias = cpu ? ort::mul(bias, beta) : beta * bias;
         }
-        acc = acc + c_val;
     }
-    define(output, variables, acc);
-    if (!helper.defined()) {
-        builder.record_dot(output);
+
+    if (!cpu) {
+        Halide::Expr acc;
+        if (unrolled) {
+            acc = unrolled_dot(k_extent, [&](int k) { return product(k); });
+        } else {
+            const Halide::RDom r(0, k_extent, "gemm_k");
+            acc = Halide::sum(r, product(r), builder.make_helper(output_name, "gemm"));
+        }
+        if (alpha != 1.0f) {
+            acc = alpha * acc;
+        }
+        if (bias.defined()) {
+            acc = acc + bias;
+        }
+        define(output, variables, acc);
+        if (unrolled) {
+            builder.record_dot(output);
+        }
+        schedule_pointwise(builder, node, output);
+        builder.set_func(output_name, output);
+        return output;
     }
-    if (builder.backend() == halide_onnx::Backend::Cpu) {
+
+    // ONNX Runtime's arithmetic (prepacked-B MLAS SGEMM, FMA3 kernel): each block of ort::gemm_k_block k terms sums
+    // from zero with one fused multiply-add per k, ascending, then lands on the output, which starts from beta * C:
+    // out = fma(block, alpha, out), or block * alpha for the first block without C.
+    const auto columns = builder.shape(output_name).back();
+    const auto rows = builder.shape(output_name).front();
+    Halide::Expr acc = bias;
+    for (int k0 = 0; k0 < k_extent; k0 += ort::gemm_k_block) {
+        auto helper = builder.make_helper(output_name, "gemm");
+        const Halide::RDom r(k0, std::min(ort::gemm_k_block, k_extent - k0), "gemm_k");
+        const Halide::Expr block = Halide::sum(r, product(r), helper);
+        if (!acc.defined()) {
+            acc = alpha != 1.0f ? ort::mul(block, alpha) : block;
+        } else {
+            acc = alpha != 1.0f ? ort::fused(block, alpha, acc) : ort::add(acc, block);
+        }
         helper.compute_root();
-        const auto columns = builder.shape(output_name).back();
-        if (cpu_rfactor) {
-            // B rows are contiguous along k: accumulate 8-wide partial sums along k (rfactor) and reduce the lanes
-            // at the end, instead of a scalar k-long dependency chain per output.
-            Halide::RVar k_outer("gemm_ko"), k_inner("gemm_ki");
-            Halide::Var lane("gemm_lane");
-            Halide::Func partial = helper.update().split(r.x, k_outer, k_inner, 8).rfactor(k_inner, lane);
-            // rfactor appends the lane dimension outermost; store it innermost so the vector stores and the final
-            // lane reduction are contiguous.
-            std::vector<Halide::Var> storage{lane};
-            for (const auto& arg : partial.args()) {
-                if (arg.name() != lane.name()) {
-                    storage.push_back(arg);
-                }
-            }
-            partial.compute_root().reorder_storage(storage).vectorize(lane);
-            partial.update().reorder(lane, k_outer).vectorize(lane);
-            // A row is re-read for every output column; materialize it once (it may be an inlined concat/select).
-            Halide::Func(a_func).in(partial).compute_root();
-        } else if (!b_rows_along_k && columns >= 8) {
-            // B rows are contiguous along the output columns: blocks of 8-wide accumulators, each kept in a register
-            // across the k loop, one FMA per k step for 8 outputs.
-            int block = 32;
+        if (columns >= 8) {
+            // Blocks of 8-wide accumulators over the output columns, each kept in a register across the k loop, one
+            // FMA per k step for 8 outputs (B rows along k make the B loads gathers).
+            int block_columns = 32;
             for (const int candidate : {64, 56, 48, 40, 32, 24, 16, 8}) {
                 if (candidate <= columns && columns % candidate == 0) {
-                    block = candidate;
+                    block_columns = candidate;
                     break;
                 }
             }
-            block = std::min(block, columns / 8 * 8);
+            block_columns = std::min(block_columns, columns / 8 * 8);
             const Halide::Var column = variables[1];
             Halide::Var column_outer("gemm_co"), column_inner("gemm_ci"), lane_group("gemm_cg"), lane("gemm_cl");
             std::vector<Halide::Var> storage{column};
@@ -165,17 +162,27 @@ Halide::Func emit_gemm(Builder& builder, const Node& node) {
             }
             helper.reorder_storage(storage).vectorize(column, 8, Halide::TailStrategy::GuardWithIf);
             helper.update()
-                .split(column, column_outer, column_inner, block, Halide::TailStrategy::GuardWithIf)
+                .split(column, column_outer, column_inner, block_columns, Halide::TailStrategy::GuardWithIf)
                 .split(column_inner, lane_group, lane, 8)
                 .reorder(lane, lane_group, r.x, column_outer, variables[0])
                 .vectorize(lane);
-            if (block > 8) {
+            if (block_columns > 8) {
                 helper.update().unroll(lane_group);
             }
             // A row is re-read for every column block; materialize it once (it may be an inlined concat/select).
             Halide::Func(a_func).in(helper).compute_root();
+        } else if (rows >= 8) {
+            // Too few columns to vectorize across: 8 rows at a time, each row's accumulator in its own lane.
+            const Halide::Var row = variables[0];
+            Halide::Var row_outer("gemm_ro"), row_inner("gemm_ri");
+            helper.vectorize(row, 8, Halide::TailStrategy::GuardWithIf);
+            helper.update()
+                .split(row, row_outer, row_inner, 8, Halide::TailStrategy::GuardWithIf)
+                .reorder(row_inner, r.x, row_outer)
+                .vectorize(row_inner);
         }
     }
+    define(output, variables, acc);
     schedule_pointwise(builder, node, output);
     builder.set_func(output_name, output);
     return output;
